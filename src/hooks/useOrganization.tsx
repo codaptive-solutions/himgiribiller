@@ -94,11 +94,29 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
 
     setLoading(true);
     try {
-      const { data: memberships, error: memErr } = await supabase
+      let { data: memberships, error: memErr } = await supabase
         .from("organization_memberships")
         .select("org_id, role, organizations(*)")
         .eq("user_id", user.id)
         .eq("is_active", true);
+
+      if (
+        memErr &&
+        (memErr.code === "PGRST303" ||
+          memErr.code === "PGRST301" ||
+          /jwt|expired|401/i.test(memErr.message || ""))
+      ) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed.session) {
+          const retry = await supabase
+            .from("organization_memberships")
+            .select("org_id, role, organizations(*)")
+            .eq("user_id", user.id)
+            .eq("is_active", true);
+          memberships = retry.data;
+          memErr = retry.error;
+        }
+      }
 
       if (memErr) throw memErr;
 

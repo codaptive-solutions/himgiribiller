@@ -67,12 +67,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
-      if (data.session?.user) {
-        loadProfile(data.session.user.id);
+      let activeSession = data.session;
+      const expiresAtMs = (activeSession?.expires_at ?? 0) * 1000;
+      if (activeSession && expiresAtMs > 0 && expiresAtMs < Date.now() + 30_000) {
+        const refreshed = await supabase.auth.refreshSession();
+        if (!mounted) return;
+        activeSession = refreshed.data.session ?? null;
+      }
+      setSession(activeSession);
+      setUser(activeSession?.user ?? null);
+      if (activeSession?.user) {
+        loadProfile(activeSession.user.id);
       }
       setLoading(false);
     });
