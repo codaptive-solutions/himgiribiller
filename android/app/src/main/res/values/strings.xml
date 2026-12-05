@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Himgiri Biller</string>
+    <string name="title_activity_main">Himgiri Biller</string>
+    <string name="package_name">in.himgiriladders.biller</string>
+    <string name="custom_url_scheme">in.himgiriladders.biller</string>
+</resources>
