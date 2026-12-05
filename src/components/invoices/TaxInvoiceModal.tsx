@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { STORE_METADATA } from "@/config/brand";
@@ -7,6 +7,7 @@ import type { BusinessDocument } from "@/types/documents";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { downloadInvoicePdf, shareInvoiceOnWhatsApp } from "@/utils/whatsappPdfShare";
 import { downloadEwayBillJson } from "@/utils/gstExport";
+import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { formatINR } from "@/lib/utils";
 import Logo from "@/assets/logo.svg";
@@ -23,6 +24,7 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
   const printRef = useRef<HTMLDivElement>(null);
   const { org } = useOrganization();
   const { sendEmailInvoice, sending } = useSendInvoice();
+  const [ewbModalOpen, setEwbModalOpen] = useState(false);
 
   if (!doc) return null;
 
@@ -61,6 +63,15 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
               size="sm"
               variant="outline"
               className="h-8 px-2.5 text-xs"
+              onClick={() => setEwbModalOpen(true)}
+            >
+              <Truck className="w-3.5 h-3.5 text-primary" />
+              e-Way Bill
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 px-2.5 text-xs"
               onClick={() => {
                 const count = downloadEwayBillJson(
                   {
@@ -82,7 +93,7 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                 }
               }}
             >
-              <Truck className="w-3.5 h-3.5 text-primary" />
+              <Download className="w-3.5 h-3.5" />
               EWB JSON
             </Button>
             <Button size="sm" variant="outline" className="h-8 px-2.5 text-xs" onClick={() => shareInvoiceOnWhatsApp(doc)}>
@@ -250,6 +261,11 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
           </div>
         </div>
       </DialogContent>
+      <EwayBillEditorModal
+        open={ewbModalOpen}
+        onOpenChange={setEwbModalOpen}
+        initialDocument={doc}
+      />
     </Dialog>
   );
 }

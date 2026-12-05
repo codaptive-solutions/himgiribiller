@@ -20,6 +20,7 @@ import LiveOrders from "@/pages/LiveOrders";
 import Items from "@/pages/Items";
 import Parties from "@/pages/Parties";
 import CustomerLedger from "@/pages/CustomerLedger";
+import EwayBillHub from "@/pages/EwayBillHub";
 import Settings from "@/pages/Settings";
 
 const queryClient = new QueryClient({
@@ -127,6 +128,16 @@ export default function App() {
                       <ProtectedRoute>
                         <BillerShell>
                           <CustomerLedger />
+                        </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/eway-bill"
+                    element={
+                      <ProtectedRoute>
+                        <BillerShell>
+                          <EwayBillHub />
                         </BillerShell>
                       </ProtectedRoute>
                     }

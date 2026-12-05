@@ -4,78 +4,95 @@ import type { BusinessDocument } from "@/types/documents";
 import { STORE_METADATA } from "@/config/brand";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 
+export async function captureElementToA4PdfBlob(element: HTMLElement): Promise<Blob> {
+  const captureId = `pdf-capture-${Date.now()}`;
+  element.setAttribute("data-pdf-capture", captureId);
+  try {
+    if (typeof document !== "undefined" && "fonts" in document) {
+      await document.fonts.ready;
+    }
+
+    const canvas = await html2canvas(element, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: "#ffffff",
+      windowWidth: 1024,
+      scrollX: 0,
+      scrollY: 0,
+      onclone: (clonedDoc) => {
+        const target = clonedDoc.querySelector<HTMLElement>(
+          `[data-pdf-capture="${captureId}"]`
+        );
+        if (!target) return;
+
+        target.style.width = "794px";
+        target.style.minWidth = "794px";
+        target.style.maxWidth = "794px";
+        target.style.padding = "24px";
+        target.style.backgroundColor = "#ffffff";
+        target.style.overflow = "visible";
+        target.style.maxHeight = "none";
+        target.style.boxSizing = "border-box";
+
+        target
+          .querySelectorAll<HTMLElement>(".overflow-x-auto, .overflow-y-auto, table")
+          .forEach((node) => {
+            node.style.overflow = "visible";
+            node.style.maxHeight = "none";
+            if (node.tagName === "TABLE") {
+              node.style.width = "100%";
+              node.style.minWidth = "0";
+            }
+          });
+      },
+    });
+
+    const imgData = canvas.toDataURL("image/png");
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imgWidth = pageWidth;
+    const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+    let heightLeft = imgHeight;
+    let position = 0;
+    pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+    heightLeft -= pageHeight;
+
+    while (heightLeft > 1) {
+      position = heightLeft - imgHeight;
+      pdf.addPage();
+      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
+    }
+
+    return pdf.output("blob");
+  } finally {
+    element.removeAttribute("data-pdf-capture");
+  }
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export async function generateInvoicePdfBlob(
   doc: BusinessDocument,
   element?: HTMLElement | null
 ): Promise<Blob> {
   if (element) {
-    const captureId = `pdf-capture-${Date.now()}`;
-    element.setAttribute("data-pdf-capture", captureId);
     try {
-      if (typeof document !== "undefined" && "fonts" in document) {
-        await document.fonts.ready;
-      }
-
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        windowWidth: 1024,
-        scrollX: 0,
-        scrollY: 0,
-        onclone: (clonedDoc) => {
-          const target = clonedDoc.querySelector<HTMLElement>(
-            `[data-pdf-capture="${captureId}"]`
-          );
-          if (!target) return;
-
-          // Force crisp A4 desktop layout even when triggered from a narrow mobile viewport
-          target.style.width = "794px";
-          target.style.minWidth = "794px";
-          target.style.maxWidth = "794px";
-          target.style.padding = "24px";
-          target.style.backgroundColor = "#ffffff";
-          target.style.overflow = "visible";
-          target.style.maxHeight = "none";
-          target.style.boxSizing = "border-box";
-
-          target
-            .querySelectorAll<HTMLElement>(".overflow-x-auto, .overflow-y-auto, table")
-            .forEach((node) => {
-              node.style.overflow = "visible";
-              node.style.maxHeight = "none";
-              if (node.tagName === "TABLE") {
-                node.style.width = "100%";
-                node.style.minWidth = "0";
-              }
-            });
-        },
-      });
-
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = pageWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-      let heightLeft = imgHeight;
-      let position = 0;
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-
-      while (heightLeft > 1) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
-
-      return pdf.output("blob");
+      return await captureElementToA4PdfBlob(element);
     } catch {
       // fall through to vector jsPDF fallback
-    } finally {
-      element.removeAttribute("data-pdf-capture");
     }
   }
 
@@ -129,15 +146,7 @@ export async function generateInvoicePdfBlob(
 
 export async function downloadInvoicePdf(doc: BusinessDocument, element?: HTMLElement | null) {
   const blob = await generateInvoicePdfBlob(doc, element);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${doc.documentNumber}_HIMGIRI.pdf`;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  triggerBlobDownload(blob, `${doc.documentNumber}_HIMGIRI.pdf`);
 }
 
 export function shareInvoiceOnWhatsApp(doc: BusinessDocument) {

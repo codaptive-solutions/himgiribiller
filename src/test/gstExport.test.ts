@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { buildEwayBillJsonPayload } from "@/utils/gstExport";
+import {
+  buildDraftFromDocument,
+  calculateEwayBillValidity,
+  estimatePincodeDistance,
+} from "@/services/ewayBillService";
 import type { BusinessDocument } from "@/types/documents";
 
 function makeDoc(overrides: Partial<BusinessDocument> = {}): BusinessDocument {
@@ -113,5 +118,18 @@ describe("NIC e-Way Bill Bulk JSON Export", () => {
     expect(payload.billLists).toHaveLength(1);
     expect(payload.billLists[0].docType).toBe("CHL");
     expect(payload.billLists[0].subSupplyType).toBe("8");
+  });
+
+  it("computes official EWB validity days and builds draft from BusinessDocument", () => {
+    expect(calculateEwayBillValidity(150, "R").validDays).toBe(1);
+    expect(calculateEwayBillValidity(201, "R").validDays).toBe(2);
+    expect(calculateEwayBillValidity(45, "O").validDays).toBe(3);
+    expect(estimatePincodeDistance("201306", "201306")).toBe(15);
+
+    const draft = buildDraftFromDocument(makeDoc());
+    expect(draft.docNo).toBe("INV-2026-001");
+    expect(draft.fromGstin).toBe("09HFHPB4839F1ZB");
+    expect(draft.toPincode).toBe("201309");
+    expect(draft.status).toBe("part_a_only");
   });
 });

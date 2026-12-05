@@ -25,6 +25,7 @@ import {
   Receipt,
   Settings,
   ShoppingBag,
+  Truck,
   Users,
   WifiOff,
   X,
@@ -88,6 +89,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
       : []),
     { to: "/items", label: "Ladder Catalog", shortLabel: "Catalog", icon: Package },
     { to: "/parties", label: "Parties & Khata", shortLabel: "Parties", icon: Users },
+    { to: "/eway-bill", label: "e-Way Bills", shortLabel: "E-Way", icon: Truck },
     { to: "/settings", label: "Branding & Keys", shortLabel: "Settings", icon: Settings },
   ];
 
