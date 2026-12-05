@@ -59,7 +59,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
       setIsOnline(true);
       const res = await flushOfflineMutations(user?.id);
       if (res.synced > 0) {
-        toast.success(`Synced ${res.synced} offline mutation(s) to Supabase.`);
+        toast.success(`Synced ${res.synced} pending offline record(s).`);
       }
       refreshQueueCount();
     };
@@ -81,7 +81,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     { to: "/purchases", label: "Purchases", icon: ShoppingBag },
     { to: "/network", label: "B2B Network", icon: Network, badge: pendingCount },
     ...(isPrimarySeller
-      ? [{ to: "/live-orders", label: "Live Mart Orders", icon: Radio }]
+      ? [{ to: "/live-orders", label: "Live Store Orders", icon: Radio }]
       : []),
     { to: "/items", label: "Ladder Catalog", icon: Package },
     { to: "/parties", label: "Parties & Khata", icon: Users },
@@ -169,7 +169,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
             <Receipt className="w-4 h-4 text-primary" />
             <span className="font-semibold text-foreground">{org?.name}</span>
             <span>•</span>
-            <span>100% Supabase Cloud</span>
+            <span>GST Billing &amp; B2B Network</span>
           </div>
 
           <div className="flex items-center gap-2">

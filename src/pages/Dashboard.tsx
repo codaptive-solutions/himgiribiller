@@ -49,7 +49,7 @@ export default function Dashboard() {
         <div>
           <h1 className="text-2xl font-black tracking-tight">Himgiri Biller Command Center</h1>
           <p className="text-xs text-muted-foreground">
-            Unified GST Invoicing • B2B Auto-Inward Network • Live Mart &amp; Stockflow Sync
+            Unified GST Invoicing • B2B Auto-Inward Network • Live Wholesale Orders
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -116,7 +116,7 @@ export default function Dashboard() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-xs text-muted-foreground flex items-center justify-between">
-              <span>Live Mart Orders</span>
+              <span>Live Store Orders</span>
               <Radio className="w-4 h-4 text-amber-500" />
             </CardTitle>
           </CardHeader>
@@ -125,7 +125,7 @@ export default function Dashboard() {
               {isPrimarySeller ? martOrders.length : "Partner"}
             </p>
             <p className="text-[11px] text-muted-foreground mt-1">
-              {isPrimarySeller ? "Synced with Mart-main & Stockflow" : "B2B Buyer Portal"}
+              {isPrimarySeller ? "Synced with Store & Factory Dispatch" : "B2B Buyer Portal"}
             </p>
           </CardContent>
         </Card>
@@ -174,7 +174,7 @@ export default function Dashboard() {
         {isPrimarySeller && (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Live Mart-main Wholesale Orders</CardTitle>
+              <CardTitle>Live Store Wholesale Orders</CardTitle>
               <Link
                 to="/live-orders"
                 className="text-xs font-semibold text-primary flex items-center gap-1"
@@ -185,7 +185,7 @@ export default function Dashboard() {
             <CardContent className="space-y-2.5">
               {martOrders.length === 0 ? (
                 <p className="text-xs text-muted-foreground py-6 text-center">
-                  Open Live Mart Orders and click "Sync from Mart-main" to stream orders.
+                  Open Live Store Orders and click "Sync Orders" to load recent orders.
                 </p>
               ) : (
                 martOrders.slice(0, 6).map((o) => (

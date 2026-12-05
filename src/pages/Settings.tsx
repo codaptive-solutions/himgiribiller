@@ -28,10 +28,10 @@ export default function Settings() {
   const updateTheme = useUpdateThemeSettings(orgId);
   const updateWatermark = useUpdateWatermarkSettings(orgId);
 
-  const [storeName, setStoreName] = useState<string>(STORE_METADATA.appName);
-  const [tagline, setTagline] = useState<string>(STORE_METADATA.motto);
+  const [storeName, setStoreName] = useState("");
+  const [tagline, setTagline] = useState("");
   const [wmEnabled, setWmEnabled] = useState(false);
-  const [wmText, setWmText] = useState("HIMGIRI LADDERS");
+  const [wmText, setWmText] = useState("");
 
   const [newKeyCode, setNewKeyCode] = useState("");
   const [inviteKeys, setInviteKeys] = useState<any[]>([]);
@@ -112,11 +112,11 @@ export default function Settings() {
           <form onSubmit={handleSaveBranding} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="space-y-1">
               <Label>App / Store Name</Label>
-              <Input value={storeName} onChange={(e) => setStoreName(e.target.value)} />
+              <Input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Enter store name" />
             </div>
             <div className="space-y-1">
               <Label>Motto / Tagline</Label>
-              <Input value={tagline} onChange={(e) => setTagline(e.target.value)} />
+              <Input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Enter brand tagline" />
             </div>
             <div className="sm:col-span-2">
               <Button type="submit" size="sm">Save Branding</Button>
@@ -171,7 +171,7 @@ export default function Settings() {
             <Switch checked={wmEnabled} onCheckedChange={setWmEnabled} />
           </div>
           <div className="flex gap-2">
-            <Input value={wmText} onChange={(e) => setWmText(e.target.value)} />
+            <Input value={wmText} onChange={(e) => setWmText(e.target.value)} placeholder="Enter watermark text" />
             <Button size="sm" onClick={handleSaveWatermark}>Apply</Button>
           </div>
         </CardContent>
@@ -191,7 +191,7 @@ export default function Settings() {
               <Input
                 value={newKeyCode}
                 onChange={(e) => setNewKeyCode(e.target.value.toUpperCase())}
-                placeholder="e.g. HIMGIRI-DEALER-2026"
+                placeholder="Enter new invite key code"
               />
               <Button type="submit" size="sm">Create Key</Button>
             </form>

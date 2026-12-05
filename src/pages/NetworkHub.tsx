@@ -52,7 +52,7 @@ export default function NetworkHub() {
         <div>
           <h1 className="text-xl font-black">B2B Network &amp; Auto-Inward Hub</h1>
           <p className="text-xs text-muted-foreground">
-            Real-time inter-business invoice delivery over Supabase Realtime + BroadcastChannel.
+            Real-time inter-business invoice delivery and instant purchase inward sync.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
@@ -77,7 +77,7 @@ export default function NetworkHub() {
             <Input
               value={lookupQuery}
               onChange={(e) => setLookupQuery(e.target.value)}
-              placeholder="Enter GSTIN (09...), 10-digit phone, or business name..."
+              placeholder="Search by GSTIN, phone number, or business name"
             />
             <Button type="submit" disabled={searching}>
               {searching ? "Searching..." : "Lookup"}

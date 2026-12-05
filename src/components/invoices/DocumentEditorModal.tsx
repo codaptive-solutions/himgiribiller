@@ -64,7 +64,7 @@ export function DocumentEditorModal({
   const [partyGstin, setPartyGstin] = useState("");
   const [partyAddress, setPartyAddress] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState(
-    org?.state_code ? `${org.state_code}-${org.state}` : "09-Uttar Pradesh"
+    org?.state_code && org?.state ? `${org.state_code}-${org.state}` : ""
   );
   const [paymentMethod, setPaymentMethod] = useState("Credit");
   const [paidAmount, setPaidAmount] = useState(0);
@@ -76,7 +76,7 @@ export function DocumentEditorModal({
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [parties, setParties] = useState<PartyRecord[]>([]);
   const [lines, setLines] = useState<DraftLine[]>([
-    { productName: "", hsn: "76169990", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 },
+    { productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 },
   ]);
 
   useEffect(() => {
@@ -335,27 +335,27 @@ export function DocumentEditorModal({
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 rounded-xl border border-border bg-muted/20">
             <div className="space-y-1.5 sm:col-span-2">
               <Label>Party / Business Name *</Label>
-              <Input value={partyName} onChange={(e) => setPartyName(e.target.value)} placeholder="e.g. Sharma Hardware Distributors" />
+              <Input value={partyName} onChange={(e) => setPartyName(e.target.value)} placeholder="Enter party or business name" />
             </div>
             <div className="space-y-1.5">
               <Label>Phone (10-digit for Network)</Label>
-              <Input value={partyPhone} onChange={(e) => setPartyPhone(e.target.value)} placeholder="9876543210" />
+              <Input value={partyPhone} onChange={(e) => setPartyPhone(e.target.value)} placeholder="Enter 10-digit mobile number" />
             </div>
             <div className="space-y-1.5">
               <Label>Buyer GSTIN</Label>
-              <Input value={partyGstin} onChange={(e) => setPartyGstin(e.target.value.toUpperCase())} placeholder="09ABCDE1234F1Z5" />
+              <Input value={partyGstin} onChange={(e) => setPartyGstin(e.target.value.toUpperCase())} placeholder="Enter 15-digit GSTIN" />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label>Billing / Shipping Address</Label>
-              <Input value={partyAddress} onChange={(e) => setPartyAddress(e.target.value)} placeholder="Full commercial address" />
+              <Input value={partyAddress} onChange={(e) => setPartyAddress(e.target.value)} placeholder="Enter billing address" />
             </div>
             <div className="space-y-1.5">
               <Label>Email (for Invoice PDF)</Label>
-              <Input value={partyEmail} onChange={(e) => setPartyEmail(e.target.value)} placeholder="buyer@company.in" />
+              <Input value={partyEmail} onChange={(e) => setPartyEmail(e.target.value)} placeholder="Enter buyer email" />
             </div>
             <div className="space-y-1.5">
               <Label>Place of Supply</Label>
-              <Input value={placeOfSupply} onChange={(e) => setPlaceOfSupply(e.target.value)} placeholder="09-Uttar Pradesh" />
+              <Input value={placeOfSupply} onChange={(e) => setPlaceOfSupply(e.target.value)} placeholder="State code and name" />
             </div>
           </div>
 
@@ -394,7 +394,7 @@ export function DocumentEditorModal({
                 onClick={() =>
                   setLines((prev) => [
                     ...prev,
-                    { productName: "", hsn: "76169990", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 },
+                    { productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 },
                   ])
                 }
               >
@@ -431,6 +431,7 @@ export function DocumentEditorModal({
                   <Label>HSN</Label>
                   <Input
                     value={line.hsn}
+                    placeholder="HSN code"
                     onChange={(e) =>
                       setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, hsn: e.target.value } : l)))
                     }
@@ -521,7 +522,7 @@ export function DocumentEditorModal({
               </div>
               <div className="space-y-1">
                 <Label>Notes / Freight Terms</Label>
-                <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Doorstep freight consignment terms..." />
+                <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes or freight terms" />
               </div>
             </div>
 

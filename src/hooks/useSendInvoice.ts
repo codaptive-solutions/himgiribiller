@@ -8,7 +8,7 @@ export function useSendInvoice() {
 
   const sendEmailInvoice = async (doc: BusinessDocument) => {
     if (!isSupabaseConfigured) {
-      toast.error("Configure Supabase before sending email invoices.");
+      toast.error("Email service is not configured yet.");
       return false;
     }
     setSending(true);
@@ -40,7 +40,7 @@ export function useSendInvoice() {
       if (error || data?.error) {
         throw new Error(error?.message || data?.error);
       }
-      toast.success(`Tax Invoice ${doc.documentNumber} emailed via Resend!`);
+      toast.success(`Tax Invoice ${doc.documentNumber} emailed successfully.`);
       return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Email dispatch failed");

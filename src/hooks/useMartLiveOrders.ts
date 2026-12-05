@@ -72,7 +72,7 @@ export function useMartLiveOrders() {
           if (!knownIdsRef.current.has(o.id)) {
             knownIdsRef.current.add(o.id);
             playNetworkChimeAndVibrate();
-            toast.info(`New Live Mart Order #${o.order_number}`, {
+            toast.info(`New Live Order #${o.order_number}`, {
               description: `${o.customer_name} • ₹${o.total.toLocaleString("en-IN")}`,
             });
           }
@@ -100,9 +100,9 @@ export function useMartLiveOrders() {
       if (error) throw new Error(error.message);
       if (data?.error) throw new Error(data.error);
       await fetchMirrorOrders();
-      toast.success(`Synced ${data?.syncedCount ?? 0} live orders from Mart-main`);
+      toast.success(`Synced ${data?.syncedCount ?? 0} live orders`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to sync Mart-main orders");
+      toast.error(err instanceof Error ? err.message : "Failed to sync live orders");
     } finally {
       setSyncing(false);
     }
@@ -126,7 +126,7 @@ export function useMartLiveOrders() {
 
         toast.success(
           `Order #${order.order_number} → ${status.toUpperCase()}${
-            data?.stockflowSynced ? " (Synced to Mart & Stockflow)" : " (Synced to Mart)"
+            data?.stockflowSynced ? " (Synced to Store & Factory)" : " (Synced to Store)"
           }`
         );
         await fetchMirrorOrders();

@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { STORE_METADATA } from "@/config/brand";
+import { useOrganization } from "@/hooks/useOrganization";
 import type { BusinessDocument } from "@/types/documents";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { downloadInvoicePdf, shareInvoiceOnWhatsApp } from "@/utils/whatsappPdfShare";
@@ -18,9 +19,19 @@ interface TaxInvoiceModalProps {
 
 export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoiceModalProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const { org } = useOrganization();
   const { sendEmailInvoice, sending } = useSendInvoice();
 
   if (!doc) return null;
+
+  const supplierName = org?.name || STORE_METADATA.name;
+  const supplierLegal = org?.legal_name || org?.name || STORE_METADATA.legalName;
+  const supplierGstin = org?.gstin || STORE_METADATA.gstNumber;
+  const supplierAddress = org?.address || STORE_METADATA.address;
+  const supplierPhone = org?.phone || STORE_METADATA.phone;
+  const supplierEmail = org?.email || STORE_METADATA.email;
+  const supplierPlace =
+    org?.state_code && org?.state ? `${org.state_code}-${org.state}` : STORE_METADATA.placeOfSupply;
 
   const amountWords = numberToIndianRupees(doc.grandTotal);
 
@@ -31,7 +42,7 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
           <div>
             <h2 className="text-sm font-black">GST Tax Invoice #{doc.documentNumber}</h2>
             <p className="text-[11px] text-muted-foreground">
-              Original for Recipient • {STORE_METADATA.legalName}
+              Original for Recipient • {supplierLegal}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 pr-6">
@@ -69,11 +80,11 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             <div className="bg-slate-900 text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-4 border-primary">
               <div className="flex items-center gap-3">
                 <div className="bg-white rounded-lg p-1.5 w-16 h-11 flex items-center justify-center">
-                  <img src={Logo} alt={STORE_METADATA.name} className="w-full h-full object-contain" />
+                  <img src={org?.logo_url || Logo} alt={supplierName} className="w-full h-full object-contain" />
                 </div>
                 <div>
-                  <h1 className="text-xl font-black tracking-tight">{STORE_METADATA.name}</h1>
-                  <p className="text-xs text-slate-300">{STORE_METADATA.legalName}</p>
+                  <h1 className="text-xl font-black tracking-tight">{supplierName}</h1>
+                  <p className="text-xs text-slate-300">{supplierLegal}</p>
                   <p className="text-[10px] text-orange-400 font-bold tracking-wider">
                     {STORE_METADATA.motto}
                   </p>
@@ -94,15 +105,15 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
               <div className="p-4 border-b sm:border-b-0 sm:border-r border-slate-300 space-y-1">
                 <p className="text-[10px] font-bold uppercase text-slate-500">Supplier Details</p>
                 <p className="font-bold text-sm">
-                  {STORE_METADATA.legalName} ({STORE_METADATA.name})
+                  {supplierLegal} ({supplierName})
                 </p>
-                <p className="text-slate-600">{STORE_METADATA.address}</p>
+                <p className="text-slate-600">{supplierAddress}</p>
                 <p>
-                  GSTIN: <strong className="font-mono">{STORE_METADATA.gstNumber}</strong> | State:{" "}
-                  {STORE_METADATA.placeOfSupply}
+                  GSTIN: <strong className="font-mono">{supplierGstin}</strong> | State:{" "}
+                  {supplierPlace}
                 </p>
                 <p>
-                  Phone: {STORE_METADATA.phone} | {STORE_METADATA.email}
+                  Phone: {supplierPhone} | {supplierEmail}
                 </p>
               </div>
               <div className="p-4 space-y-1">

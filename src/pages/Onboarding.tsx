@@ -17,13 +17,13 @@ export default function Onboarding() {
   const { user } = useAuth();
   const { org, createOrganization } = useOrganization();
 
-  const [name, setName] = useState(STORE_METADATA.name);
-  const [legalName, setLegalName] = useState(STORE_METADATA.legalName);
-  const [gstin, setGstin] = useState<string>(STORE_METADATA.gstNumber);
-  const [phone, setPhone] = useState<string>(STORE_METADATA.rawPhone);
-  const [address, setAddress] = useState<string>(STORE_METADATA.address);
-  const [isPrimarySeller, setIsPrimarySeller] = useState(true);
-  const [seedCatalog, setSeedCatalog] = useState(true);
+  const [name, setName] = useState("");
+  const [legalName, setLegalName] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [isPrimarySeller, setIsPrimarySeller] = useState(false);
+  const [seedCatalog, setSeedCatalog] = useState(false);
   const [loading, setLoading] = useState(false);
 
   if (!user) return <Navigate to="/auth" replace />;
@@ -38,7 +38,7 @@ export default function Onboarding() {
         legal_name: legalName,
         gstin,
         phone,
-        email: user.email || STORE_METADATA.email,
+        email: user.email || "",
         address,
         state: STORE_METADATA.stateName,
         state_code: gstin.slice(0, 2) || STORE_METADATA.stateCode,
@@ -62,8 +62,8 @@ export default function Onboarding() {
           <BrandLogo size="md" badgeText="Setup" />
           <CardTitle>Initialize Billing Organization</CardTitle>
           <CardDescription>
-            Configure your business profile for GST invoicing, B2B Network routing, and Mart-main
-            order synchronization.
+            Configure your business profile for GST invoicing, B2B networking, and live wholesale
+            order sync.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -71,32 +71,32 @@ export default function Onboarding() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Brand / Store Name *</Label>
-                <Input required value={name} onChange={(e) => setName(e.target.value)} />
+                <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter store or brand name" />
               </div>
               <div className="space-y-1">
                 <Label>Legal Entity Name</Label>
-                <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} />
+                <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="Enter legal entity name" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>GSTIN</Label>
-                <Input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+                <Input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="Enter 15-digit GSTIN" />
               </div>
               <div className="space-y-1">
                 <Label>Business Phone (10-digit)</Label>
-                <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Enter mobile number" />
               </div>
             </div>
             <div className="space-y-1">
               <Label>Registered Address</Label>
-              <Input value={address} onChange={(e) => setAddress(e.target.value)} />
+              <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Enter full business address" />
             </div>
             <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border">
               <div>
-                <p className="font-bold">Primary Himgiri Ladders Seller</p>
+                <p className="font-bold">Primary Seller Account</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Enables Live Mart-main Orders &amp; Stockflow Planner sync.
+                  Enables Live Store Orders &amp; Factory Dispatch sync.
                 </p>
               </div>
               <Switch checked={isPrimarySeller} onCheckedChange={setIsPrimarySeller} />

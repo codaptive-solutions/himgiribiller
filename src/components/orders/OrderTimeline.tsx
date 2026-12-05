@@ -9,8 +9,8 @@ interface OrderTimelineProps {
 
 export function OrderTimeline({ status, createdAt, updatedAt }: OrderTimelineProps) {
   const steps = [
-    { id: "pending", label: "Mart Order Placed", icon: Clock },
-    { id: "processing", label: "Stockflow Fabrication & Staging", icon: Package },
+    { id: "pending", label: "Order Placed", icon: Clock },
+    { id: "processing", label: "Fabrication & Staging", icon: Package },
     { id: "out_for_delivery", label: "Dispatched En Route", icon: Truck },
     { id: "completed", label: "Delivered", icon: Check },
   ];
@@ -23,7 +23,7 @@ export function OrderTimeline({ status, createdAt, updatedAt }: OrderTimelinePro
         <X className="w-5 h-5 shrink-0" />
         <div>
           <p className="text-sm font-bold">Order Cancelled</p>
-          <p className="text-xs opacity-80">Cancelled in Mart-main / Stockflow.</p>
+          <p className="text-xs opacity-80">This order has been cancelled.</p>
         </div>
       </div>
     );

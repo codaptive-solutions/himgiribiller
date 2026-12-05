@@ -22,7 +22,7 @@ export default function Parties() {
   const [phone, setPhone] = useState("");
   const [gstin, setGstin] = useState("");
   const [address, setAddress] = useState("");
-  const [openingBalance, setOpeningBalance] = useState(0);
+  const [openingBalance, setOpeningBalance] = useState("");
 
   const load = () => {
     if (!orgId) return;
@@ -45,7 +45,7 @@ export default function Parties() {
         phone,
         gstin,
         address,
-        opening_balance: openingBalance,
+        opening_balance: Number(openingBalance || 0),
       });
     } else {
       await partiesService.createSupplier(orgId, {
@@ -53,7 +53,7 @@ export default function Parties() {
         phone,
         gstin,
         address,
-        opening_balance: openingBalance,
+        opening_balance: Number(openingBalance || 0),
       });
     }
     toast.success(`${tab === "customer" ? "Customer" : "Supplier"} saved`);
@@ -62,6 +62,7 @@ export default function Parties() {
     setPhone("");
     setGstin("");
     setAddress("");
+    setOpeningBalance("");
     load();
   };
 
@@ -144,7 +145,7 @@ export default function Parties() {
             </div>
             <div className="space-y-1">
               <Label>Opening Balance (₹)</Label>
-              <Input type="number" value={openingBalance} onChange={(e) => setOpeningBalance(Number(e.target.value))} />
+              <Input type="number" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} placeholder="0.00" />
             </div>
             <Button type="submit" className="w-full">Save Party</Button>
           </form>

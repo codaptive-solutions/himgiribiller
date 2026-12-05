@@ -221,7 +221,7 @@ export function NetworkInvoiceReviewModal({
               <Input
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="e.g. Price mismatch or wrong quantity"
+                placeholder="Enter reason for rejection"
               />
               <div className="flex justify-end gap-2">
                 <Button variant="outline" size="sm" onClick={() => setRejectPromptOpen(false)}>

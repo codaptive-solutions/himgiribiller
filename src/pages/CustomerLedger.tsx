@@ -27,7 +27,7 @@ export default function CustomerLedger() {
   const [party, setParty] = useState<PartyRecord | null>(null);
   const [txns, setTxns] = useState<CreditTransactionRecord[]>([]);
   const [amount, setAmount] = useState(0);
-  const [mode, setMode] = useState("UPI");
+  const [mode, setMode] = useState("");
   const [note, setNote] = useState("");
 
   const load = async () => {
@@ -72,8 +72,8 @@ export default function CustomerLedger() {
         party_id: partyId,
         type: "payment",
         amount,
-        payment_mode: mode,
-        description: note || `Payment received (${mode})`,
+        payment_mode: mode || "Cash",
+        description: note || `Payment received (${mode || "Cash"})`,
         reference_id: "",
         reference_type: "khata_payment",
       },
@@ -119,11 +119,11 @@ export default function CustomerLedger() {
             </div>
             <div className="space-y-1">
               <Label>Mode</Label>
-              <Input value={mode} onChange={(e) => setMode(e.target.value)} />
+              <Input value={mode} onChange={(e) => setMode(e.target.value)} placeholder="Cash / UPI / Bank" />
             </div>
             <div className="space-y-1">
               <Label>Note / UTR</Label>
-              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="UTR / Cash note" />
+              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Payment reference or note" />
             </div>
             <Button type="submit">
               <PlusCircle className="w-4 h-4" />

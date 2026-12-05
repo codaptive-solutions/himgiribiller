@@ -86,20 +86,20 @@ export default function LiveOrders() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-black">Live Mart-main Orders</h1>
+            <h1 className="text-xl font-black">Live Store Orders</h1>
             <Badge variant={isRealtimeConnected ? "default" : "outline"} className="gap-1 text-[10px]">
               <Radio className={`w-3 h-3 ${isRealtimeConnected ? "animate-pulse" : ""}`} />
-              {isRealtimeConnected ? "Live CDC" : "Standby"}
+              {isRealtimeConnected ? "Live" : "Connecting"}
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Real-time order stream from Mart-main synced bidirectionally with himgiri-stockflow-planner.
+            Real-time wholesale order queue synced with factory dispatch.
           </p>
         </div>
 
         <Button onClick={syncFromMart} disabled={syncing} size="sm">
           <CloudDownload className={`w-4 h-4 ${syncing ? "animate-bounce" : ""}`} />
-          {syncing ? "Syncing..." : "Sync from Mart-main"}
+          {syncing ? "Syncing..." : "Sync Orders"}
         </Button>
       </div>
 
@@ -109,20 +109,20 @@ export default function LiveOrders() {
           className="pl-9"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search order #, partner name, or status..."
+          placeholder="Search by order number, customer, or status"
         />
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm">Active &amp; Recent Mart Orders ({filtered.length})</CardTitle>
+          <CardTitle className="text-sm">Active &amp; Recent Store Orders ({filtered.length})</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
             <p className="text-xs text-muted-foreground py-8 text-center">Loading live orders...</p>
           ) : filtered.length === 0 ? (
             <p className="text-xs text-muted-foreground py-8 text-center">
-              No mirrored Mart orders yet. Click "Sync from Mart-main" to fetch live orders.
+              No live orders yet. Click "Sync Orders" to fetch recent store orders.
             </p>
           ) : (
             filtered.map((order) => {
@@ -215,7 +215,7 @@ export default function LiveOrders() {
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
-              Order #{selectedOrder?.order_number} — Live Stockflow &amp; Mart Timeline
+              Order #{selectedOrder?.order_number} — Dispatch Timeline
             </DialogTitle>
           </DialogHeader>
           {selectedOrder && (
@@ -231,7 +231,7 @@ export default function LiveOrders() {
                 </p>
                 {selectedOrder.foreman_remark && (
                   <p>
-                    <strong>Stockflow Foreman Remark:</strong> {selectedOrder.foreman_remark}
+                    <strong>Factory Dispatch Note:</strong> {selectedOrder.foreman_remark}
                   </p>
                 )}
               </div>

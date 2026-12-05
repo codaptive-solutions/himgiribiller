@@ -74,9 +74,7 @@ export default function Auth() {
 
         {!isConfigured && (
           <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200">
-            Configure <code>VITE_SUPABASE_URL</code> and{" "}
-            <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> in <code>.env</code> to connect your
-            Supabase database.
+            Service connection is not configured yet. Please contact your administrator.
           </div>
         )}
 
@@ -106,7 +104,7 @@ export default function Auth() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@kieshnaenterprise.com"
+                      placeholder="Enter your email"
                     />
                   </div>
                   <div className="space-y-1">
@@ -116,7 +114,7 @@ export default function Auth() {
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
+                      placeholder="Enter your password"
                     />
                   </div>
                   <Button type="submit" className="w-full" disabled={loading}>
@@ -137,17 +135,17 @@ export default function Auth() {
                       required
                       value={inviteKey}
                       onChange={(e) => setInviteKey(e.target.value)}
-                      placeholder="HIMGIRI-PARTNER-2026"
+                      placeholder="Enter admin invite key"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <Label>Full Name *</Label>
-                      <Input required value={regName} onChange={(e) => setRegName(e.target.value)} />
+                      <Input required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Your full name" />
                     </div>
                     <div className="space-y-1">
                       <Label>Phone *</Label>
-                      <Input required value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="9876543210" />
+                      <Input required value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="10-digit mobile number" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">

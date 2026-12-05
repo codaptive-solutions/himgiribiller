@@ -16,10 +16,10 @@ export default function Items() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");
-  const [hsn, setHsn] = useState("76169990");
-  const [sellingPrice, setSellingPrice] = useState(0);
-  const [purchasePrice, setPurchasePrice] = useState(0);
-  const [stockQty, setStockQty] = useState(10);
+  const [hsn, setHsn] = useState("");
+  const [sellingPrice, setSellingPrice] = useState("");
+  const [purchasePrice, setPurchasePrice] = useState("");
+  const [stockQty, setStockQty] = useState("");
 
   const load = () => {
     if (!orgId) return;
@@ -38,15 +38,19 @@ export default function Items() {
     await productsService.create(orgId, {
       name,
       sku,
-      hsn_code: hsn,
-      selling_price: sellingPrice,
-      purchase_price: purchasePrice,
-      stock_quantity: stockQty,
+      hsn_code: hsn || undefined,
+      selling_price: Number(sellingPrice || 0),
+      purchase_price: Number(purchasePrice || 0),
+      stock_quantity: Number(stockQty || 0),
     });
     toast.success("Ladder SKU added to catalog");
     setOpen(false);
     setName("");
     setSku("");
+    setHsn("");
+    setSellingPrice("");
+    setPurchasePrice("");
+    setStockQty("");
     load();
   };
 
@@ -135,21 +139,21 @@ export default function Items() {
               </div>
               <div className="space-y-1">
                 <Label>HSN Code</Label>
-                <Input value={hsn} onChange={(e) => setHsn(e.target.value)} />
+                <Input value={hsn} onChange={(e) => setHsn(e.target.value)} placeholder="HSN code" />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label>Purchase (₹)</Label>
-                <Input type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(Number(e.target.value))} />
+                <Input type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} placeholder="0.00" />
               </div>
               <div className="space-y-1">
                 <Label>Selling (₹)</Label>
-                <Input type="number" value={sellingPrice} onChange={(e) => setSellingPrice(Number(e.target.value))} />
+                <Input type="number" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="0.00" />
               </div>
               <div className="space-y-1">
                 <Label>Opening Stock</Label>
-                <Input type="number" value={stockQty} onChange={(e) => setStockQty(Number(e.target.value))} />
+                <Input type="number" value={stockQty} onChange={(e) => setStockQty(e.target.value)} placeholder="0" />
               </div>
             </div>
             <Button type="submit" className="w-full">Save Item</Button>

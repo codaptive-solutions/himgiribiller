@@ -7,3 +7,4 @@ dist-ssr
 .env.*.local
 android/app/build
 ios/App/build
+supabase/.temp
