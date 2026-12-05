@@ -24,7 +24,7 @@ import type { BusinessDocument, DocumentLineItem, DocumentType } from "@/types/d
 import type { ConnectedOrgInfo } from "@/types/networkInvoicing";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { Loader2, Plus, Radio, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Plus, Radio, Trash2, Truck } from "lucide-react";
 
 interface DocumentEditorModalProps {
   open: boolean;
@@ -69,6 +69,14 @@ export function DocumentEditorModal({
   const [paymentMethod, setPaymentMethod] = useState("Credit");
   const [paidAmount, setPaidAmount] = useState(0);
   const [notes, setNotes] = useState("");
+  const [showTransport, setShowTransport] = useState(false);
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [transMode, setTransMode] = useState<"1" | "2" | "3" | "4">("1");
+  const [distanceKm, setDistanceKm] = useState<number>(100);
+  const [toPincode, setToPincode] = useState("");
+  const [transporterName, setTransporterName] = useState("");
+  const [transporterId, setTransporterId] = useState("");
+  const [lrNumber, setLrNumber] = useState("");
   const [sendToNetwork, setSendToNetwork] = useState(true);
   const [matchedOrg, setMatchedOrg] = useState<ConnectedOrgInfo | null>(null);
   const [saving, setSaving] = useState(false);
@@ -146,6 +154,7 @@ export function DocumentEditorModal({
       setPartyEmail(p.email);
       setPartyGstin(p.gstin);
       setPartyAddress(p.address);
+      if (p.pincode) setToPincode(p.pincode);
       if (p.state_code) setPlaceOfSupply(`${p.state_code}-${p.state || "State"}`);
     }
   };
@@ -232,6 +241,7 @@ export function DocumentEditorModal({
           partyEmail: partyEmail.trim(),
           partyGstin: partyGstin.trim().toUpperCase(),
           partyAddress: partyAddress.trim(),
+          billingPincode: toPincode.trim(),
           placeOfSupply,
           docDate: nowIso.split("T")[0],
           dueDate: nowIso.split("T")[0],
@@ -251,6 +261,21 @@ export function DocumentEditorModal({
           balanceDue: balance,
           status,
           notes,
+          transportDetails:
+            showTransport || vehicleNumber || transporterName || lrNumber || toPincode
+              ? {
+                  vehicleNumber: vehicleNumber.trim().toUpperCase() || undefined,
+                  transporterName: transporterName.trim() || undefined,
+                  transporterId: transporterId.trim().toUpperCase() || undefined,
+                  lrNumber: lrNumber.trim() || undefined,
+                  transMode,
+                  distanceKm: Number(distanceKm || 100),
+                  toPincode: toPincode.trim() || undefined,
+                  fromPincode: org?.pincode || undefined,
+                  dispatchDate: nowIso.split("T")[0],
+                  vehicleType: "R",
+                }
+              : undefined,
           created_at: nowIso,
         },
         user?.id
@@ -404,8 +429,8 @@ export function DocumentEditorModal({
             </div>
 
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-end p-3 rounded-xl border border-border bg-card">
-                <div className="col-span-12 sm:col-span-4 space-y-1">
+              <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end p-3 rounded-xl border border-border bg-card">
+                <div className="col-span-2 sm:col-span-4 space-y-1">
                   <Label>Item / Ladder SKU</Label>
                   {products.length > 0 && (
                     <Select onValueChange={(v) => handleSelectProduct(idx, v)}>
@@ -427,7 +452,7 @@ export function DocumentEditorModal({
                     placeholder="Product name"
                   />
                 </div>
-                <div className="col-span-4 sm:col-span-2 space-y-1">
+                <div className="col-span-1 sm:col-span-2 space-y-1">
                   <Label>HSN</Label>
                   <Input
                     value={line.hsn}
@@ -437,7 +462,7 @@ export function DocumentEditorModal({
                     }
                   />
                 </div>
-                <div className="col-span-4 sm:col-span-1 space-y-1">
+                <div className="col-span-1 sm:col-span-1 space-y-1">
                   <Label>Qty</Label>
                   <Input
                     type="number"
@@ -450,7 +475,7 @@ export function DocumentEditorModal({
                     }
                   />
                 </div>
-                <div className="col-span-4 sm:col-span-2 space-y-1">
+                <div className="col-span-1 sm:col-span-2 space-y-1">
                   <Label>Rate (₹)</Label>
                   <Input
                     type="number"
@@ -462,7 +487,7 @@ export function DocumentEditorModal({
                     }
                   />
                 </div>
-                <div className="col-span-4 sm:col-span-1 space-y-1">
+                <div className="col-span-1 sm:col-span-1 space-y-1">
                   <Label>GST %</Label>
                   <Input
                     type="number"
@@ -474,10 +499,10 @@ export function DocumentEditorModal({
                     }
                   />
                 </div>
-                <div className="col-span-6 sm:col-span-1 text-right font-mono font-bold py-2">
+                <div className="col-span-1 sm:col-span-1 text-left sm:text-right font-mono font-bold py-2">
                   {formatINR(calc.recalculatedItems[idx]?.lineTotal || 0)}
                 </div>
-                <div className="col-span-2 sm:col-span-1 flex justify-end">
+                <div className="col-span-1 sm:col-span-1 flex justify-end">
                   <Button
                     type="button"
                     size="icon"
@@ -523,6 +548,90 @@ export function DocumentEditorModal({
               <div className="space-y-1">
                 <Label>Notes / Freight Terms</Label>
                 <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes or freight terms" />
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/20">
+                <button
+                  type="button"
+                  onClick={() => setShowTransport((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-3 py-2 text-left font-semibold"
+                >
+                  <span className="flex items-center gap-2">
+                    <Truck className="w-3.5 h-3.5 text-primary" />
+                    <span>Transport &amp; e-Way Bill (Part-B)</span>
+                    {calc.totals.grandTotal >= 50000 && (
+                      <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-600">
+                        ≥ ₹50k EWB
+                      </Badge>
+                    )}
+                  </span>
+                  {showTransport ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {showTransport && (
+                  <div className="grid grid-cols-2 gap-2.5 p-3 pt-1 border-t border-border">
+                    <div className="space-y-1">
+                      <Label>Vehicle No.</Label>
+                      <Input
+                        value={vehicleNumber}
+                        onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                        placeholder="e.g. UP16AB1234"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Transport Mode</Label>
+                      <Select value={transMode} onValueChange={(v) => setTransMode(v as "1" | "2" | "3" | "4")}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="1">Road</SelectItem>
+                          <SelectItem value="2">Rail</SelectItem>
+                          <SelectItem value="3">Air</SelectItem>
+                          <SelectItem value="4">Ship</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Buyer Pincode</Label>
+                      <Input
+                        value={toPincode}
+                        onChange={(e) => setToPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="6-digit PIN"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Distance (km)</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        value={distanceKm}
+                        onChange={(e) => setDistanceKm(Number(e.target.value))}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Transporter Name</Label>
+                      <Input
+                        value={transporterName}
+                        onChange={(e) => setTransporterName(e.target.value)}
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>LR / GR No.</Label>
+                      <Input
+                        value={lrNumber}
+                        onChange={(e) => setLrNumber(e.target.value)}
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <div className="space-y-1 col-span-2">
+                      <Label>Transporter GSTIN / ID</Label>
+                      <Input
+                        value={transporterId}
+                        onChange={(e) => setTransporterId(e.target.value.toUpperCase())}
+                        placeholder="15-digit Transporter ID (optional)"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

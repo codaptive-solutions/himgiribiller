@@ -47,19 +47,19 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black tracking-tight">Himgiri Biller Command Center</h1>
+          <h1 className="text-lg sm:text-2xl font-black tracking-tight">Himgiri Biller Command Center</h1>
           <p className="text-xs text-muted-foreground">
             Unified GST Invoicing • B2B Auto-Inward Network • Live Wholesale Orders
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {pendingCount > 0 && (
-            <Button variant="outline" onClick={() => setInboxOpen(true)}>
+            <Button variant="outline" size="sm" onClick={() => setInboxOpen(true)}>
               <Sparkles className="w-4 h-4 text-primary" />
               {pendingCount} Pending Inward Bill(s)
             </Button>
           )}
-          <Button onClick={() => setEditorOpen(true)}>
+          <Button size="sm" className="w-full sm:w-auto" onClick={() => setEditorOpen(true)}>
             <FilePlus2 className="w-4 h-4" />
             New GST Invoice
           </Button>
@@ -67,80 +67,80 @@ export default function Dashboard() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-muted-foreground flex items-center justify-between">
-              <span>Sales Billed</span>
-              <FileText className="w-4 h-4 text-primary" />
+          <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
+            <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
+              <span className="truncate">Sales Billed</span>
+              <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-primary shrink-0" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-black font-mono">{formatINR(salesMetrics.totalAmount)}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {salesMetrics.totalCount} invoices • Due {formatINR(salesMetrics.unpaidAmount)}
+          <CardContent className="p-3 sm:p-6 pt-0">
+            <p className="text-base sm:text-2xl font-black font-mono truncate">{formatINR(salesMetrics.totalAmount)}</p>
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
+              {salesMetrics.totalCount} inv • Due {formatINR(salesMetrics.unpaidAmount)}
             </p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-muted-foreground flex items-center justify-between">
-              <span>Purchases Inward</span>
-              <ShoppingBag className="w-4 h-4 text-emerald-600" />
+          <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
+            <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
+              <span className="truncate">Purchases Inward</span>
+              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-black font-mono">{formatINR(purchaseMetrics.totalAmount)}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {purchaseMetrics.totalCount} bills • Payable {formatINR(purchaseMetrics.unpaidAmount)}
+          <CardContent className="p-3 sm:p-6 pt-0">
+            <p className="text-base sm:text-2xl font-black font-mono truncate">{formatINR(purchaseMetrics.totalAmount)}</p>
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
+              {purchaseMetrics.totalCount} bills • Due {formatINR(purchaseMetrics.unpaidAmount)}
             </p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-muted-foreground flex items-center justify-between">
-              <span>B2B Network</span>
-              <Network className="w-4 h-4 text-primary" />
+          <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
+            <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
+              <span className="truncate">B2B Network</span>
+              <Network className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-primary shrink-0" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-black font-mono">{pendingCount} Pending</p>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {outwardInvoices.length} outward bills sent
+          <CardContent className="p-3 sm:p-6 pt-0">
+            <p className="text-base sm:text-2xl font-black font-mono truncate">{pendingCount} Pending</p>
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
+              {outwardInvoices.length} outward sent
             </p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs text-muted-foreground flex items-center justify-between">
-              <span>Live Store Orders</span>
-              <Radio className="w-4 h-4 text-amber-500" />
+          <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
+            <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
+              <span className="truncate">Live Store Orders</span>
+              <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 shrink-0" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-black font-mono">
+          <CardContent className="p-3 sm:p-6 pt-0">
+            <p className="text-base sm:text-2xl font-black font-mono truncate">
               {isPrimarySeller ? martOrders.length : "Partner"}
             </p>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {isPrimarySeller ? "Synced with Store & Factory Dispatch" : "B2B Buyer Portal"}
+            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
+              {isPrimarySeller ? "Store & Factory Sync" : "B2B Buyer Portal"}
             </p>
           </CardContent>
         </Card>
       </div>
 
       {/* Quick Panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Recent GST Documents</CardTitle>
-            <Link to="/sales" className="text-xs font-semibold text-primary flex items-center gap-1">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 p-4 sm:p-6">
+            <CardTitle className="text-sm sm:text-base">Recent GST Documents</CardTitle>
+            <Link to="/sales" className="text-xs font-semibold text-primary flex items-center gap-1 shrink-0">
               View All <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </CardHeader>
-          <CardContent className="space-y-2.5">
+          <CardContent className="space-y-2.5 p-4 sm:p-6 pt-0">
             {docs.length === 0 ? (
               <p className="text-xs text-muted-foreground py-6 text-center">
                 No documents yet. Click "New GST Invoice" to create your first bill.
@@ -149,17 +149,17 @@ export default function Dashboard() {
               docs.slice(0, 6).map((d) => (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20 text-xs"
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20 text-xs"
                 >
-                  <div>
-                    <p className="font-bold">
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">
                       {d.documentNumber} • {d.partyName}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[11px] text-muted-foreground truncate">
                       {d.docType.replace("_", " ")} • {d.docDate}
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <p className="font-mono font-black">{formatINR(d.grandTotal)}</p>
                     <Badge variant="outline" className="text-[10px] capitalize">
                       {d.status}
@@ -173,16 +173,16 @@ export default function Dashboard() {
 
         {isPrimarySeller && (
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Live Store Wholesale Orders</CardTitle>
+            <CardHeader className="flex flex-row items-center justify-between gap-2 p-4 sm:p-6">
+              <CardTitle className="text-sm sm:text-base">Live Store Wholesale Orders</CardTitle>
               <Link
                 to="/live-orders"
-                className="text-xs font-semibold text-primary flex items-center gap-1"
+                className="text-xs font-semibold text-primary flex items-center gap-1 shrink-0"
               >
                 Open Live Console <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </CardHeader>
-            <CardContent className="space-y-2.5">
+            <CardContent className="space-y-2.5 p-4 sm:p-6 pt-0">
               {martOrders.length === 0 ? (
                 <p className="text-xs text-muted-foreground py-6 text-center">
                   Open Live Store Orders and click "Sync Orders" to load recent orders.
@@ -191,17 +191,17 @@ export default function Dashboard() {
                 martOrders.slice(0, 6).map((o) => (
                   <div
                     key={o.id}
-                    className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20 text-xs"
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20 text-xs"
                   >
-                    <div>
-                      <p className="font-bold">
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">
                         #{o.order_number} • {o.customer_name}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-[11px] text-muted-foreground truncate">
                         {o.items.length} item(s) • {o.status}
                       </p>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <p className="font-mono font-black">{formatINR(o.total)}</p>
                       <Badge variant={o.linked_document_id ? "default" : "outline"} className="text-[10px]">
                         {o.linked_document_id ? "Invoiced" : "Pending Bill"}

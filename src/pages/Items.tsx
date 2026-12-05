@@ -89,7 +89,34 @@ export default function Items() {
           <CardTitle className="text-sm">Catalog ({products.length} Items)</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card List */}
+          <div className="space-y-2.5 sm:hidden">
+            {products.map((p) => (
+              <div
+                key={p.id}
+                className="p-3 rounded-xl border border-border bg-muted/20 text-xs space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{p.name}</p>
+                    <p className="text-[11px] font-mono text-muted-foreground truncate">
+                      {p.sku ? `${p.sku} • ` : ""}HSN {p.hsn_code} • {p.gst_rate}% GST
+                    </p>
+                  </div>
+                  <span className="font-mono font-black text-primary shrink-0">
+                    {p.stock_quantity} {p.unit}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-border/60 font-mono text-[11px]">
+                  <span className="text-muted-foreground">Buy: {formatINR(p.purchase_price)}</span>
+                  <span className="font-bold">Sell: {formatINR(p.selling_price)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground border-b border-border">
                 <tr>
@@ -132,7 +159,7 @@ export default function Items() {
               <Label>Item Name *</Label>
               <Input required value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>SKU</Label>
                 <Input value={sku} onChange={(e) => setSku(e.target.value)} />
@@ -142,7 +169,7 @@ export default function Items() {
                 <Input value={hsn} onChange={(e) => setHsn(e.target.value)} placeholder="HSN code" />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label>Purchase (₹)</Label>
                 <Input type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} placeholder="0.00" />

@@ -92,8 +92,15 @@ export interface BusinessDocument {
   transportDetails?: {
     vehicleNumber?: string;
     transporterName?: string;
+    transporterId?: string;
     lrNumber?: string;
     dispatchDate?: string;
+    transMode?: "1" | "2" | "3" | "4";
+    distanceKm?: number;
+    vehicleType?: "R" | "O";
+    fromPincode?: string;
+    toPincode?: string;
+    ewayBillNo?: string;
   };
   martOrderId?: string;
   created_at: string;

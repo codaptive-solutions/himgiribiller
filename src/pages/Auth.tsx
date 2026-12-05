@@ -138,7 +138,7 @@ export default function Auth() {
                       placeholder="Enter admin invite key"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <Label>Full Name *</Label>
                       <Input required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Your full name" />
@@ -148,7 +148,7 @@ export default function Auth() {
                       <Input required value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="10-digit mobile number" />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <Label>Company Name *</Label>
                       <Input required value={regCompany} onChange={(e) => setRegCompany(e.target.value)} />

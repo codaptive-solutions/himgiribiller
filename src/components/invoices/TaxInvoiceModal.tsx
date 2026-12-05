@@ -6,10 +6,12 @@ import { useOrganization } from "@/hooks/useOrganization";
 import type { BusinessDocument } from "@/types/documents";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { downloadInvoicePdf, shareInvoiceOnWhatsApp } from "@/utils/whatsappPdfShare";
+import { downloadEwayBillJson } from "@/utils/gstExport";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { formatINR } from "@/lib/utils";
 import Logo from "@/assets/logo.svg";
-import { Download, Mail, MessageCircle, Printer, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { Download, Mail, MessageCircle, Printer, ShieldCheck, Truck } from "lucide-react";
 
 interface TaxInvoiceModalProps {
   open: boolean;
@@ -38,43 +40,73 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-border bg-muted/40 print:hidden">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 sm:px-5 py-3 border-b border-border bg-muted/40 print:hidden">
+          <div className="pr-8">
             <h2 className="text-sm font-black">GST Tax Invoice #{doc.documentNumber}</h2>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground truncate">
               Original for Recipient • {supplierLegal}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 pr-6">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 sm:pr-6">
             <Button
               size="sm"
               variant="outline"
+              className="h-8 px-2.5 text-xs"
               onClick={() => downloadInvoicePdf(doc, printRef.current)}
             >
               <Download className="w-3.5 h-3.5" />
               PDF
             </Button>
-            <Button size="sm" variant="outline" onClick={() => shareInvoiceOnWhatsApp(doc)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 px-2.5 text-xs"
+              onClick={() => {
+                const count = downloadEwayBillJson(
+                  {
+                    gstin: supplierGstin,
+                    name: supplierName,
+                    legalName: supplierLegal,
+                    address: supplierAddress,
+                    stateCode: org?.state_code || STORE_METADATA.stateCode,
+                    pincode: org?.pincode,
+                  },
+                  [doc]
+                );
+                if (count > 0) {
+                  toast.success(
+                    "e-Way Bill JSON downloaded. Upload at ewaybillgst.gov.in → e-Waybill → Generate Bulk."
+                  );
+                } else {
+                  toast.info("This document type cannot be exported as an e-Way Bill.");
+                }
+              }}
+            >
+              <Truck className="w-3.5 h-3.5 text-primary" />
+              EWB JSON
+            </Button>
+            <Button size="sm" variant="outline" className="h-8 px-2.5 text-xs" onClick={() => shareInvoiceOnWhatsApp(doc)}>
               <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
               WhatsApp
             </Button>
             <Button
               size="sm"
               variant="outline"
+              className="h-8 px-2.5 text-xs"
               disabled={sending}
               onClick={() => sendEmailInvoice(doc)}
             >
               <Mail className="w-3.5 h-3.5 text-primary" />
               {sending ? "Sending..." : "Email"}
             </Button>
-            <Button size="sm" onClick={() => window.print()}>
+            <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => window.print()}>
               <Printer className="w-3.5 h-3.5" />
               Print A4
             </Button>
           </div>
         </div>
 
-        <div className="overflow-y-auto p-6 bg-white text-slate-900" ref={printRef}>
+        <div className="overflow-y-auto p-3 sm:p-6 bg-white text-slate-900" ref={printRef}>
           <div className="border border-slate-300 rounded-xl overflow-hidden">
             {/* Branded Dark Header */}
             <div className="bg-slate-900 text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-4 border-primary">
@@ -133,40 +165,42 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </div>
 
             {/* Line Items */}
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100 border-b border-slate-300 text-slate-700">
-                  <th className="p-2.5 text-center">#</th>
-                  <th className="p-2.5 text-left">Description</th>
-                  <th className="p-2.5 text-center">HSN</th>
-                  <th className="p-2.5 text-right">Qty</th>
-                  <th className="p-2.5 text-right">Rate</th>
-                  <th className="p-2.5 text-right">Taxable</th>
-                  <th className="p-2.5 text-right">GST</th>
-                  <th className="p-2.5 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {doc.items.map((it, idx) => (
-                  <tr key={it.id || idx}>
-                    <td className="p-2.5 text-center">{idx + 1}</td>
-                    <td className="p-2.5 font-semibold">{it.productName}</td>
-                    <td className="p-2.5 text-center font-mono">{it.hsn || "76169990"}</td>
-                    <td className="p-2.5 text-right font-mono">
-                      {it.quantity} {it.unit}
-                    </td>
-                    <td className="p-2.5 text-right font-mono">{formatINR(it.rate)}</td>
-                    <td className="p-2.5 text-right font-mono">{formatINR(it.taxableAmount)}</td>
-                    <td className="p-2.5 text-right font-mono">
-                      {it.taxRate}% ({formatINR(it.cgstAmount + it.sgstAmount + it.igstAmount)})
-                    </td>
-                    <td className="p-2.5 text-right font-bold font-mono">
-                      {formatINR(it.lineTotal)}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[540px] text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-300 text-slate-700">
+                    <th className="p-2.5 text-center">#</th>
+                    <th className="p-2.5 text-left">Description</th>
+                    <th className="p-2.5 text-center">HSN</th>
+                    <th className="p-2.5 text-right">Qty</th>
+                    <th className="p-2.5 text-right">Rate</th>
+                    <th className="p-2.5 text-right">Taxable</th>
+                    <th className="p-2.5 text-right">GST</th>
+                    <th className="p-2.5 text-right">Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {doc.items.map((it, idx) => (
+                    <tr key={it.id || idx}>
+                      <td className="p-2.5 text-center">{idx + 1}</td>
+                      <td className="p-2.5 font-semibold">{it.productName}</td>
+                      <td className="p-2.5 text-center font-mono">{it.hsn || "76169990"}</td>
+                      <td className="p-2.5 text-right font-mono">
+                        {it.quantity} {it.unit}
+                      </td>
+                      <td className="p-2.5 text-right font-mono">{formatINR(it.rate)}</td>
+                      <td className="p-2.5 text-right font-mono">{formatINR(it.taxableAmount)}</td>
+                      <td className="p-2.5 text-right font-mono">
+                        {it.taxRate}% ({formatINR(it.cgstAmount + it.sgstAmount + it.igstAmount)})
+                      </td>
+                      <td className="p-2.5 text-right font-bold font-mono">
+                        {formatINR(it.lineTotal)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             {/* Totals & Words */}
             <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-slate-300 bg-slate-50 text-xs">

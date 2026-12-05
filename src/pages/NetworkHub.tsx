@@ -73,27 +73,27 @@ export default function NetworkHub() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <form onSubmit={handleLookup} className="flex gap-2">
+          <form onSubmit={handleLookup} className="flex flex-col sm:flex-row gap-2">
             <Input
               value={lookupQuery}
               onChange={(e) => setLookupQuery(e.target.value)}
               placeholder="Search by GSTIN, phone number, or business name"
             />
-            <Button type="submit" disabled={searching}>
+            <Button type="submit" disabled={searching} className="w-full sm:w-auto shrink-0">
               {searching ? "Searching..." : "Lookup"}
             </Button>
           </form>
           {searchedOnce && (
             <div className="p-3 rounded-xl border border-border bg-muted/30 text-xs">
               {lookupResult ? (
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-bold">{lookupResult.name}</p>
-                    <p className="text-muted-foreground">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{lookupResult.name}</p>
+                    <p className="text-muted-foreground break-all">
                       GSTIN: {lookupResult.gstin || "N/A"} • Phone: {lookupResult.phone || "N/A"}
                     </p>
                   </div>
-                  <Badge>Connected on Biller</Badge>
+                  <Badge className="self-start sm:self-auto shrink-0">Connected on Biller</Badge>
                 </div>
               ) : (
                 <span className="text-muted-foreground">
@@ -144,28 +144,30 @@ export default function NetworkHub() {
                         {inv.purchaseInvoiceNumber ? ` → ${inv.purchaseInvoiceNumber}` : ""}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
                       <span className="font-mono font-black text-base mr-2">
                         {formatINR(inv.grandTotal)}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setReviewInvoice(inv)}
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Review
-                      </Button>
-                      {inv.status === "pending" && (
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
-                          disabled={approvingId === inv.id}
-                          onClick={() => approveInvoice(inv.id)}
+                          variant="outline"
+                          onClick={() => setReviewInvoice(inv)}
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Auto-Inward
+                          <Eye className="w-3.5 h-3.5" />
+                          Review
                         </Button>
-                      )}
+                        {inv.status === "pending" && (
+                          <Button
+                            size="sm"
+                            disabled={approvingId === inv.id}
+                            onClick={() => approveInvoice(inv.id)}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Auto-Inward
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))

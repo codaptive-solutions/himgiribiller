@@ -138,7 +138,23 @@ export default function CustomerLedger() {
           <CardTitle className="text-sm">Ledger Timeline</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          <div className="space-y-2 sm:hidden">
+            {reconciled.rows.map((r) => (
+              <div key={r.id} className="p-3 rounded-xl border border-border bg-muted/20 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-muted-foreground">{r.date}</span>
+                  <span className="font-mono font-bold">Bal: {formatINR(r.runningBalance)}</span>
+                </div>
+                <p className="font-medium">{r.description}</p>
+                <div className="flex items-center justify-between text-[11px] font-mono pt-1 border-t border-border/60">
+                  <span>Dr: {r.debit ? formatINR(r.debit) : "—"}</span>
+                  <span className="text-emerald-600">Cr: {r.credit ? formatINR(r.credit) : "—"}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground border-b border-border">
                 <tr>

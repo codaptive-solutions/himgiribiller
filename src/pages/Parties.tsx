@@ -99,15 +99,15 @@ export default function Parties() {
             list.map((p) => (
               <div
                 key={p.id}
-                className="p-3.5 rounded-xl border border-border flex items-center justify-between gap-3 text-xs"
+                className="p-3.5 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
               >
-                <div>
-                  <p className="font-bold text-sm">{p.name}</p>
-                  <p className="text-muted-foreground">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm truncate">{p.name}</p>
+                  <p className="text-muted-foreground truncate">
                     {p.phone || "No phone"} • GSTIN: {p.gstin || "Unregistered"}
                   </p>
                 </div>
-                <Button asChild size="sm" variant="outline">
+                <Button asChild size="sm" variant="outline" className="w-full sm:w-auto shrink-0">
                   <Link to={`/parties/${p.party_type}/${p.id}`}>
                     <BookOpen className="w-3.5 h-3.5 text-primary" />
                     Khata Ledger
@@ -129,7 +129,7 @@ export default function Parties() {
               <Label>Business / Party Name *</Label>
               <Input required value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Phone</Label>
                 <Input value={phone} onChange={(e) => setPhone(e.target.value)} />

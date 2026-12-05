@@ -55,46 +55,78 @@ export default function Purchases() {
               No purchase bills yet. Approve an inward B2B Network bill or record one manually.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground border-b border-border">
-                  <tr>
-                    <th className="px-3 py-2.5">Bill #</th>
-                    <th className="px-3 py-2.5">Ref #</th>
-                    <th className="px-3 py-2.5">Date</th>
-                    <th className="px-3 py-2.5">Supplier</th>
-                    <th className="px-3 py-2.5 text-right">Total</th>
-                    <th className="px-3 py-2.5 text-center">Status</th>
-                    <th className="px-3 py-2.5 text-right">View</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {docs.map((d) => (
-                    <tr key={d.id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2.5 font-mono font-bold">{d.documentNumber}</td>
-                      <td className="px-3 py-2.5 font-mono text-muted-foreground">
-                        {d.referenceNumber || "—"}
-                      </td>
-                      <td className="px-3 py-2.5">{d.docDate}</td>
-                      <td className="px-3 py-2.5 font-semibold">{d.partyName}</td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold">
-                        {formatINR(d.grandTotal)}
-                      </td>
-                      <td className="px-3 py-2.5 text-center">
-                        <Badge variant="outline" className="capitalize">
+            <>
+              {/* Mobile Card List */}
+              <div className="space-y-2.5 sm:hidden">
+                {docs.map((d) => (
+                  <div
+                    key={d.id}
+                    className="p-3 rounded-xl border border-border bg-muted/20 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-mono font-bold text-sm truncate">{d.documentNumber}</p>
+                      <p className="font-semibold truncate">{d.partyName}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {d.docDate} {d.referenceNumber ? `• Ref: ${d.referenceNumber}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <p className="font-mono font-black">{formatINR(d.grandTotal)}</p>
+                        <Badge variant="outline" className="capitalize text-[10px]">
                           {d.status}
                         </Badge>
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        <Button size="sm" variant="ghost" onClick={() => setSelectedDoc(d)}>
-                          <Receipt className="w-3.5 h-3.5 text-primary" />
-                        </Button>
-                      </td>
+                      </div>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setSelectedDoc(d)}>
+                        <Receipt className="w-4 h-4 text-primary" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="px-3 py-2.5">Bill #</th>
+                      <th className="px-3 py-2.5">Ref #</th>
+                      <th className="px-3 py-2.5">Date</th>
+                      <th className="px-3 py-2.5">Supplier</th>
+                      <th className="px-3 py-2.5 text-right">Total</th>
+                      <th className="px-3 py-2.5 text-center">Status</th>
+                      <th className="px-3 py-2.5 text-right">View</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {docs.map((d) => (
+                      <tr key={d.id} className="hover:bg-muted/30">
+                        <td className="px-3 py-2.5 font-mono font-bold">{d.documentNumber}</td>
+                        <td className="px-3 py-2.5 font-mono text-muted-foreground">
+                          {d.referenceNumber || "—"}
+                        </td>
+                        <td className="px-3 py-2.5">{d.docDate}</td>
+                        <td className="px-3 py-2.5 font-semibold">{d.partyName}</td>
+                        <td className="px-3 py-2.5 text-right font-mono font-bold">
+                          {formatINR(d.grandTotal)}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <Badge variant="outline" className="capitalize">
+                            {d.status}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <Button size="sm" variant="ghost" onClick={() => setSelectedDoc(d)}>
+                            <Receipt className="w-3.5 h-3.5 text-primary" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

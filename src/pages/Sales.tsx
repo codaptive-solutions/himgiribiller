@@ -4,14 +4,19 @@ import { documentsService } from "@/services/documentsService";
 import type { BusinessDocument, DocumentType } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
-import { downloadGstr1Json, downloadDocumentsExcel } from "@/utils/gstExport";
+import {
+  downloadGstr1Json,
+  downloadDocumentsExcel,
+  downloadEwayBillJson,
+} from "@/utils/gstExport";
 import { STORE_METADATA } from "@/config/brand";
 import { formatINR } from "@/lib/utils";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download, FilePlus2, FileSpreadsheet, Receipt } from "lucide-react";
+import { Download, FilePlus2, FileSpreadsheet, Receipt, Truck } from "lucide-react";
 
 const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
   { value: "sales_invoice", label: "Sales Invoices" },
@@ -72,6 +77,33 @@ export default function Sales() {
           <Button
             variant="outline"
             size="sm"
+            onClick={() => {
+              const count = downloadEwayBillJson(
+                {
+                  gstin: org?.gstin,
+                  name: org?.name,
+                  legalName: org?.legal_name,
+                  address: org?.address,
+                  stateCode: org?.state_code,
+                  pincode: org?.pincode,
+                },
+                filtered.length > 0 ? filtered : docs
+              );
+              if (count > 0) {
+                toast.success(
+                  `Downloaded NIC e-Way Bill JSON (${count} doc${count > 1 ? "s" : ""}). Upload at ewaybillgst.gov.in → Generate Bulk.`
+                );
+              } else {
+                toast.info("No eligible invoices or challans to export for e-Way Bill.");
+              }
+            }}
+          >
+            <Truck className="w-3.5 h-3.5 text-primary" />
+            e-Way Bill JSON
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => downloadDocumentsExcel(filtered, `Himgiri_${activeTab}.xlsx`)}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -85,9 +117,9 @@ export default function Sales() {
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as DocumentType)}>
-        <TabsList className="flex flex-wrap h-auto">
+        <TabsList className="w-full justify-start overflow-x-auto no-scrollbar h-auto flex-nowrap sm:flex-wrap">
           {SALES_TABS.map((t) => (
-            <TabsTrigger key={t.value} value={t.value}>
+            <TabsTrigger key={t.value} value={t.value} className="shrink-0">
               {t.label}
             </TabsTrigger>
           ))}
@@ -106,56 +138,99 @@ export default function Sales() {
               No records in this tab yet.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground border-b border-border">
-                  <tr>
-                    <th className="px-3 py-2.5">Doc #</th>
-                    <th className="px-3 py-2.5">Date</th>
-                    <th className="px-3 py-2.5">Party</th>
-                    <th className="px-3 py-2.5 text-right">Taxable</th>
-                    <th className="px-3 py-2.5 text-right">GST</th>
-                    <th className="px-3 py-2.5 text-right">Grand Total</th>
-                    <th className="px-3 py-2.5 text-center">Status</th>
-                    <th className="px-3 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filtered.map((d) => (
-                    <tr key={d.id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2.5 font-mono font-bold">{d.documentNumber}</td>
-                      <td className="px-3 py-2.5">{d.docDate}</td>
-                      <td className="px-3 py-2.5">
-                        <p className="font-semibold">{d.partyName}</p>
-                        {d.partyGstin && (
-                          <p className="text-[10px] font-mono text-muted-foreground">{d.partyGstin}</p>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono">{formatINR(d.taxableTotal)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono">{formatINR(d.taxTotal)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold">
-                        {formatINR(d.grandTotal)}
-                      </td>
-                      <td className="px-3 py-2.5 text-center">
-                        <Badge variant="outline" className="capitalize">
+            <>
+              {/* Mobile Card List */}
+              <div className="space-y-2.5 sm:hidden">
+                {filtered.map((d) => (
+                  <div
+                    key={d.id}
+                    className="p-3 rounded-xl border border-border bg-muted/20 text-xs space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-sm truncate">{d.documentNumber}</p>
+                        <p className="font-semibold truncate">{d.partyName}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {d.docDate} {d.partyGstin ? `• ${d.partyGstin}` : ""}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono font-black text-sm">{formatINR(d.grandTotal)}</p>
+                        <Badge variant="outline" className="capitalize text-[10px] mt-0.5">
                           {d.status}
                         </Badge>
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setSelectedInvoice(d)}
-                        >
-                          <Receipt className="w-3.5 h-3.5 text-primary" />
-                          Invoice
-                        </Button>
-                      </td>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1.5 border-t border-border/60 text-[11px] text-muted-foreground">
+                      <span>
+                        Taxable {formatINR(d.taxableTotal)} • GST {formatINR(d.taxTotal)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2"
+                        onClick={() => setSelectedInvoice(d)}
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-primary" />
+                        Invoice
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="px-3 py-2.5">Doc #</th>
+                      <th className="px-3 py-2.5">Date</th>
+                      <th className="px-3 py-2.5">Party</th>
+                      <th className="px-3 py-2.5 text-right">Taxable</th>
+                      <th className="px-3 py-2.5 text-right">GST</th>
+                      <th className="px-3 py-2.5 text-right">Grand Total</th>
+                      <th className="px-3 py-2.5 text-center">Status</th>
+                      <th className="px-3 py-2.5 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filtered.map((d) => (
+                      <tr key={d.id} className="hover:bg-muted/30">
+                        <td className="px-3 py-2.5 font-mono font-bold">{d.documentNumber}</td>
+                        <td className="px-3 py-2.5">{d.docDate}</td>
+                        <td className="px-3 py-2.5">
+                          <p className="font-semibold">{d.partyName}</p>
+                          {d.partyGstin && (
+                            <p className="text-[10px] font-mono text-muted-foreground">{d.partyGstin}</p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono">{formatINR(d.taxableTotal)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono">{formatINR(d.taxTotal)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono font-bold">
+                          {formatINR(d.grandTotal)}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <Badge variant="outline" className="capitalize">
+                            {d.status}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setSelectedInvoice(d)}
+                          >
+                            <Receipt className="w-3.5 h-3.5 text-primary" />
+                            Invoice
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

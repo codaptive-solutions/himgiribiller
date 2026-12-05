@@ -159,49 +159,51 @@ export default function LiveOrders() {
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
                       <span className="font-mono font-black text-base mr-2">
                         {formatINR(order.total)}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setSelectedOrder(order)}
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Timeline
-                      </Button>
-
-                      {nextAction && (
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => updateOrderStatus(order, nextAction.next)}
+                          onClick={() => setSelectedOrder(order)}
                         >
-                          <Truck className="w-3.5 h-3.5 text-primary" />
-                          {nextAction.label}
+                          <Eye className="w-3.5 h-3.5" />
+                          Timeline
                         </Button>
-                      )}
 
-                      {order.linked_document_id ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => handleOpenLinkedInvoice(order.linked_document_id!)}
-                        >
-                          <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
-                          View GST Bill
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          disabled={convertingId === order.id}
-                          onClick={() => handleConvert(order, true)}
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          1-Click GST &amp; Network Bill
-                        </Button>
-                      )}
+                        {nextAction && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => updateOrderStatus(order, nextAction.next)}
+                          >
+                            <Truck className="w-3.5 h-3.5 text-primary" />
+                            {nextAction.label}
+                          </Button>
+                        )}
+
+                        {order.linked_document_id ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleOpenLinkedInvoice(order.linked_document_id!)}
+                          >
+                            <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+                            View GST Bill
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            disabled={convertingId === order.id}
+                            onClick={() => handleConvert(order, true)}
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            1-Click GST &amp; Network Bill
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>

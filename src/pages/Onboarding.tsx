@@ -68,7 +68,7 @@ export default function Onboarding() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Brand / Store Name *</Label>
                 <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter store or brand name" />
@@ -78,7 +78,7 @@ export default function Onboarding() {
                 <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="Enter legal entity name" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>GSTIN</Label>
                 <Input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="Enter 15-digit GSTIN" />
