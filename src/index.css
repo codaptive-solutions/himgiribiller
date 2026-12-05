@@ -102,11 +102,57 @@
   scrollbar-width: none;
 }
 
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
 @media print {
+  html,
   body {
     background: #ffffff !important;
     color: #111827 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
   }
+
+  body:has(.print-invoice-dialog) #root {
+    display: none !important;
+  }
+
+  .print-invoice-dialog {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .print-invoice-dialog,
+  .print-invoice-dialog * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-invoice-dialog thead {
+    display: table-header-group;
+  }
+
+  .print-invoice-dialog tr {
+    break-inside: avoid;
+  }
+
   .print\:hidden {
     display: none !important;
   }

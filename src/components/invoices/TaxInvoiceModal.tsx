@@ -39,7 +39,7 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
+      <DialogContent className="print-invoice-dialog max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 sm:px-5 py-3 border-b border-border bg-muted/40 print:hidden">
           <div className="pr-8">
             <h2 className="text-sm font-black">GST Tax Invoice #{doc.documentNumber}</h2>
@@ -106,10 +106,10 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
           </div>
         </div>
 
-        <div className="overflow-y-auto p-3 sm:p-6 bg-white text-slate-900" ref={printRef}>
-          <div className="border border-slate-300 rounded-xl overflow-hidden">
+        <div className="overflow-y-auto p-3 sm:p-6 bg-white text-slate-900 print:overflow-visible print:p-0" ref={printRef}>
+          <div className="border border-slate-300 rounded-xl overflow-hidden print:rounded-none">
             {/* Branded Dark Header */}
-            <div className="bg-slate-900 text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-4 border-primary">
+            <div className="bg-slate-900 text-white p-5 flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center justify-between gap-4 border-b-4 border-primary">
               <div className="flex items-center gap-3">
                 <div className="bg-white rounded-lg p-1.5 w-16 h-11 flex items-center justify-center">
                   <img src={org?.logo_url || Logo} alt={supplierName} className="w-full h-full object-contain" />
@@ -122,7 +122,7 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                   </p>
                 </div>
               </div>
-              <div className="sm:text-right">
+              <div className="sm:text-right print:text-right">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold uppercase">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   GST Tax Invoice
@@ -133,8 +133,8 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </div>
 
             {/* Supplier & Buyer */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 border-b border-slate-300 text-xs">
-              <div className="p-4 border-b sm:border-b-0 sm:border-r border-slate-300 space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 border-b border-slate-300 text-xs">
+              <div className="p-4 border-b sm:border-b-0 print:border-b-0 sm:border-r print:border-r border-slate-300 space-y-1">
                 <p className="text-[10px] font-bold uppercase text-slate-500">Supplier Details</p>
                 <p className="font-bold text-sm">
                   {supplierLegal} ({supplierName})
@@ -165,8 +165,8 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </div>
 
             {/* Line Items */}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[540px] text-xs border-collapse">
+            <div className="overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[540px] print:min-w-0 text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-slate-700">
                     <th className="p-2.5 text-center">#</th>
@@ -203,8 +203,8 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </div>
 
             {/* Totals & Words */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-slate-300 bg-slate-50 text-xs">
-              <div className="p-4 border-b sm:border-b-0 sm:border-r border-slate-300 space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 border-t border-slate-300 bg-slate-50 text-xs">
+              <div className="p-4 border-b sm:border-b-0 print:border-b-0 sm:border-r print:border-r border-slate-300 space-y-2">
                 <p className="text-[10px] font-bold uppercase text-slate-500">Amount in Words</p>
                 <p className="font-bold text-slate-900">{amountWords}</p>
                 {doc.notes && (
