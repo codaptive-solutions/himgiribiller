@@ -6,7 +6,9 @@ import {
   matchBillerProduct,
   buildStockflowProductPayload,
   buildStockDeltasForDocument,
+  resolveStockflowPricing,
   type StockflowFinishedItem,
+  type MartPriceRecord,
 } from "@/lib/stockflowInventorySync";
 import type { ProductRecord } from "@/services/productsService";
 
@@ -135,5 +137,39 @@ describe("Stockflow Finished Ladder Inventory Sync", () => {
     ]);
 
     expect(buildStockDeltasForDocument("quotation", lineItems, "QT-001")).toEqual([]);
+  });
+
+  it("resolves pricing from Mart explicit mapping, SKU barcode, or Stockflow JSON specs", () => {
+    const martProducts: MartPriceRecord[] = [
+      { id: "m-1", name: "Himgiri Smart Buy 5 Step Iron Ladder", barcode: "NYR-HIM-IR-05", price: 3250, mrp: 5999 },
+      { id: "m-2", name: "Himgiri Star 10 Step Ladder Blue", barcode: "HIM-10S-BGI", price: 6500, sale_price: 5900, mrp: 8999 },
+    ];
+
+    expect(
+      resolveStockflowPricing(
+        { id: "sf-1", sku: "HIM-5S-BGI", name: "HIMGIRI STAR 5 STEP LADDER BLUE" },
+        martProducts,
+        [{ stockflowItemId: "sf-1", martProductId: "m-1" }]
+      )
+    ).toEqual({ sellingPrice: 3250, purchasePrice: 0, mrp: 5999 });
+
+    expect(
+      resolveStockflowPricing(
+        { id: "sf-2", sku: "HIM-10S-BGI", name: "Custom Label" },
+        martProducts
+      )
+    ).toEqual({ sellingPrice: 5900, purchasePrice: 0, mrp: 8999 });
+
+    expect(
+      resolveStockflowPricing(
+        {
+          id: "sf-3",
+          sku: "HIM-8S-BGI",
+          name: "HIMGIRI STAR 8 STEP LADDER BLUE",
+          specifications: JSON.stringify({ selling_price: 4950, purchase_price: 3800, mrp: 6999 }),
+        },
+        martProducts
+      )
+    ).toEqual({ sellingPrice: 4950, purchasePrice: 3800, mrp: 6999 });
   });
 });

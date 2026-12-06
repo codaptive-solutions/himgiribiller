@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { PackagePlus, Radio, RefreshCw, Sparkles } from "lucide-react";
+import { PackagePlus, Pencil, Radio, RefreshCw, Sparkles } from "lucide-react";
 
 export default function Items() {
   const { orgId } = useOrganization();
@@ -23,11 +23,15 @@ export default function Items() {
   } = useStockflowInventorySync({ enableAutoPoll: false });
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [open, setOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
+  const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");
   const [hsn, setHsn] = useState("");
+  const [gstRate, setGstRate] = useState("18");
   const [sellingPrice, setSellingPrice] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [mrpPrice, setMrpPrice] = useState("");
   const [stockQty, setStockQty] = useState("");
 
   const load = () => {
@@ -41,26 +45,77 @@ export default function Items() {
     return () => window.removeEventListener("himgiri_stock_updated", load);
   }, [orgId]);
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!orgId || !name.trim()) return;
-    await productsService.create(orgId, {
-      name,
-      sku,
-      hsn_code: hsn || undefined,
-      selling_price: Number(sellingPrice || 0),
-      purchase_price: Number(purchasePrice || 0),
-      stock_quantity: Number(stockQty || 0),
-    });
-    toast.success("Ladder SKU added to catalog");
-    setOpen(false);
+  const openCreateModal = () => {
+    setEditingProduct(null);
     setName("");
     setSku("");
     setHsn("");
+    setGstRate("18");
     setSellingPrice("");
     setPurchasePrice("");
+    setMrpPrice("");
     setStockQty("");
-    load();
+    setOpen(true);
+  };
+
+  const openEditModal = (product: ProductRecord) => {
+    setEditingProduct(product);
+    setName(product.name);
+    setSku(product.sku || "");
+    setHsn(product.hsn_code || "");
+    setGstRate(String(product.gst_rate ?? 18));
+    setSellingPrice(product.selling_price > 0 ? String(product.selling_price) : "");
+    setPurchasePrice(product.purchase_price > 0 ? String(product.purchase_price) : "");
+    setMrpPrice(product.mrp > 0 ? String(product.mrp) : "");
+    setStockQty(String(product.stock_quantity ?? 0));
+    setOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orgId || !name.trim()) return;
+    setSaving(true);
+    try {
+      const nextSell = Number(sellingPrice || 0);
+      const nextBuy = Number(purchasePrice || 0);
+      const nextMrp = Number(mrpPrice || nextSell || 0);
+      const nextGst = Number(gstRate || 18);
+      const nextStock = Number(stockQty || 0);
+
+      if (editingProduct) {
+        await productsService.update(orgId, editingProduct.id, {
+          name: name.trim(),
+          sku: sku.trim(),
+          hsn_code: hsn.trim() || editingProduct.hsn_code,
+          gst_rate: Number.isFinite(nextGst) ? nextGst : 18,
+          selling_price: nextSell,
+          purchase_price: nextBuy,
+          mrp: nextMrp,
+          stock_quantity: nextStock,
+        });
+        toast.success("Price & SKU updated");
+      } else {
+        await productsService.create(orgId, {
+          name,
+          sku,
+          hsn_code: hsn || undefined,
+          gst_rate: Number.isFinite(nextGst) ? nextGst : 18,
+          selling_price: nextSell,
+          purchase_price: nextBuy,
+          mrp: nextMrp,
+          stock_quantity: nextStock,
+        });
+        toast.success("Ladder SKU added to catalog");
+      }
+
+      setOpen(false);
+      setEditingProduct(null);
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save item");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSeed = async () => {
@@ -111,7 +166,7 @@ export default function Items() {
               Load Himgiri Starters
             </Button>
           )}
-          <Button size="sm" onClick={() => setOpen(true)}>
+          <Button size="sm" onClick={openCreateModal}>
             <PackagePlus className="w-3.5 h-3.5" />
             Add Item
           </Button>
@@ -153,7 +208,28 @@ export default function Items() {
                 </div>
                 <div className="flex items-center justify-between pt-1 border-t border-border/60 font-mono text-[11px]">
                   <span className="text-muted-foreground">Buy: {formatINR(p.purchase_price)}</span>
-                  <span className="font-bold">Sell: {formatINR(p.selling_price)}</span>
+                  <div className="flex items-center gap-2">
+                    {p.selling_price > 0 ? (
+                      <span className="font-bold">Sell: {formatINR(p.selling_price)}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(p)}
+                        className="text-primary font-semibold underline underline-offset-2"
+                      >
+                        Set Price
+                      </button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      aria-label={`Edit ${p.name}`}
+                      onClick={() => openEditModal(p)}
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -171,6 +247,7 @@ export default function Items() {
                   <th className="px-3 py-2.5 text-right">Selling</th>
                   <th className="px-3 py-2.5 text-right">GST %</th>
                   <th className="px-3 py-2.5 text-right">Stock</th>
+                  <th className="px-3 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -188,8 +265,32 @@ export default function Items() {
                     </td>
                     <td className="px-3 py-2.5 font-mono text-muted-foreground">{p.sku}</td>
                     <td className="px-3 py-2.5 font-mono">{p.hsn_code}</td>
-                    <td className="px-3 py-2.5 text-right font-mono">{formatINR(p.purchase_price)}</td>
-                    <td className="px-3 py-2.5 text-right font-mono font-bold">{formatINR(p.selling_price)}</td>
+                    <td className="px-3 py-2.5 text-right font-mono">
+                      {p.purchase_price > 0 ? (
+                        formatINR(p.purchase_price)
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(p)}
+                          className="text-muted-foreground hover:text-primary underline-offset-2 hover:underline"
+                        >
+                          {formatINR(0)}
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono font-bold">
+                      {p.selling_price > 0 ? (
+                        formatINR(p.selling_price)
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(p)}
+                          className="text-primary font-semibold hover:underline underline-offset-2"
+                        >
+                          Set Price
+                        </button>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-right font-mono">{p.gst_rate}%</td>
                     <td className="px-3 py-2.5 text-right font-mono font-bold">
                       <div>{p.stock_quantity} {p.unit}</div>
@@ -198,6 +299,17 @@ export default function Items() {
                           Reserved: {p.stockflow_reserved_stock}
                         </div>
                       )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => openEditModal(p)}
+                      >
+                        <Pencil className="w-3 h-3 mr-1" />
+                        Edit
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -210,14 +322,14 @@ export default function Items() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Catalog Item</DialogTitle>
+            <DialogTitle>{editingProduct ? "Edit Ladder SKU & Pricing" : "Add Catalog Item"}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleAdd} className="space-y-3 text-xs">
+          <form onSubmit={handleSave} className="space-y-3 text-xs">
             <div className="space-y-1">
               <Label>Item Name *</Label>
               <Input required value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label>SKU</Label>
                 <Input value={sku} onChange={(e) => setSku(e.target.value)} />
@@ -226,22 +338,34 @@ export default function Items() {
                 <Label>HSN Code</Label>
                 <Input value={hsn} onChange={(e) => setHsn(e.target.value)} placeholder="HSN code" />
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <Label>Purchase (₹)</Label>
-                <Input type="number" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} placeholder="0.00" />
-              </div>
-              <div className="space-y-1">
-                <Label>Selling (₹)</Label>
-                <Input type="number" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="0.00" />
-              </div>
-              <div className="space-y-1">
-                <Label>Opening Stock</Label>
-                <Input type="number" value={stockQty} onChange={(e) => setStockQty(e.target.value)} placeholder="0" />
+                <Label>GST Rate (%)</Label>
+                <Input type="number" step="0.01" value={gstRate} onChange={(e) => setGstRate(e.target.value)} placeholder="18" />
               </div>
             </div>
-            <Button type="submit" className="w-full">Save Item</Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Purchase Price (₹)</Label>
+                <Input type="number" step="0.01" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} placeholder="0.00" />
+              </div>
+              <div className="space-y-1">
+                <Label>Selling Price (₹)</Label>
+                <Input type="number" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="0.00" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>MRP (₹)</Label>
+                <Input type="number" step="0.01" value={mrpPrice} onChange={(e) => setMrpPrice(e.target.value)} placeholder="0.00" />
+              </div>
+              <div className="space-y-1">
+                <Label>{editingProduct ? "Stock Quantity" : "Opening Stock"}</Label>
+                <Input type="number" step="0.01" value={stockQty} onChange={(e) => setStockQty(e.target.value)} placeholder="0" />
+              </div>
+            </div>
+            <Button type="submit" className="w-full" disabled={saving}>
+              {saving ? "Saving..." : editingProduct ? "Save Changes" : "Save Item"}
+            </Button>
           </form>
         </DialogContent>
       </Dialog>

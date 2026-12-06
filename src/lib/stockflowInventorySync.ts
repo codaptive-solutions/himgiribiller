@@ -15,7 +15,24 @@ export interface StockflowFinishedItem {
   approved?: boolean | null;
   model?: string | null;
   variant?: string | null;
+  specifications?: string | null;
+  description?: string | null;
   category?: string | null;
+}
+
+export interface MartPriceRecord {
+  id: string;
+  name: string;
+  barcode?: string | null;
+  price?: number | null;
+  sale_price?: number | null;
+  mrp?: number | null;
+}
+
+export interface ResolvedItemPricing {
+  sellingPrice: number;
+  purchasePrice: number;
+  mrp: number;
 }
 
 export interface StockflowDeltaAdjustment {
@@ -25,6 +42,77 @@ export interface StockflowDeltaAdjustment {
   delta: number;
   reason?: string;
   reference?: string;
+}
+
+export function normalizeMatchLabel(value: string | null | undefined): string {
+  return (value || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[–—-]/g, " ")
+    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function extractPricingFromSpecifications(
+  specifications?: string | null,
+  description?: string | null
+): ResolvedItemPricing {
+  const combined = `${specifications || ""}\n${description || ""}`.trim();
+  if (!combined) return { sellingPrice: 0, purchasePrice: 0, mrp: 0 };
+
+  if (combined.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(combined) as Record<string, unknown>;
+      const selling = Number(parsed.selling_price ?? parsed.sale_price ?? parsed.price ?? 0);
+      const purchase = Number(parsed.purchase_price ?? parsed.cost_price ?? parsed.cost ?? 0);
+      const mrp = Number(parsed.mrp ?? 0);
+      return {
+        sellingPrice: Number.isFinite(selling) && selling > 0 ? selling : 0,
+        purchasePrice: Number.isFinite(purchase) && purchase > 0 ? purchase : 0,
+        mrp: Number.isFinite(mrp) && mrp > 0 ? mrp : 0,
+      };
+    } catch {
+      // Ignore non-JSON specifications text
+    }
+  }
+
+  return { sellingPrice: 0, purchasePrice: 0, mrp: 0 };
+}
+
+export function resolveStockflowPricing(
+  sfItem: Pick<StockflowFinishedItem, "id" | "sku" | "name" | "specifications" | "description">,
+  martProducts: MartPriceRecord[],
+  explicitMappings: Array<{ stockflowItemId: string; martProductId: string }> = []
+): ResolvedItemPricing {
+  const martById = new Map(martProducts.map((p) => [p.id, p]));
+  const mappedId = explicitMappings.find((m) => m.stockflowItemId === sfItem.id)?.martProductId;
+  let matched = mappedId ? martById.get(mappedId) : undefined;
+
+  if (!matched && sfItem.sku) {
+    const skuKey = sfItem.sku.trim().toLowerCase();
+    matched = martProducts.find((p) => (p.barcode || "").trim().toLowerCase() === skuKey);
+  }
+
+  if (!matched && sfItem.name) {
+    const nameKey = normalizeMatchLabel(sfItem.name);
+    matched = martProducts.find((p) => normalizeMatchLabel(p.name) === nameKey);
+  }
+
+  if (matched) {
+    const sale = Number(matched.sale_price || 0);
+    const price = Number(matched.price || 0);
+    const mrp = Number(matched.mrp || 0);
+    const sellingPrice = sale > 0 ? sale : price > 0 ? price : 0;
+    return {
+      sellingPrice,
+      purchasePrice: 0,
+      mrp: mrp > 0 ? mrp : sellingPrice,
+    };
+  }
+
+  return extractPricingFromSpecifications(sfItem.specifications, sfItem.description);
 }
 
 export function computeSellableStock(
