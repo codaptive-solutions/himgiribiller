@@ -1,6 +1,9 @@
 import type { DocumentLineItem } from "@/types/documents";
 import { inferLadderHsn } from "@/utils/bundlePricing";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
+import { normalizeMatchLabel } from "@/lib/stockflowInventorySync";
+import { resolveStepsCount } from "@/utils/stepPricing";
+import type { ProductRecord } from "@/services/productsService";
 import { STORE_METADATA } from "@/config/brand";
 
 export type MartOrderStatus =
@@ -26,15 +29,43 @@ export type StockflowStatus =
   | "delivered"
   | "cancelled";
 
+export interface MartCustomBundleSubItem {
+  id?: string;
+  productId?: string;
+  name?: string;
+  productName?: string;
+  sku?: string;
+  hsnCode?: string;
+  steps?: number;
+  quantity: number;
+  price?: number;
+  unitPrice?: number;
+  effectiveUnitPrice?: number;
+  effectivePricePerStep?: number;
+  discountPercent?: number;
+  stepRateApplied?: number;
+}
+
 export interface MartOrderItem {
   id?: string;
+  productId?: string;
   name: string;
   quantity: number;
   price?: number;
   steps?: number;
   bundle_units?: number;
+  bundleUnits?: number;
+  totalLadderUnits?: number;
+  baseUnitPrice?: number;
+  discountedUnitPrice?: number;
+  discountPercent?: number;
+  stepRateApplied?: number;
+  taxMode?: "exclusive" | "inclusive";
+  gstRate?: number;
   sku?: string;
   hsnCode?: string;
+  isCustomBundle?: boolean;
+  customBundleItems?: MartCustomBundleSubItem[];
 }
 
 export interface MartLiveOrder {
@@ -58,6 +89,12 @@ export interface MartLiveOrder {
   payment_method: string;
   delivery_type: string;
   status: string;
+  customer_step_rate?: number;
+  pricing_snapshot?: {
+    step_rate?: number;
+    profile_step_rate?: number;
+    approval_status?: string | null;
+  } | null;
   queue_position: number | null;
   orders_ahead: number;
   total_in_queue: number;
@@ -177,28 +214,244 @@ export async function verifyMartSignature(
   return crypto.subtle.verify("HMAC", key, bytes, encoder.encode(`${timestamp}.${body}`));
 }
 
+function matchCatalogProduct(
+  candidate: { id?: string; productId?: string; sku?: string; name?: string },
+  products: ProductRecord[]
+): ProductRecord | undefined {
+  if (products.length === 0) return undefined;
+
+  const targetId = candidate.productId || candidate.id;
+  if (targetId) {
+    const byId = products.find((p) => p.id === targetId || p.stockflow_item_id === targetId);
+    if (byId) return byId;
+  }
+
+  const skuKey = (candidate.sku || "").trim().toLowerCase();
+  if (skuKey) {
+    const bySku = products.find(
+      (p) =>
+        (p.sku || "").trim().toLowerCase() === skuKey ||
+        (p.barcode || "").trim().toLowerCase() === skuKey
+    );
+    if (bySku) return bySku;
+  }
+
+  const rawName = (candidate.name || "").trim();
+  if (!rawName) return undefined;
+
+  const strippedName = rawName.split(" - ")[0].trim();
+  const normFull = normalizeMatchLabel(rawName);
+  const normStripped = normalizeMatchLabel(strippedName);
+
+  return products.find((p) => {
+    const pNorm = normalizeMatchLabel(p.name);
+    return (normFull && pNorm === normFull) || (normStripped && pNorm === normStripped);
+  });
+}
+
+function detectOrderTaxType(order: MartLiveOrder, rawItems: MartOrderItem[]): "exclusive" | "inclusive" {
+  const explicitMode = rawItems.find((it) => it.taxMode === "exclusive" || it.taxMode === "inclusive")?.taxMode;
+  if (explicitMode) return explicitMode;
+
+  const subtotal = Number(order.subtotal || 0);
+  const delivery = Number(order.delivery_charge || 0);
+  const total = Number(order.total || 0);
+
+  if (subtotal > 0 && total >= Math.round(subtotal * 1.15) + delivery - 2) {
+    return "exclusive";
+  }
+  return "inclusive";
+}
+
+interface ExpandedOrderLine {
+  productId?: string;
+  productName: string;
+  sku?: string;
+  hsn: string;
+  steps: number | null;
+  stepRate: number | null;
+  pricingMode: "manual" | "step_rate";
+  quantity: number;
+  rate: number;
+  discountPercent: number;
+  taxRate: number;
+}
+
 export function buildInvoiceDraftFromMartOrder(
   order: MartLiveOrder,
-  sellerStateCode = STORE_METADATA.stateCode
+  sellerStateCode = STORE_METADATA.stateCode,
+  options?: {
+    products?: ProductRecord[];
+    fallbackStepRate?: number;
+  }
 ) {
   const isInterState = isInterStateSupply(sellerStateCode, order.gstin || order.state);
+  const products = options?.products || [];
   const rawItems: MartOrderItem[] =
     Array.isArray(order.items) && order.items.length > 0
       ? order.items
       : [{ name: "Himgiri Step Ladder Consignment", quantity: 1, price: order.total }];
 
+  const defaultTaxType = detectOrderTaxType(order, rawItems);
+  const orderStepRate =
+    Number(order.customer_step_rate || 0) ||
+    Number(order.pricing_snapshot?.step_rate || 0) ||
+    Number(options?.fallbackStepRate || 0);
+
+  const expandedLines: ExpandedOrderLine[] = [];
+
+  for (const it of rawItems) {
+    const itemStepRate = Number(it.stepRateApplied || orderStepRate || 0);
+    const gstRate = Number(it.gstRate || 18);
+
+    // 1. Expand custom multi-SKU Mart bundle into individual SKU invoice lines
+    if (it.isCustomBundle && Array.isArray(it.customBundleItems) && it.customBundleItems.length > 0) {
+      const bundleCount = Math.max(1, Number(it.quantity || 1));
+      const activeSubItems = it.customBundleItems.filter((sub) => Number(sub.quantity || 0) > 0);
+
+      for (const sub of activeSubItems) {
+        const subName = (sub.name || sub.productName || "Himgiri Step Ladder").trim();
+        const matchedProd = matchCatalogProduct(
+          { id: sub.id, productId: sub.productId, sku: sub.sku, name: subName },
+          products
+        );
+        const qty = Math.max(1, Number(sub.quantity || 1)) * bundleCount;
+        const steps = resolveStepsCount(subName || matchedProd?.name, sub.steps ?? matchedProd?.steps);
+        const subStepRate = Number(sub.stepRateApplied || itemStepRate || 0);
+        const hasUnitPrice = Number(sub.unitPrice || 0) > 0;
+        const hasEffectiveUnit = Number(sub.effectiveUnitPrice || 0) > 0;
+
+        let unitRate = 0;
+        let discountPercent = Number(sub.discountPercent ?? it.discountPercent ?? 0);
+
+        if (hasUnitPrice) {
+          unitRate = Number(sub.unitPrice);
+        } else if (steps && subStepRate > 0) {
+          unitRate = Math.round(steps * subStepRate * 100) / 100;
+        } else if (hasEffectiveUnit) {
+          unitRate = Number(sub.effectiveUnitPrice);
+          discountPercent = 0;
+        } else if (Number(sub.price || 0) > 0) {
+          unitRate = Number(sub.price);
+          discountPercent = 0;
+        } else {
+          unitRate = Number(matchedProd?.selling_price || 0);
+        }
+
+        expandedLines.push({
+          productId: matchedProd?.id,
+          productName: matchedProd?.name || subName,
+          sku: sub.sku || matchedProd?.sku || undefined,
+          hsn: sub.hsnCode || matchedProd?.hsn_code || inferLadderHsn(subName, matchedProd?.material),
+          steps,
+          stepRate: subStepRate > 0 ? subStepRate : null,
+          pricingMode: steps && subStepRate > 0 ? "step_rate" : "manual",
+          quantity: qty,
+          rate: unitRate,
+          discountPercent,
+          taxRate: gstRate,
+        });
+      }
+      continue;
+    }
+
+    // 2. Expand single-product wholesale bundle (e.g. 20-Unit Bundle Pack) into per-ladder qty
+    const bundleUnits = Number(it.bundleUnits || it.bundle_units || 0);
+    if (bundleUnits > 1) {
+      const bundleCount = Math.max(1, Number(it.quantity || 1));
+      const actualQty = bundleCount * bundleUnits;
+      const cleanName = it.name.split(" - ")[0].trim();
+      const matchedProd = matchCatalogProduct(
+        { id: it.id, productId: it.productId, sku: it.sku, name: cleanName || it.name },
+        products
+      );
+      const steps = resolveStepsCount(it.name || matchedProd?.name, it.steps ?? matchedProd?.steps);
+      const discountPercent = Number(it.discountPercent || 0);
+
+      let unitRate = 0;
+      if (Number(it.baseUnitPrice || 0) > 0) {
+        unitRate = Number(it.baseUnitPrice);
+      } else if (steps && itemStepRate > 0) {
+        unitRate = Math.round(steps * itemStepRate * 100) / 100;
+      } else if (Number(it.discountedUnitPrice || 0) > 0) {
+        const discFactor = discountPercent > 0 && discountPercent < 100 ? 1 - discountPercent / 100 : 1;
+        unitRate = Math.round((Number(it.discountedUnitPrice) / discFactor) * 100) / 100;
+      } else {
+        const bundleNetPrice = Number(it.price || 0);
+        const discFactor = discountPercent > 0 && discountPercent < 100 ? 1 - discountPercent / 100 : 1;
+        unitRate = Math.round(((bundleNetPrice / bundleUnits) / discFactor) * 100) / 100;
+      }
+
+      expandedLines.push({
+        productId: matchedProd?.id,
+        productName: matchedProd?.name || cleanName || it.name,
+        sku: it.sku || matchedProd?.sku || undefined,
+        hsn: it.hsnCode || matchedProd?.hsn_code || inferLadderHsn(it.name, matchedProd?.material),
+        steps,
+        stepRate: itemStepRate > 0 ? itemStepRate : null,
+        pricingMode: steps && itemStepRate > 0 ? "step_rate" : "manual",
+        quantity: actualQty,
+        rate: unitRate,
+        discountPercent,
+        taxRate: gstRate,
+      });
+      continue;
+    }
+
+    // 3. Standard single item
+    const matchedProd = matchCatalogProduct(
+      { id: it.id, productId: it.productId, sku: it.sku, name: it.name },
+      products
+    );
+    const qty = Math.max(1, Number(it.quantity || 1));
+    const steps = resolveStepsCount(it.name || matchedProd?.name, it.steps ?? matchedProd?.steps);
+    const unitRate =
+      Number(it.price || 0) > 0
+        ? Number(it.price)
+        : steps && itemStepRate > 0
+        ? Math.round(steps * itemStepRate * 100) / 100
+        : Number(matchedProd?.selling_price || 0);
+
+    expandedLines.push({
+      productId: matchedProd?.id,
+      productName: matchedProd?.name || it.name,
+      sku: it.sku || matchedProd?.sku || undefined,
+      hsn: it.hsnCode || matchedProd?.hsn_code || inferLadderHsn(it.name, matchedProd?.material),
+      steps,
+      stepRate: itemStepRate > 0 && Number(it.price || 0) <= 0 ? itemStepRate : itemStepRate > 0 ? itemStepRate : null,
+      pricingMode: steps && itemStepRate > 0 ? "step_rate" : "manual",
+      quantity: qty,
+      rate: unitRate,
+      discountPercent: Number(it.discountPercent || 0),
+      taxRate: gstRate,
+    });
+  }
+
+  // Only pass overallDiscountValue if order.discount is an extra coupon/order-level
+  // deduction not already baked into the bundle item prices.
+  const lineNetSum = expandedLines.reduce(
+    (sum, l) => sum + l.quantity * l.rate * (1 - (l.discountPercent || 0) / 100),
+    0
+  );
+  const rawOrderDiscount = Number(order.discount || 0);
+  const orderSubtotal = Number(order.subtotal || 0);
+  const shouldApplyOverallDiscount =
+    rawOrderDiscount > 0 &&
+    orderSubtotal > 0 &&
+    Math.abs(lineNetSum - rawOrderDiscount - orderSubtotal) <= 2;
+
   const calc = calculateInvoiceBreakdown({
-    items: rawItems.map((it) => ({
-      quantity: Number(it.quantity || 1),
-      rate: Number(it.price || 0),
-      discountPercent: 0,
+    items: expandedLines.map((l) => ({
+      quantity: l.quantity,
+      rate: l.rate,
+      discountPercent: l.discountPercent,
       discountAmount: 0,
-      taxRate: 18,
-      taxType: "inclusive",
+      taxRate: l.taxRate,
+      taxType: defaultTaxType,
     })),
-    defaultTaxType: "inclusive",
+    defaultTaxType,
     overallDiscountType: "flat",
-    overallDiscountValue: Number(order.discount || 0),
+    overallDiscountValue: shouldApplyOverallDiscount ? rawOrderDiscount : 0,
     showAdditionalCharges: Number(order.delivery_charge || 0) > 0,
     additionalChargesAmount: Number(order.delivery_charge || 0),
     autoRoundOff: true,
@@ -206,20 +459,24 @@ export function buildInvoiceDraftFromMartOrder(
     isInterState,
   });
 
-  const lineItems: DocumentLineItem[] = rawItems.map((it, idx) => {
+  const lineItems: DocumentLineItem[] = expandedLines.map((l, idx) => {
     const r = calc.recalculatedItems[idx];
     return {
       id: `mart-item-${idx}-${Date.now()}`,
-      productName: it.name,
-      sku: it.sku,
-      hsn: it.hsnCode || inferLadderHsn(it.name),
-      quantity: Number(it.quantity || 1),
+      productId: l.productId,
+      productName: l.productName,
+      sku: l.sku,
+      hsn: l.hsn,
+      steps: l.steps,
+      stepRate: l.stepRate,
+      pricingMode: l.pricingMode,
+      quantity: l.quantity,
       unit: "PCS",
-      rate: Number(it.price || 0),
-      taxType: "inclusive",
+      rate: l.rate,
+      taxType: defaultTaxType,
       discountPercent: r?.discountPercent || 0,
       discountAmount: r?.discountAmount || 0,
-      taxRate: 18,
+      taxRate: l.taxRate,
       taxableAmount: r?.taxableAmount || 0,
       cgstAmount: r?.cgstAmount || 0,
       sgstAmount: r?.sgstAmount || 0,
@@ -232,5 +489,7 @@ export function buildInvoiceDraftFromMartOrder(
     items: lineItems,
     totals: calc.totals,
     isInterState,
+    defaultTaxType,
+    effectiveStepRate: orderStepRate,
   };
 }

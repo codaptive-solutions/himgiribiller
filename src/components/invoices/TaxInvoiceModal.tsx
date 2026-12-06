@@ -194,7 +194,18 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                   {doc.items.map((it, idx) => (
                     <tr key={it.id || idx}>
                       <td className="p-2.5 text-center">{idx + 1}</td>
-                      <td className="p-2.5 font-semibold">{it.productName}</td>
+                      <td className="p-2.5 font-semibold">
+                        <div>{it.productName}</div>
+                        {(it.steps && it.stepRate) || it.discountPercent > 0 ? (
+                          <div className="text-[10px] font-normal text-slate-500">
+                            {it.steps && it.stepRate
+                              ? `${it.steps} Steps × ${formatINR(it.stepRate)}/step`
+                              : ""}
+                            {it.steps && it.stepRate && it.discountPercent > 0 ? " • " : ""}
+                            {it.discountPercent > 0 ? `${it.discountPercent}% Volume Tier Off` : ""}
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="p-2.5 text-center font-mono">{it.hsn || "76169990"}</td>
                       <td className="p-2.5 text-right font-mono">
                         {it.quantity} {it.unit}

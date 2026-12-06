@@ -149,13 +149,32 @@ export default function LiveOrders() {
                             Foreman: {order.assigned_foreman_name}
                           </Badge>
                         )}
+                        {Number(order.customer_step_rate || 0) > 0 && (
+                          <Badge variant="outline" className="text-[10px] font-mono border-primary/40 text-primary">
+                            {formatINR(Number(order.customer_step_rate))}/step
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs font-semibold">
                         {order.company_name || order.customer_name}
                         {order.customer_phone ? ` • ${order.customer_phone}` : ""}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        {order.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
+                        {order.items
+                          .map((i) => {
+                            if (i.isCustomBundle && Array.isArray(i.customBundleItems) && i.customBundleItems.length > 0) {
+                              return i.customBundleItems
+                                .filter((s) => Number(s.quantity || 0) > 0)
+                                .map((s) => `${s.quantity * Math.max(1, i.quantity)}× ${s.name || s.productName}`)
+                                .join(", ");
+                            }
+                            const unitTotal =
+                              Number(i.bundleUnits || i.bundle_units || 0) > 1
+                                ? Number(i.quantity || 1) * Number(i.bundleUnits || i.bundle_units)
+                                : Number(i.quantity || 1);
+                            return `${unitTotal}× ${i.name.split(" - ")[0]}`;
+                          })
+                          .join(", ")}
                       </p>
                     </div>
 

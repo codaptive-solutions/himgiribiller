@@ -33,6 +33,9 @@ export interface DocumentLineItem {
   barcode?: string;
   sku?: string;
   hsn?: string;
+  steps?: number | null;
+  stepRate?: number | null;
+  pricingMode?: "manual" | "step_rate";
   quantity: number;
   unit: string;
   altUnit?: string;

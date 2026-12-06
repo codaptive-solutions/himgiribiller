@@ -20,11 +20,17 @@ import { documentsService } from "@/services/documentsService";
 import { networkInvoicingService } from "@/services/networkInvoicingService";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
+import {
+  getAggregateVolumeTierForLines,
+  recalculateLinesForCustomerStepRate,
+  resolveLadderUnitRate,
+  resolveStepsCount,
+} from "@/utils/stepPricing";
 import type { BusinessDocument, DocumentLineItem, DocumentType } from "@/types/documents";
 import type { ConnectedOrgInfo } from "@/types/networkInvoicing";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Loader2, Plus, Radio, Trash2, Truck } from "lucide-react";
+import { ChevronDown, ChevronUp, Layers, Loader2, Plus, Radio, Trash2, Truck } from "lucide-react";
 
 interface DocumentEditorModalProps {
   open: boolean;
@@ -39,6 +45,9 @@ interface DraftLine {
   barcode?: string;
   sku?: string;
   hsn: string;
+  steps?: number | null;
+  stepRate?: number | null;
+  pricingMode?: "manual" | "step_rate";
   quantity: number;
   unit: string;
   rate: number;
@@ -79,6 +88,8 @@ export function DocumentEditorModal({
   const [lrNumber, setLrNumber] = useState("");
   const [sendToNetwork, setSendToNetwork] = useState(true);
   const [matchedOrg, setMatchedOrg] = useState<ConnectedOrgInfo | null>(null);
+  const [customerStepRate, setCustomerStepRate] = useState<number>(0);
+  const [applyVolumeTiers, setApplyVolumeTiers] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -145,6 +156,12 @@ export function DocumentEditorModal({
     [lines, taxMode, isInterState]
   );
 
+  const isPurchaseDoc = docType.startsWith("purchase");
+  const { totalLadderUnits, tier: activeVolumeTier } = useMemo(
+    () => getAggregateVolumeTierForLines(lines),
+    [lines]
+  );
+
   const handleSelectParty = (id: string) => {
     setPartyId(id);
     const p = parties.find((x) => x.id === id);
@@ -156,14 +173,66 @@ export function DocumentEditorModal({
       setPartyAddress(p.address);
       if (p.pincode) setToPincode(p.pincode);
       if (p.state_code) setPlaceOfSupply(`${p.state_code}-${p.state || "State"}`);
+
+      if (!isPurchaseDoc) {
+        const nextRate = Math.max(0, Number(p.step_rate || 0));
+        const nextTiers = p.apply_volume_tier_discount !== false;
+        setCustomerStepRate(nextRate);
+        setApplyVolumeTiers(nextTiers);
+        setLines((prev) =>
+          recalculateLinesForCustomerStepRate({
+            lines: prev,
+            products,
+            customerStepRate: nextRate,
+            applyVolumeTiers: nextTiers,
+            isPurchase: false,
+          }).lines
+        );
+      }
     }
+  };
+
+  const handleStepRateOverride = (nextRateValue: number) => {
+    const safeRate = Math.max(0, Number.isFinite(nextRateValue) ? nextRateValue : 0);
+    setCustomerStepRate(safeRate);
+    setLines((prev) =>
+      recalculateLinesForCustomerStepRate({
+        lines: prev,
+        products,
+        customerStepRate: safeRate,
+        applyVolumeTiers,
+        isPurchase: isPurchaseDoc,
+      }).lines
+    );
+  };
+
+  const handleToggleVolumeTiers = (checked: boolean) => {
+    setApplyVolumeTiers(checked);
+    setLines((prev) =>
+      recalculateLinesForCustomerStepRate({
+        lines: prev,
+        products,
+        customerStepRate,
+        applyVolumeTiers: checked,
+        isPurchase: isPurchaseDoc,
+      }).lines
+    );
   };
 
   const handleSelectProduct = (idx: number, prodId: string) => {
     const prod = products.find((p) => p.id === prodId);
     if (!prod) return;
-    setLines((prev) =>
-      prev.map((l, i) =>
+    const steps = resolveStepsCount(prod.name, prod.steps);
+    const resolved = !isPurchaseDoc
+      ? resolveLadderUnitRate({
+          steps,
+          customerStepRate,
+          fallbackRate: prod.selling_price,
+        })
+      : { rate: prod.purchase_price, pricingMode: "manual" as const };
+
+    setLines((prev) => {
+      const updated = prev.map((l, i) =>
         i === idx
           ? {
               ...l,
@@ -172,13 +241,27 @@ export function DocumentEditorModal({
               barcode: prod.barcode,
               sku: prod.sku,
               hsn: prod.hsn_code || inferLadderHsn(prod.name, prod.material),
+              steps,
+              stepRate: resolved.pricingMode === "step_rate" ? customerStepRate : null,
+              pricingMode: resolved.pricingMode,
               unit: prod.unit || "PCS",
-              rate: docType.startsWith("purchase") ? prod.purchase_price : prod.selling_price,
+              rate: resolved.rate,
               taxRate: prod.gst_rate ?? 18,
             }
           : l
-      )
-    );
+      );
+
+      if (!isPurchaseDoc && customerStepRate > 0) {
+        return recalculateLinesForCustomerStepRate({
+          lines: updated,
+          products,
+          customerStepRate,
+          applyVolumeTiers,
+          isPurchase: false,
+        }).lines;
+      }
+      return updated;
+    });
   };
 
   const handleSave = async () => {
@@ -213,6 +296,9 @@ export function DocumentEditorModal({
           barcode: l.barcode,
           sku: l.sku,
           hsn: l.hsn,
+          steps: l.steps ?? null,
+          stepRate: l.stepRate ?? null,
+          pricingMode: l.pricingMode || "manual",
           quantity: l.quantity,
           unit: l.unit,
           rate: l.rate,
@@ -384,6 +470,52 @@ export function DocumentEditorModal({
             </div>
           </div>
 
+          {!isPurchaseDoc && (
+            <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-primary" />
+                  <div>
+                    <p className="font-bold text-xs">
+                      Per-User Step-Rate Pricing
+                      {customerStepRate > 0 ? ` — ${formatINR(customerStepRate)}/step` : " (Not set)"}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Ladder unit rate auto-computes as <span className="font-mono">Steps × ₹/Step</span>.
+                      {totalLadderUnits > 0 && ` Total Ladders: ${totalLadderUnits} (${activeVolumeTier.badge})`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <Label className="text-[11px] whitespace-nowrap">₹/Step:</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      className="h-8 w-24 font-mono font-bold text-xs"
+                      value={customerStepRate || ""}
+                      placeholder="0"
+                      onChange={(e) => handleStepRateOverride(Number(e.target.value || 0))}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Label className="text-[11px] whitespace-nowrap">Volume Tiers</Label>
+                    <Switch checked={applyVolumeTiers} onCheckedChange={handleToggleVolumeTiers} />
+                  </div>
+                </div>
+              </div>
+              {customerStepRate > 0 && (
+                <div className="flex flex-wrap gap-3 text-[11px] font-mono text-muted-foreground pt-1 border-t border-amber-500/20">
+                  <span>4-Step: {formatINR(4 * customerStepRate)}</span>
+                  <span>5-Step: {formatINR(5 * customerStepRate)}</span>
+                  <span>6-Step: {formatINR(6 * customerStepRate)}</span>
+                  <span>7-Step: {formatINR(7 * customerStepRate)}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {docType === "sales_invoice" && (
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-primary/30 bg-primary/5">
               <div className="flex items-center gap-2.5">
@@ -468,24 +600,53 @@ export function DocumentEditorModal({
                     type="number"
                     min={1}
                     value={line.quantity}
-                    onChange={(e) =>
-                      setLines((prev) =>
-                        prev.map((l, i) => (i === idx ? { ...l, quantity: Number(e.target.value) } : l))
-                      )
-                    }
+                    onChange={(e) => {
+                      const nextQty = Math.max(1, Number(e.target.value || 1));
+                      setLines((prev) => {
+                        const updated = prev.map((l, i) =>
+                          i === idx ? { ...l, quantity: nextQty } : l
+                        );
+                        if (!isPurchaseDoc && customerStepRate > 0 && applyVolumeTiers) {
+                          return recalculateLinesForCustomerStepRate({
+                            lines: updated,
+                            products,
+                            customerStepRate,
+                            applyVolumeTiers: true,
+                            isPurchase: false,
+                          }).lines;
+                        }
+                        return updated;
+                      });
+                    }}
                   />
                 </div>
                 <div className="col-span-1 sm:col-span-2 space-y-1">
-                  <Label>Rate (₹)</Label>
+                  <Label>
+                    Rate (₹)
+                    {line.pricingMode === "step_rate" && line.steps && line.stepRate ? (
+                      <span className="ml-1 text-[10px] font-normal text-primary">
+                        ({line.steps}×₹{line.stepRate})
+                      </span>
+                    ) : null}
+                  </Label>
                   <Input
                     type="number"
                     value={line.rate}
                     onChange={(e) =>
                       setLines((prev) =>
-                        prev.map((l, i) => (i === idx ? { ...l, rate: Number(e.target.value) } : l))
+                        prev.map((l, i) =>
+                          i === idx
+                            ? { ...l, rate: Number(e.target.value), pricingMode: "manual", stepRate: null }
+                            : l
+                        )
                       )
                     }
                   />
+                  {line.discountPercent > 0 && (
+                    <p className="text-[10px] text-emerald-600 font-semibold">
+                      Tier Discount: {line.discountPercent}% OFF
+                    </p>
+                  )}
                 </div>
                 <div className="col-span-1 sm:col-span-1 space-y-1">
                   <Label>GST %</Label>

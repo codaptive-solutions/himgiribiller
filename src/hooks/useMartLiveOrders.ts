@@ -7,6 +7,8 @@ import {
   type MartLiveOrder,
 } from "@/lib/martOrdersBridge";
 import { documentsService } from "@/services/documentsService";
+import { productsService } from "@/services/productsService";
+import { partiesService } from "@/services/partiesService";
 import { networkInvoicingService } from "@/services/networkInvoicingService";
 import { playNetworkChimeAndVibrate } from "@/hooks/useNetworkInvoices";
 import { toast } from "sonner";
@@ -147,10 +149,26 @@ export function useMartLiveOrders() {
         return null;
       }
 
-      const { items, totals, isInterState } = buildInvoiceDraftFromMartOrder(
-        order,
-        org.state_code
+      const [catalogProducts, customers] = await Promise.all([
+        productsService.list(orgId).catch(() => []),
+        partiesService.listCustomers(orgId).catch(() => []),
+      ]);
+
+      const matchedCustomer = customers.find(
+        (c) =>
+          (order.user_id && c.mart_user_id === order.user_id) ||
+          (order.gstin && c.gstin && c.gstin.toUpperCase() === order.gstin.toUpperCase()) ||
+          (order.customer_phone &&
+            c.phone &&
+            c.phone.replace(/\D/g, "").slice(-10) ===
+              order.customer_phone.replace(/\D/g, "").slice(-10))
       );
+
+      const { items, totals, isInterState, defaultTaxType, effectiveStepRate } =
+        buildInvoiceDraftFromMartOrder(order, org.state_code, {
+          products: catalogProducts,
+          fallbackStepRate: matchedCustomer?.step_rate || 0,
+        });
       const docNumber = await documentsService.nextNumber(orgId, "sales_invoice");
       const nowIso = new Date().toISOString();
       const isPaid =
@@ -161,9 +179,10 @@ export function useMartLiveOrders() {
         {
           organizationId: orgId,
           docType: "sales_invoice",
-          defaultTaxType: "inclusive",
+          defaultTaxType,
           documentNumber: docNumber,
           referenceNumber: order.order_number,
+          partyId: matchedCustomer?.id,
           partyName: order.company_name || order.customer_name,
           partyPhone: order.customer_phone,
           partyEmail: order.customer_email,
@@ -189,7 +208,9 @@ export function useMartLiveOrders() {
           paidAmount: isPaid ? totals.grandTotal : 0,
           balanceDue: isPaid ? 0 : totals.grandTotal,
           status: isPaid ? "paid" : "unpaid",
-          notes: `Generated from Live Mart Order #${order.order_number}`,
+          notes: `Generated from Live Mart Order #${order.order_number}${
+            effectiveStepRate > 0 ? ` • Partner Step Rate: ₹${effectiveStepRate}/step` : ""
+          }`,
           martOrderId: order.id,
           created_at: nowIso,
         },

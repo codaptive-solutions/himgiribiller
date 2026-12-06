@@ -22,6 +22,11 @@ export interface PartyRecord {
   opening_balance: number;
   balance_type: "receivable" | "payable";
   linked_org_id?: string | null;
+  mart_user_id?: string | null;
+  step_rate?: number;
+  step_rate_source?: "manual" | "mart_sync";
+  step_rate_synced_at?: string | null;
+  apply_volume_tier_discount?: boolean;
   is_active: boolean;
   created_at?: string;
 }
@@ -51,7 +56,12 @@ export const partiesService = {
       .order("name", { ascending: true });
 
     if (error) throw new Error(error.message);
-    return (data || []).map((row: any) => ({ ...row, party_type: "customer" as const }));
+    return (data || []).map((row: any) => ({
+      ...row,
+      step_rate: Number(row.step_rate || 0),
+      apply_volume_tier_discount: row.apply_volume_tier_discount !== false,
+      party_type: "customer" as const,
+    }));
   },
 
   async listSuppliers(orgId: string): Promise<PartyRecord[]> {
@@ -91,12 +101,68 @@ export const partiesService = {
         opening_balance: Number(input.opening_balance || 0),
         balance_type: input.balance_type || "receivable",
         linked_org_id: input.linked_org_id || null,
+        mart_user_id: input.mart_user_id || null,
+        step_rate: Number(input.step_rate || 0),
+        step_rate_source: input.step_rate_source || "manual",
+        apply_volume_tier_discount: input.apply_volume_tier_discount !== false,
       })
       .select("*")
       .single();
 
     if (error || !data) throw new Error(error?.message || "Failed to create customer");
-    return { ...(data as any), party_type: "customer" };
+    return { ...(data as any), step_rate: Number((data as any).step_rate || 0), party_type: "customer" };
+  },
+
+  async updateCustomer(
+    orgId: string,
+    customerId: string,
+    patch: Partial<PartyRecord>
+  ): Promise<PartyRecord> {
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (patch.name !== undefined) payload.name = patch.name.trim();
+    if (patch.company_name !== undefined) payload.company_name = patch.company_name.trim();
+    if (patch.phone !== undefined) payload.phone = patch.phone.trim();
+    if (patch.email !== undefined) payload.email = patch.email.trim();
+    if (patch.address !== undefined) payload.address = patch.address.trim();
+    if (patch.gstin !== undefined) payload.gstin = patch.gstin.trim().toUpperCase();
+    if (patch.step_rate !== undefined) payload.step_rate = Math.max(0, Number(patch.step_rate || 0));
+    if (patch.step_rate_source !== undefined) payload.step_rate_source = patch.step_rate_source;
+    if (patch.apply_volume_tier_discount !== undefined) {
+      payload.apply_volume_tier_discount = patch.apply_volume_tier_discount;
+    }
+
+    const { data, error } = await supabase
+      .from("customers")
+      .update(payload)
+      .eq("id", customerId)
+      .eq("org_id", orgId)
+      .select("*")
+      .single();
+
+    if (error || !data) throw new Error(error?.message || "Failed to update customer");
+    return { ...(data as any), step_rate: Number((data as any).step_rate || 0), party_type: "customer" };
+  },
+
+  async syncPartnerRatesFromMart(overwriteManual = false): Promise<{
+    syncedCount: number;
+    createdCount: number;
+    updatedCount: number;
+  }> {
+    if (!isSupabaseConfigured) {
+      return { syncedCount: 0, createdCount: 0, updatedCount: 0 };
+    }
+    const { data, error } = await supabase.functions.invoke("mart-orders-bridge", {
+      body: { action: "sync_partner_rates", overwriteManual },
+    });
+    if (error) throw new Error(error.message);
+    if (data?.error) throw new Error(data.error);
+    return {
+      syncedCount: Number(data?.syncedCount || 0),
+      createdCount: Number(data?.createdCount || 0),
+      updatedCount: Number(data?.updatedCount || 0),
+    };
   },
 
   async createSupplier(
