@@ -1,0 +1,484 @@
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-mart-timestamp, x-mart-signature",
+};
+
+const FINISHED_KINDS = new Set(["finished", "assembly"]);
+
+function json(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+async function verifyHmacSignature(
+  body: string,
+  timestamp: string | null,
+  signature: string | null,
+  secret: string
+) {
+  if (!timestamp || !signature || !secret) return false;
+  const tsNum = Number(timestamp);
+  if (Number.isNaN(tsNum)) return false;
+  const tsMs = timestamp.length <= 10 ? tsNum * 1000 : tsNum;
+  if (Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) return false;
+  if (!/^[a-fA-F0-9]{64}$/.test(signature)) return false;
+
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const bytes = new Uint8Array(signature.match(/.{2}/g)?.map((b) => parseInt(b, 16)) ?? []);
+  return crypto.subtle.verify("HMAC", key, bytes, encoder.encode(`${timestamp}.${body}`));
+}
+
+function inferMaterial(name: string, model?: string | null, variant?: string | null): string {
+  const haystack = `${name} ${model || ""} ${variant || ""}`.toLowerCase();
+  if (haystack.includes("iron") || haystack.includes("steel") || haystack.includes("ms ")) {
+    return "Iron";
+  }
+  if (haystack.includes("fiberglass") || haystack.includes("frp")) {
+    return "Fiberglass";
+  }
+  return "Aluminium";
+}
+
+function inferSteps(name: string, variant?: string | null): number | null {
+  const match = `${name} ${variant || ""}`.match(/(\d+)\s*[- ]?\s*step/i);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function inferHsn(name: string, material: string): string {
+  const haystack = `${name} ${material}`.toLowerCase();
+  if (haystack.includes("iron") || haystack.includes("steel") || haystack.includes("ms ")) {
+    return "73269099";
+  }
+  return "76169990";
+}
+
+function computeSellableStock(availableStock: unknown, reservedStock: unknown): number {
+  const avail = Number(availableStock || 0);
+  const reserved = Number(reservedStock || 0);
+  if (!Number.isFinite(avail)) return 0;
+  return Math.max(0, Number((avail - (Number.isFinite(reserved) ? reserved : 0)).toFixed(2)));
+}
+
+function normalizeUnit(unit?: string | null): string {
+  const cleaned = String(unit || "PCS").trim().toUpperCase();
+  return cleaned || "PCS";
+}
+
+interface StockflowItemRow {
+  id: string;
+  sku: string;
+  name: string;
+  kind: string;
+  unit?: string | null;
+  available_stock?: number | null;
+  reserved_stock?: number | null;
+  min_stock?: number | null;
+  approved?: boolean | null;
+  category_id?: string | null;
+  model?: string | null;
+  variant?: string | null;
+}
+
+interface ExistingBillerProduct {
+  id: string;
+  org_id: string;
+  name: string;
+  sku: string | null;
+  hsn_code: string | null;
+  category: string | null;
+  material: string | null;
+  steps: number | null;
+  unit: string | null;
+  purchase_price: number | null;
+  selling_price: number | null;
+  mrp: number | null;
+  gst_rate: number | null;
+  stock_quantity: number | null;
+  low_stock_alert: number | null;
+  is_active: boolean | null;
+  stockflow_item_id?: string | null;
+}
+
+function findMatchingProduct(
+  sfItem: StockflowItemRow,
+  products: ExistingBillerProduct[]
+): ExistingBillerProduct | undefined {
+  const byId = products.find((p) => p.stockflow_item_id && p.stockflow_item_id === sfItem.id);
+  if (byId) return byId;
+
+  const targetSku = (sfItem.sku || "").trim().toLowerCase();
+  if (targetSku) {
+    const bySku = products.find((p) => (p.sku || "").trim().toLowerCase() === targetSku);
+    if (bySku) return bySku;
+  }
+
+  const targetName = (sfItem.name || "").trim().toLowerCase();
+  if (targetName) {
+    return products.find((p) => (p.name || "").trim().toLowerCase() === targetName);
+  }
+  return undefined;
+}
+
+async function getPrimarySellerOrgId(billerAdmin: any): Promise<string | null> {
+  const { data } = await billerAdmin
+    .from("organizations")
+    .select("id")
+    .eq("is_primary_seller", true)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  return data?.[0]?.id || null;
+}
+
+async function upsertSingleStockflowItem(
+  billerAdmin: any,
+  orgId: string,
+  sfItem: StockflowItemRow,
+  categoryName: string | null,
+  existingProducts: ExistingBillerProduct[],
+  nowIso: string
+): Promise<"created" | "updated"> {
+  const existing = findMatchingProduct(sfItem, existingProducts);
+  const sellableStock = computeSellableStock(sfItem.available_stock, sfItem.reserved_stock);
+  const reservedStock = Math.max(0, Number(sfItem.reserved_stock || 0));
+  const minStock = Math.max(0, Number(sfItem.min_stock || 0));
+  const material = existing?.material || inferMaterial(sfItem.name, sfItem.model, sfItem.variant);
+  const steps = existing?.steps ?? inferSteps(sfItem.name, sfItem.variant);
+
+  if (existing) {
+    const { error } = await billerAdmin
+      .from("products")
+      .update({
+        name: sfItem.name,
+        sku: sfItem.sku || existing.sku || "",
+        unit: existing.unit || normalizeUnit(sfItem.unit),
+        category: categoryName || existing.category || "Step Ladders",
+        material,
+        steps,
+        stock_quantity: sellableStock,
+        low_stock_alert: minStock > 0 ? minStock : existing.low_stock_alert ?? 5,
+        stockflow_item_id: sfItem.id,
+        stockflow_reserved_stock: reservedStock,
+        stockflow_synced_at: nowIso,
+        is_active: sfItem.approved !== false,
+        updated_at: nowIso,
+      })
+      .eq("id", existing.id)
+      .eq("org_id", orgId);
+
+    if (error) throw new Error(error.message);
+    return "updated";
+  }
+
+  const { error } = await billerAdmin.from("products").insert({
+    org_id: orgId,
+    name: sfItem.name,
+    sku: sfItem.sku || "",
+    barcode: "",
+    hsn_code: inferHsn(sfItem.name, material),
+    category: categoryName || "Step Ladders",
+    material,
+    steps,
+    unit: normalizeUnit(sfItem.unit),
+    purchase_price: 0,
+    selling_price: 0,
+    mrp: 0,
+    gst_rate: 18,
+    stock_quantity: sellableStock,
+    low_stock_alert: minStock > 0 ? minStock : 5,
+    is_active: sfItem.approved !== false,
+    stockflow_item_id: sfItem.id,
+    stockflow_reserved_stock: reservedStock,
+    stockflow_synced_at: nowIso,
+    updated_at: nowIso,
+  });
+
+  if (error) throw new Error(error.message);
+  return "created";
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const stockflowUrl = Deno.env.get("STOCKFLOW_SUPABASE_URL");
+    const stockflowKey = Deno.env.get("STOCKFLOW_SUPABASE_SERVICE_ROLE_KEY");
+    const signingSecret = Deno.env.get("MART_ORDERS_SIGNING_SECRET") || "";
+
+    const billerAdmin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const rawBody = await req.text();
+    const url = new URL(req.url);
+    const parsedBody = rawBody ? JSON.parse(rawBody) : {};
+    const action = url.searchParams.get("action") || parsedBody.action || "pull_finished_ladders";
+    const nowIso = new Date().toISOString();
+
+    // 1. Real-time HMAC-verified DB webhook from Stockflow Planner `public.items`
+    if (action === "ingest_stockflow_webhook") {
+      const ts = req.headers.get("x-mart-timestamp");
+      const sig = req.headers.get("x-mart-signature");
+      const valid = await verifyHmacSignature(rawBody, ts, sig, signingSecret);
+      if (!valid) return json({ error: "Invalid HMAC signature" }, 401);
+
+      const primaryOrgId = await getPrimarySellerOrgId(billerAdmin);
+      if (!primaryOrgId) return json({ error: "No primary seller organization configured" }, 404);
+
+      const eventType = String(parsedBody.type || "UPDATE").toUpperCase();
+      const rec: StockflowItemRow | null = parsedBody.record || (parsedBody.id ? parsedBody : null);
+      const oldRec: StockflowItemRow | null = parsedBody.old_record || null;
+      const targetId = rec?.id || oldRec?.id;
+      if (!targetId) return json({ error: "Missing Stockflow item record id" }, 400);
+
+      if (eventType === "DELETE" || !rec || !FINISHED_KINDS.has(String(rec.kind || "").toLowerCase())) {
+        await billerAdmin
+          .from("products")
+          .update({
+            is_active: false,
+            stockflow_synced_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq("org_id", primaryOrgId)
+          .eq("stockflow_item_id", targetId);
+
+        return json({ ok: true, action: "deactivated", stockflowItemId: targetId });
+      }
+
+      const { data: existingProducts, error: prodErr } = await billerAdmin
+        .from("products")
+        .select("*")
+        .eq("org_id", primaryOrgId);
+      if (prodErr) return json({ error: prodErr.message }, 500);
+
+      const mode = await upsertSingleStockflowItem(
+        billerAdmin,
+        primaryOrgId,
+        rec,
+        null,
+        (existingProducts || []) as ExistingBillerProduct[],
+        nowIso
+      );
+
+      return json({ ok: true, mode, stockflowItemId: rec.id });
+    }
+
+    // 2. Authenticated Biller primary-seller member check for pull & push actions
+    const authHeader = req.headers.get("Authorization") || "";
+    const jwt = authHeader.replace(/^Bearer\s+/i, "");
+    if (!jwt) return json({ error: "Authorization required" }, 401);
+
+    const { data: userRes, error: authErr } = await billerAdmin.auth.getUser(jwt);
+    if (authErr || !userRes?.user) return json({ error: "Invalid token" }, 401);
+
+    const { data: sellerMember } = await billerAdmin
+      .from("organization_memberships")
+      .select("org_id, role, organizations!inner(is_primary_seller)")
+      .eq("user_id", userRes.user.id)
+      .eq("is_active", true)
+      .eq("organizations.is_primary_seller", true)
+      .in("role", ["store_owner", "admin", "manager", "accountant"])
+      .limit(1);
+
+    if (!sellerMember || sellerMember.length === 0) {
+      return json(
+        { error: "Only Himgiri primary seller users can sync Stockflow finished inventory" },
+        403
+      );
+    }
+
+    const primaryOrgId = sellerMember[0].org_id;
+
+    if (!stockflowUrl || !stockflowKey) {
+      return json(
+        {
+          error:
+            "STOCKFLOW_SUPABASE_URL / STOCKFLOW_SUPABASE_SERVICE_ROLE_KEY secrets are not configured",
+        },
+        503
+      );
+    }
+
+    const stockflowClient = createClient(stockflowUrl, stockflowKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    if (action === "pull_finished_ladders") {
+      const [{ data: sfItems, error: sfErr }, { data: sfCategories }, { data: existingProducts, error: prodErr }] =
+        await Promise.all([
+          stockflowClient
+            .from("items")
+            .select(
+              "id, sku, name, kind, unit, available_stock, reserved_stock, min_stock, approved, category_id, model, variant"
+            )
+            .in("kind", ["finished", "assembly"])
+            .eq("approved", true)
+            .order("name", { ascending: true }),
+          stockflowClient.from("categories").select("id, name"),
+          billerAdmin.from("products").select("*").eq("org_id", primaryOrgId),
+        ]);
+
+      if (sfErr) return json({ error: sfErr.message }, 500);
+      if (prodErr) return json({ error: prodErr.message }, 500);
+
+      const categoryMap = new Map<string, string>(
+        (sfCategories || []).map((c: any) => [c.id, String(c.name || "Step Ladders")])
+      );
+
+      let createdCount = 0;
+      let updatedCount = 0;
+      const workingProducts = [...((existingProducts || []) as ExistingBillerProduct[])];
+
+      for (const item of (sfItems || []) as StockflowItemRow[]) {
+        const categoryName = item.category_id ? categoryMap.get(item.category_id) || null : null;
+        const mode = await upsertSingleStockflowItem(
+          billerAdmin,
+          primaryOrgId,
+          item,
+          categoryName,
+          workingProducts,
+          nowIso
+        );
+        if (mode === "created") createdCount += 1;
+        else updatedCount += 1;
+      }
+
+      return json({
+        ok: true,
+        orgId: primaryOrgId,
+        syncedCount: (sfItems || []).length,
+        createdCount,
+        updatedCount,
+        syncedAt: nowIso,
+      });
+    }
+
+    if (action === "push_stock_delta") {
+      const rawAdjustments = Array.isArray(parsedBody.adjustments) ? parsedBody.adjustments : [];
+      if (rawAdjustments.length === 0) {
+        return json({ ok: true, pushedCount: 0, syncedAt: nowIso });
+      }
+
+      const { data: orgProducts } = await billerAdmin
+        .from("products")
+        .select("id, sku, name, stockflow_item_id")
+        .eq("org_id", primaryOrgId);
+
+      const byProductId = new Map<string, any>((orgProducts || []).map((p: any) => [p.id, p]));
+      const bySku = new Map<string, any>(
+        (orgProducts || [])
+          .filter((p: any) => p.sku)
+          .map((p: any) => [String(p.sku).trim().toLowerCase(), p])
+      );
+
+      const results: Array<{ stockflowItemId: string; sku: string; nextAvailable: number }> = [];
+
+      for (const adj of rawAdjustments) {
+        const delta = Number(adj?.delta || 0);
+        if (!Number.isFinite(delta) || delta === 0) continue;
+
+        const linkedProduct =
+          (adj.productId ? byProductId.get(adj.productId) : null) ||
+          (adj.sku ? bySku.get(String(adj.sku).trim().toLowerCase()) : null);
+
+        const targetSfId = adj.stockflowItemId || linkedProduct?.stockflow_item_id || null;
+        const targetSku = adj.sku || linkedProduct?.sku || null;
+
+        let sfQuery = stockflowClient
+          .from("items")
+          .select("id, sku, name, available_stock, reserved_stock");
+
+        if (targetSfId) {
+          sfQuery = sfQuery.eq("id", targetSfId);
+        } else if (targetSku) {
+          sfQuery = sfQuery.eq("sku", targetSku);
+        } else {
+          continue;
+        }
+
+        const { data: sfItem, error: sfReadErr } = await sfQuery.maybeSingle();
+        if (sfReadErr || !sfItem) continue;
+
+        const currentAvail = Number(sfItem.available_stock || 0);
+        const nextAvail = Math.max(0, Number((currentAvail + delta).toFixed(2)));
+
+        const { error: sfUpdErr } = await stockflowClient
+          .from("items")
+          .update({ available_stock: nextAvail, updated_at: nowIso })
+          .eq("id", sfItem.id);
+
+        if (sfUpdErr) {
+          console.warn("[stockflow-inventory-bridge] Failed updating Stockflow item:", sfUpdErr.message);
+          continue;
+        }
+
+        await stockflowClient.from("audit_log").insert({
+          action: "biller_stock_sync",
+          entity: "items",
+          entity_id: sfItem.id,
+          details: {
+            source: "himgiribiller",
+            delta,
+            previous_available: currentAvail,
+            next_available: nextAvail,
+            sku: sfItem.sku,
+            reason: adj.reason || "invoice_stock_update",
+            reference: adj.reference || null,
+            actor_user_id: userRes.user.id,
+          },
+        });
+
+        const updatedSellable = computeSellableStock(nextAvail, sfItem.reserved_stock);
+        if (linkedProduct?.id) {
+          await billerAdmin
+            .from("products")
+            .update({
+              stockflow_item_id: sfItem.id,
+              stockflow_reserved_stock: Number(sfItem.reserved_stock || 0),
+              stock_quantity: updatedSellable,
+              stockflow_synced_at: nowIso,
+              updated_at: nowIso,
+            })
+            .eq("id", linkedProduct.id)
+            .eq("org_id", primaryOrgId);
+        }
+
+        results.push({
+          stockflowItemId: sfItem.id,
+          sku: sfItem.sku,
+          nextAvailable: nextAvail,
+        });
+      }
+
+      return json({
+        ok: true,
+        pushedCount: results.length,
+        results,
+        syncedAt: nowIso,
+      });
+    }
+
+    return json({ error: `Unsupported action: ${action}` }, 400);
+  } catch (err) {
+    console.error("[stockflow-inventory-bridge] error:", err);
+    return json({ error: err instanceof Error ? err.message : "Unknown error" }, 500);
+  }
+});

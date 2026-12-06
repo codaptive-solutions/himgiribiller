@@ -21,6 +21,9 @@ export interface ProductRecord {
   stock_quantity: number;
   low_stock_alert: number;
   is_active: boolean;
+  stockflow_item_id?: string | null;
+  stockflow_reserved_stock?: number | null;
+  stockflow_synced_at?: string | null;
   created_at?: string;
 }
 

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useNetworkInvoices } from "@/hooks/useNetworkInvoices";
+import { useStockflowInventorySync } from "@/hooks/useStockflowInventorySync";
 import { NetworkInboxDrawer } from "@/components/network/NetworkInboxDrawer";
 import { NetworkInvoiceReviewModal } from "@/components/network/NetworkInvoiceReviewModal";
 import { getOfflineQueueCount } from "@/utils/offlineQueue";
@@ -35,6 +36,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const { user, signOut } = useAuth();
   const { org, organizations, switchOrganization, isPrimarySeller } = useOrganization();
+  useStockflowInventorySync({ enableAutoPoll: true });
   const {
     pendingCount,
     unreadCount,

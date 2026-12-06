@@ -8,6 +8,7 @@ import type {
 import { productsService } from "@/services/productsService";
 import { partiesService } from "@/services/partiesService";
 import { enqueueOfflineAction } from "@/utils/offlineQueue";
+import { pushStockDeltasToStockflow } from "@/lib/stockflowInventorySync";
 
 const LOCAL_DOCS_PREFIX = "himgiri_biller_docs_";
 
@@ -315,6 +316,13 @@ export const documentsService = {
             );
           }
         }
+        // Best-effort two-way sync to Stockflow finished ladders for primary seller
+        void pushStockDeltasToStockflow(
+          doc.organizationId,
+          doc.docType,
+          doc.items,
+          documentNumber
+        );
       }
     }
 
