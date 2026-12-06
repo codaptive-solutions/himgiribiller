@@ -17,7 +17,14 @@ const AUTO_POLL_MS = 15_000;
 let sharedLastSyncedAt: string | null = null;
 let sharedSyncError: string | null = null;
 let sharedSyncing = false;
+let sharedRealtimeConnected = false;
 let inFlightSync: Promise<StockflowSyncResult | null> | null = null;
+let channelSeq = 0;
+
+const activeRealtimeChannels = new Map<
+  string,
+  { channel: ReturnType<typeof supabase.channel>; count: number }
+>();
 
 function emitSyncStatus() {
   if (typeof window !== "undefined") {
@@ -27,9 +34,53 @@ function emitSyncStatus() {
           syncing: sharedSyncing,
           lastSyncedAt: sharedLastSyncedAt,
           syncError: sharedSyncError,
+          isRealtimeConnected: sharedRealtimeConnected,
         },
       })
     );
+  }
+}
+
+function acquireProductsRealtimeChannel(orgId: string): () => void {
+  const existing = activeRealtimeChannels.get(orgId);
+  if (existing) {
+    existing.count += 1;
+    return () => releaseProductsRealtimeChannel(orgId);
+  }
+
+  const topic = `biller-products-realtime-${orgId}-${++channelSeq}`;
+  const channel = supabase
+    .channel(topic)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "products",
+        filter: `org_id=eq.${orgId}`,
+      },
+      () => {
+        notifyStockUpdated(orgId);
+      }
+    )
+    .subscribe((status) => {
+      sharedRealtimeConnected = status === "SUBSCRIBED";
+      emitSyncStatus();
+    });
+
+  activeRealtimeChannels.set(orgId, { channel, count: 1 });
+  return () => releaseProductsRealtimeChannel(orgId);
+}
+
+function releaseProductsRealtimeChannel(orgId: string) {
+  const entry = activeRealtimeChannels.get(orgId);
+  if (!entry) return;
+  entry.count -= 1;
+  if (entry.count <= 0) {
+    activeRealtimeChannels.delete(orgId);
+    sharedRealtimeConnected = false;
+    emitSyncStatus();
+    void supabase.removeChannel(entry.channel);
   }
 }
 
@@ -39,7 +90,7 @@ export function useStockflowInventorySync(options?: { enableAutoPoll?: boolean }
   const [syncing, setSyncing] = useState(sharedSyncing);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(sharedLastSyncedAt);
   const [syncError, setSyncError] = useState<string | null>(sharedSyncError);
-  const [isRealtimeConnected, setIsRealtimeConnected] = useState(false);
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState(sharedRealtimeConnected);
 
   const syncNow = useCallback(
     async (silent = false): Promise<StockflowSyncResult | null> => {
@@ -106,6 +157,7 @@ export function useStockflowInventorySync(options?: { enableAutoPoll?: boolean }
       setSyncing(Boolean(detail?.syncing));
       setLastSyncedAt(detail?.lastSyncedAt || null);
       setSyncError(detail?.syncError || null);
+      setIsRealtimeConnected(Boolean(detail?.isRealtimeConnected));
     };
     window.addEventListener(SYNC_STATUS_EVENT, onStatus);
     return () => window.removeEventListener(SYNC_STATUS_EVENT, onStatus);
@@ -117,28 +169,11 @@ export function useStockflowInventorySync(options?: { enableAutoPoll?: boolean }
       return;
     }
 
-    const channel = supabase
-      .channel(`biller-products-realtime-${orgId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "products",
-          filter: `org_id=eq.${orgId}`,
-        },
-        () => {
-          notifyStockUpdated(orgId);
-        }
-      )
-      .subscribe((status) => {
-        setIsRealtimeConnected(status === "SUBSCRIBED");
-      });
+    const releaseChannel = acquireProductsRealtimeChannel(orgId);
+    setIsRealtimeConnected(sharedRealtimeConnected);
 
     if (!enableAutoPoll || !isPrimarySeller) {
-      return () => {
-        supabase.removeChannel(channel);
-      };
+      return releaseChannel;
     }
 
     // Immediate silent pull on primary seller session start + periodic real-time fallback
@@ -150,7 +185,7 @@ export function useStockflowInventorySync(options?: { enableAutoPoll?: boolean }
 
     return () => {
       clearInterval(interval);
-      supabase.removeChannel(channel);
+      releaseChannel();
     };
   }, [enableAutoPoll, isPrimarySeller, orgId, syncNow]);
 
