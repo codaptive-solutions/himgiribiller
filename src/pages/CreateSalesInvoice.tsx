@@ -1075,7 +1075,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   return (
     <div className="min-h-screen bg-muted/20 flex flex-col">
       {/* Top Sticky Header */}
-      <header className="sticky top-0 z-30 bg-background border-b border-border px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-background border-b border-border px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Button
             type="button"
@@ -1250,7 +1250,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               signatureDataUrl={savedSignature?.dataUrl || null}
             />
           ) : (
-            <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card shadow-sm">
+            <div className="max-w-[1440px] mx-auto rounded-xl border border-border bg-card shadow-sm">
               {/* Top 2-column grid: Bill To (+ Ship To when party selected) + Invoice Details */}
               <div className="grid grid-cols-1 lg:grid-cols-12 border-b border-border">
                 {/* Bill To / Ship To */}
@@ -1443,7 +1443,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           setPartySearch("");
                           setPartyDropdownOpen(true);
                         }}
-                        className="w-full sm:w-52 h-28 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                        className="w-full sm:w-64 h-32 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
                       >
                         <Plus className="w-4 h-4" />
                         Add Party
@@ -2684,7 +2684,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
 
                   <div className="p-4 flex justify-end">
                     {savedSignature?.dataUrl ? (
-                      <div className="w-52 rounded-lg border border-border bg-muted/20 p-2.5 space-y-2 text-center">
+                      <div className="w-60 rounded-lg border border-border bg-muted/20 p-3 space-y-2 text-center">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="text-muted-foreground font-medium">Signature</span>
                           <div className="flex items-center gap-2">
@@ -2720,7 +2720,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       <button
                         type="button"
                         onClick={() => setSignatureOpen(true)}
-                        className="w-44 h-16 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1"
+                        className="w-56 h-20 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1"
                       >
                         + Add Signature
                       </button>

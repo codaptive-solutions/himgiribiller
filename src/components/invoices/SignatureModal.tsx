@@ -82,7 +82,7 @@ export function SignatureModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[380px] p-0 gap-0 overflow-hidden">
+      <DialogContent className="sm:max-w-[440px] p-0 gap-0 overflow-hidden">
         <DialogHeader className="px-6 py-4 border-b border-border/70">
           <DialogTitle className="text-base font-semibold text-foreground">
             Signature
@@ -101,7 +101,7 @@ export function SignatureModal({
             type="button"
             disabled={uploading || saveSignature.isPending}
             onClick={() => fileInputRef.current?.click()}
-            className="w-48 h-40 rounded-lg border border-border bg-background hover:bg-primary/5 hover:border-primary/50 transition-colors flex flex-col items-center justify-center gap-3 px-4 text-center disabled:opacity-60"
+            className="w-56 h-44 rounded-lg border border-border bg-background hover:bg-primary/5 hover:border-primary/50 transition-colors flex flex-col items-center justify-center gap-3 px-4 text-center disabled:opacity-60"
           >
             <ImagePlus className="w-8 h-8 text-primary" />
             <span className="text-xs font-medium text-foreground leading-relaxed">

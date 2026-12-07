@@ -730,7 +730,7 @@ export function CreateNewPartyModal({
         }}
       >
         <DialogContent
-          className="max-w-3xl p-0 gap-0 overflow-hidden"
+          className="max-w-4xl p-0 gap-0 overflow-hidden"
           onEscapeKeyDown={(e) => {
             if (isPartyDirty) {
               e.preventDefault();

@@ -141,7 +141,7 @@ export function AddBankAccountModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[540px] p-0 gap-0 overflow-hidden">
+      <DialogContent className="sm:max-w-[620px] p-0 gap-0 overflow-hidden">
         <DialogHeader className="px-6 py-4 border-b border-border/70">
           <DialogTitle className="text-lg font-semibold text-foreground">
             Add Bank Account
