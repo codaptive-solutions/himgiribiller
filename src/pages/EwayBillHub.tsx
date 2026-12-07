@@ -159,7 +159,7 @@ export default function EwayBillHub() {
             Bulk NIC JSON
           </Button>
           <Button asChild variant="outline" size="sm">
-            <a href="https://ewaybillgst.gov.in" target="_blank" rel="noopener noreferrer">
+            <a href="https://ewaybillgst.gov.in/BillGeneration/BulkUploadEwayBill.aspx" target="_blank" rel="noopener noreferrer">
               <ExternalLink className="w-3.5 h-3.5" />
               NIC Portal
             </a>
