@@ -351,24 +351,45 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const [splitPayments, setSplitPayments] = useState<SplitPaymentLine[]>([]);
   const [markFullyPaid, setMarkFullyPaid] = useState(false);
 
-  // Sync Invoice Number display from Quick Settings prefix & sequence or backend nextNumber
-  useEffect(() => {
-    if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
-      setInvoiceNumber(
-        `${quickSettings.invoiceDetails.invoicePrefix}${quickSettings.invoiceDetails.sequenceNumber || 1}`
-      );
-      return;
+  // Sync Invoice Number by checking the last saved document number for this org & voucher type
+  const resolveNextFromSaved = async (justSavedNumber?: string): Promise<string> => {
+    const numberOptions =
+      isSales && quickSettings.invoiceDetails.enablePrefixSequence
+        ? {
+            prefix: quickSettings.invoiceDetails.invoicePrefix,
+            minSequence: quickSettings.invoiceDetails.sequenceNumber || 1,
+            extraSavedNumbers: justSavedNumber ? [justSavedNumber] : undefined,
+          }
+        : {
+            defaultNumber: "1",
+            extraSavedNumbers: justSavedNumber ? [justSavedNumber] : undefined,
+          };
+
+    if (!orgId) {
+      return numberOptions.prefix !== undefined
+        ? `${numberOptions.prefix}${numberOptions.minSequence}`
+        : "1";
     }
+    return documentsService.peekNextNumber(orgId, modeConfig.docType, numberOptions);
+  };
+
+  useEffect(() => {
     if (!orgId) return;
     let cancelled = false;
-    documentsService
-      .nextNumber(orgId, modeConfig.docType)
-      .then((num) => {
-        if (!cancelled && num) setInvoiceNumber(num);
-      })
-      .catch(() => {});
+
+    const refreshNumber = () => {
+      resolveNextFromSaved()
+        .then((num) => {
+          if (!cancelled && num) setInvoiceNumber(num);
+        })
+        .catch(() => {});
+    };
+
+    refreshNumber();
+    window.addEventListener("himgiri_document_changed", refreshNumber);
     return () => {
       cancelled = true;
+      window.removeEventListener("himgiri_document_changed", refreshNumber);
     };
   }, [
     orgId,
@@ -769,7 +790,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     });
   };
 
-  const resetForNewInvoice = async () => {
+  const resetForNewInvoice = async (justSavedNumber?: string) => {
     const todayIso = new Date().toISOString().split("T")[0];
     setSelectedParty(null);
     setPartyDropdownOpen(false);
@@ -804,33 +825,25 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     setMarkFullyPaid(false);
     setViewMode("edit");
 
-    if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
-      const nextSeq = Number(quickSettings.invoiceDetails.sequenceNumber || 1) + 1;
-      setInvoiceNumber(`${quickSettings.invoiceDetails.invoicePrefix}${nextSeq}`);
-      try {
-        await updateQuickSettings.mutateAsync({
+    try {
+      const nextNum = await resolveNextFromSaved(justSavedNumber);
+      setInvoiceNumber(nextNum);
+      if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
+        const trailingMatch = nextNum.match(/(\d+)$/);
+        const nextSeq = trailingMatch
+          ? parseInt(trailingMatch[1], 10)
+          : Number(quickSettings.invoiceDetails.sequenceNumber || 1) + 1;
+        void updateQuickSettings.mutateAsync({
           ...quickSettings,
           invoiceDetails: {
             ...quickSettings.invoiceDetails,
             sequenceNumber: nextSeq,
           },
         });
-      } catch {
-        // Ignore non-critical setting update failure
       }
       return;
-    }
-
-    if (orgId) {
-      try {
-        const nextDocNo = await documentsService.nextNumber(orgId, modeConfig.docType);
-        if (nextDocNo) {
-          setInvoiceNumber(nextDocNo);
-          return;
-        }
-      } catch {
-        // Fallback below
-      }
+    } catch {
+      // Fallback numeric increment below
     }
     const parsedNum = Number(invoiceNumber);
     if (Number.isFinite(parsedNum) && parsedNum >= 1) {
@@ -978,10 +991,14 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       toast.success(`${modeConfig.label} #${saved.documentNumber} saved`);
 
       if (action === "save_and_new") {
-        await resetForNewInvoice();
+        await resetForNewInvoice(saved.documentNumber);
       } else {
         if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
-          const nextSeq = Number(quickSettings.invoiceDetails.sequenceNumber || 1) + 1;
+          const nextNum = await resolveNextFromSaved(saved.documentNumber);
+          const trailingMatch = nextNum.match(/(\d+)$/);
+          const nextSeq = trailingMatch
+            ? parseInt(trailingMatch[1], 10)
+            : Number(quickSettings.invoiceDetails.sequenceNumber || 1) + 1;
           void updateQuickSettings.mutateAsync({
             ...quickSettings,
             invoiceDetails: {

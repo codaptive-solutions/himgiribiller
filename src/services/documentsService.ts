@@ -9,6 +9,10 @@ import { productsService } from "@/services/productsService";
 import { partiesService } from "@/services/partiesService";
 import { enqueueOfflineAction } from "@/utils/offlineQueue";
 import { pushStockDeltasToStockflow } from "@/lib/stockflowInventorySync";
+import {
+  computeNextInvoiceNumber,
+  type NextInvoiceNumberOptions,
+} from "@/utils/invoiceNumbering";
 
 const LOCAL_DOCS_PREFIX = "himgiri_biller_docs_";
 
@@ -121,6 +125,32 @@ function mapDbRowToDocument(row: any): BusinessDocument {
 }
 
 export const documentsService = {
+  async peekNextNumber(
+    orgId: string,
+    docType: DocumentType,
+    options?: NextInvoiceNumberOptions & { extraSavedNumbers?: string[] }
+  ): Promise<string> {
+    if (!orgId) {
+      return computeNextInvoiceNumber(options?.extraSavedNumbers || [], options);
+    }
+    try {
+      const existing = await this.listDocuments(orgId, [docType]);
+      const savedNumbers = [
+        ...(options?.extraSavedNumbers || []),
+        ...existing.map((d) => d.documentNumber),
+      ];
+      return computeNextInvoiceNumber(savedNumbers, options);
+    } catch {
+      const local = getLocalDocs(orgId)
+        .filter((d) => d.docType === docType)
+        .map((d) => d.documentNumber);
+      return computeNextInvoiceNumber(
+        [...(options?.extraSavedNumbers || []), ...local],
+        options
+      );
+    }
+  },
+
   async nextNumber(orgId: string, docType: DocumentType): Promise<string> {
     if (!isSupabaseConfigured || (typeof navigator !== "undefined" && !navigator.onLine)) {
       const prefixMap: Record<string, string> = {
