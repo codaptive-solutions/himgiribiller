@@ -8,11 +8,9 @@ import type { BusinessDocument } from "@/types/documents";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { formatINR } from "@/lib/utils";
 import {
   ArrowRight,
-  FilePlus2,
   FileText,
   Network,
   Radio,
@@ -25,7 +23,6 @@ export default function Dashboard() {
   const { pendingCount, outwardInvoices, setInboxOpen } = useNetworkInvoices();
   const { orders: martOrders } = useMartLiveOrders();
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
-  const [editorOpen, setEditorOpen] = useState(false);
 
   const loadDocs = () => {
     if (!orgId) return;
@@ -52,18 +49,14 @@ export default function Dashboard() {
             Unified GST Invoicing • B2B Auto-Inward Network • Live Wholesale Orders
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {pendingCount > 0 && (
+        {pendingCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => setInboxOpen(true)}>
               <Sparkles className="w-4 h-4 text-primary" />
               {pendingCount} Pending Inward Bill(s)
             </Button>
-          )}
-          <Button size="sm" className="w-full sm:w-auto" onClick={() => setEditorOpen(true)}>
-            <FilePlus2 className="w-4 h-4" />
-            New GST Invoice
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -143,7 +136,7 @@ export default function Dashboard() {
           <CardContent className="space-y-2.5 p-4 sm:p-6 pt-0">
             {docs.length === 0 ? (
               <p className="text-xs text-muted-foreground py-6 text-center">
-                No documents yet. Click "New GST Invoice" to create your first bill.
+                No documents yet. Open Sales &amp; GST to create your first bill.
               </p>
             ) : (
               docs.slice(0, 6).map((d) => (
@@ -214,8 +207,6 @@ export default function Dashboard() {
           </Card>
         )}
       </div>
-
-      <DocumentEditorModal open={editorOpen} onOpenChange={setEditorOpen} onSaved={loadDocs} />
     </div>
   );
 }
