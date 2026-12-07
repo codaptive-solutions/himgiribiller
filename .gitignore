@@ -9,3 +9,4 @@ dist-ssr
 android/app/build
 ios/App/build
 supabase/.temp
+*.exe
