@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { partiesService, type PartyRecord, type PartyType } from "@/services/partiesService";
 import {
@@ -24,6 +24,7 @@ import { BookOpen, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-re
 
 export default function Parties() {
   const { org, orgId, isPrimarySeller } = useOrganization();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
   const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
   const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
@@ -51,6 +52,16 @@ export default function Parties() {
   useEffect(() => {
     load();
   }, [orgId]);
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setEditingParty(null);
+      setCreatePartyOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const list = tab === "customer" ? customers : suppliers;
 

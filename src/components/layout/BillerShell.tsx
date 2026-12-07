@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandLogo } from "@/components/common/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useNetworkInvoices } from "@/hooks/useNetworkInvoices";
@@ -17,18 +24,25 @@ import { toast } from "sonner";
 import {
   Bell,
   Building2,
+  ChevronDown,
   ClipboardCheck,
+  FileCheck2,
+  FilePlus2,
+  FileSpreadsheet,
   FileText,
   LayoutDashboard,
   LogOut,
   Menu,
   Network,
   Package,
+  PackagePlus,
+  Plus,
   Radio,
   Receipt,
   Settings,
   ShoppingBag,
   Truck,
+  UserPlus,
   Users,
   WifiOff,
   X,
@@ -36,6 +50,7 @@ import {
 
 export function BillerShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const { org, organizations, switchOrganization, isPrimarySeller } = useOrganization();
   useStockflowInventorySync({ enableAutoPoll: true });
@@ -119,6 +134,80 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     ? [navItems[0], navItems[1], navItems[3], navItems[4]]
     : [navItems[0], navItems[1], navItems[2], navItems[3]];
 
+  const renderCreateSplitButton = (onNavigate?: () => void) => {
+    const goTo = (path: string) => {
+      onNavigate?.();
+      navigate(path);
+    };
+
+    return (
+      <div className="flex items-stretch w-full shadow-elevation-1 rounded-xl overflow-hidden">
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => goTo("/sales/create")}
+          className="flex-1 justify-start gap-2 rounded-none rounded-l-xl h-9 px-3 text-xs font-bold"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Create Invoice</span>
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size="sm"
+              aria-label="More create options"
+              className="w-9 px-0 rounded-none rounded-r-xl h-9 border-l border-primary-foreground/20 shrink-0"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" sideOffset={6} className="w-56 p-1.5 space-y-0.5">
+            <DropdownMenuLabel>Sales Vouchers</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => goTo("/sales/create")} className="gap-2">
+              <FilePlus2 className="w-3.5 h-3.5 text-primary" />
+              <span>Sales Invoice</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => goTo("/quotations/create")} className="gap-2">
+              <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
+              <span>Quotation / Estimate</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => goTo("/proforma/create")} className="gap-2">
+              <FileCheck2 className="w-3.5 h-3.5 text-primary" />
+              <span>Proforma Invoice</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => goTo("/delivery-challans/create")} className="gap-2">
+              <Truck className="w-3.5 h-3.5 text-primary" />
+              <span>Delivery Challan</span>
+            </DropdownMenuItem>
+
+            <div className="my-1 border-t border-border" />
+            <DropdownMenuLabel>Purchases &amp; Stock</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => goTo("/purchases/create")} className="gap-2">
+              <ShoppingBag className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Purchase Invoice</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => goTo("/inward-requests?new=1")} className="gap-2">
+              <ClipboardCheck className="w-3.5 h-3.5 text-amber-600" />
+              <span>Inward Request</span>
+            </DropdownMenuItem>
+
+            <div className="my-1 border-t border-border" />
+            <DropdownMenuLabel>Masters</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => goTo("/items?new=1")} className="gap-2">
+              <PackagePlus className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>New Item</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => goTo("/parties?new=1")} className="gap-2">
+              <UserPlus className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>New Party</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
   const renderNavLinks = (onNavigate?: () => void) => (
     <nav className="space-y-1">
       {navItems.map((item) => {
@@ -201,7 +290,10 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          {renderNavLinks()}
+          <div className="space-y-3">
+            {renderCreateSplitButton()}
+            {renderNavLinks()}
+          </div>
         </div>
 
         {renderSidebarFooter()}
@@ -244,7 +336,10 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
                 </select>
               )}
 
-              {renderNavLinks(() => setMobileMenuOpen(false))}
+              <div className="space-y-3">
+                {renderCreateSplitButton(() => setMobileMenuOpen(false))}
+                {renderNavLinks(() => setMobileMenuOpen(false))}
+              </div>
             </div>
 
             {renderSidebarFooter(() => setMobileMenuOpen(false))}

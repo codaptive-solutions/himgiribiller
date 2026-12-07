@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useAuth } from "@/contexts/AuthContext";
 import { inwardRequestsService } from "@/services/inwardRequestsService";
@@ -57,6 +58,7 @@ const SOURCE_LABEL: Record<string, string> = {
 
 export default function InwardRequests() {
   const { orgId, isPrimarySeller } = useOrganization();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, profile } = useAuth();
 
   const [requests, setRequests] = useState<InwardRequestRecord[]>([]);
@@ -90,6 +92,15 @@ export default function InwardRequests() {
     window.addEventListener("himgiri_inward_changed", load);
     return () => window.removeEventListener("himgiri_inward_changed", load);
   }, [orgId]);
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setCreateOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const counts = useMemo(() => {
     return {

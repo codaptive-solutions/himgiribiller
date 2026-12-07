@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useAuth } from "@/contexts/AuthContext";
 import { useStockflowInventorySync } from "@/hooks/useStockflowInventorySync";
@@ -30,6 +31,7 @@ import { ClipboardPlus, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 
 
 export default function Items() {
   const { orgId, isPrimarySeller } = useOrganization();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const {
     syncing: syncingStockflow,
@@ -61,6 +63,16 @@ export default function Items() {
     window.addEventListener("himgiri_stock_updated", load);
     return () => window.removeEventListener("himgiri_stock_updated", load);
   }, [orgId]);
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setEditingProduct(null);
+      setItemModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const existingCategories = useMemo(
     () => Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort(),
