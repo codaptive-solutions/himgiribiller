@@ -25,6 +25,10 @@ import { AddBankAccountModal } from "@/components/invoices/AddBankAccountModal";
 import { SelectPaymentQrModal } from "@/components/invoices/SelectPaymentQrModal";
 import { SignatureModal } from "@/components/invoices/SignatureModal";
 import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
+import {
+  ChangeShippingAddressModal,
+  type InvoiceShippingDetails,
+} from "@/components/invoices/ChangeShippingAddressModal";
 import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
 import {
   QuickSettingsModal,
@@ -62,8 +66,10 @@ import {
   Plus,
   PlusCircle,
   QrCode,
+  RefreshCw,
   ScanBarcode,
   Settings,
+  SquarePen,
   Trash2,
   X,
   XCircle,
@@ -194,6 +200,9 @@ export default function CreateSalesInvoice() {
   const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
   const [partySearch, setPartySearch] = useState("");
   const [createPartyOpen, setCreatePartyOpen] = useState(false);
+  const [editingParty, setEditingParty] = useState<PartyRecord | null>(null);
+  const [shippingModalOpen, setShippingModalOpen] = useState(false);
+  const [customShipping, setCustomShipping] = useState<InvoiceShippingDetails | null>(null);
   const [partyCustomValues, setPartyCustomValues] = useState<Record<string, string>>({});
   const partyPickerRef = useRef<HTMLDivElement>(null);
 
@@ -344,7 +353,8 @@ export default function CreateSalesInvoice() {
         addItemsOpen ||
         addBankOpen ||
         paymentQrOpen ||
-        signatureOpen;
+        signatureOpen ||
+        shippingModalOpen;
       if (modalOpen) return;
 
       const key = e.key.toLowerCase();
@@ -646,6 +656,79 @@ export default function CreateSalesInvoice() {
     });
   };
 
+  const renderPartyPickerDropdown = (placeholderText: string) => (
+    <div ref={partyPickerRef} className="relative">
+      <div className="relative">
+        <Input
+          autoFocus
+          value={partySearch}
+          onChange={(e) => setPartySearch(e.target.value)}
+          placeholder={placeholderText}
+          className="h-10 pr-9 text-xs border-primary/60 focus-visible:ring-primary/30"
+        />
+        <button
+          type="button"
+          onClick={() => setPartyDropdownOpen(false)}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          title="Close party list"
+        >
+          <ChevronDown className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
+        <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium text-muted-foreground border-b border-border bg-muted/20">
+          <span>Party Name</span>
+          <span>Balance</span>
+        </div>
+        <div className="max-h-52 overflow-y-auto divide-y divide-border/40">
+          {filteredParties.length === 0 ? (
+            <p className="px-3 py-4 text-xs text-center text-muted-foreground">
+              No matching parties found
+            </p>
+          ) : (
+            filteredParties.map((party) => (
+              <button
+                key={party.id}
+                type="button"
+                onClick={() => {
+                  setSelectedParty(party);
+                  setCustomShipping(null);
+                  setPartyDropdownOpen(false);
+                }}
+                className="w-full px-3 py-2.5 text-xs flex items-center justify-between hover:bg-primary/5 transition-colors text-left"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground truncate">{party.name}</p>
+                  {party.phone && (
+                    <p className="text-[11px] text-muted-foreground">{party.phone}</p>
+                  )}
+                </div>
+                <span className="font-mono text-xs text-foreground shrink-0">
+                  {formatINR(party.opening_balance || 0)}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+        <div className="p-2 border-t border-border bg-background">
+          <button
+            type="button"
+            onClick={() => {
+              setPartyDropdownOpen(false);
+              setEditingParty(null);
+              setCreatePartyOpen(true);
+            }}
+            className="w-full py-2 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Create Party
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-muted/20 flex flex-col">
       {/* Top Sticky Header */}
@@ -794,32 +877,78 @@ export default function CreateSalesInvoice() {
             />
           ) : (
             <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card shadow-sm">
-              {/* Top 2-column grid: Bill To + Invoice Details */}
+              {/* Top 2-column grid: Bill To (+ Ship To when party selected) + Invoice Details */}
               <div className="grid grid-cols-1 lg:grid-cols-12 border-b border-border">
-                {/* Bill To */}
-                <div className="lg:col-span-7 p-4 border-b lg:border-b-0 lg:border-r border-border space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-muted-foreground">Bill To</span>
-                    <button
-                      type="button"
-                      title="Party Quick Settings"
-                      onClick={() => openQuickSettings("party_details")}
-                      className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-                    >
-                      <Settings className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                {/* Bill To / Ship To */}
+                {selectedParty ? (
+                  <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-border grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
+                    {/* Bill To */}
+                    <div className="p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-medium text-muted-foreground">Bill To</span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] gap-1"
+                            onClick={() => {
+                              setEditingParty(selectedParty);
+                              setCreatePartyOpen(true);
+                            }}
+                          >
+                            <SquarePen className="w-3 h-3" />
+                            <span>Edit Party</span>
+                          </Button>
+                          <div className="relative group">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-[11px] gap-1"
+                              onClick={() => {
+                                setPartySearch("");
+                                setPartyDropdownOpen((prev) => !prev);
+                              }}
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              <span>Change Party</span>
+                            </Button>
+                            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-40 px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium whitespace-nowrap shadow">
+                              Shift+Y
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            title="Party Quick Settings"
+                            onClick={() => openQuickSettings("party_details")}
+                            className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                          >
+                            <Settings className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
 
-                  {selectedParty && !partyDropdownOpen ? (
-                    <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2 text-xs">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-0.5 min-w-0">
-                          <p className="font-bold text-sm truncate">{selectedParty.name}</p>
-                          {(selectedParty.phone || selectedParty.gstin) && (
+                      {partyDropdownOpen ? (
+                        renderPartyPickerDropdown(
+                          selectedParty.name || "Search party by name or number"
+                        )
+                      ) : (
+                        <div className="space-y-1 text-xs">
+                          <p className="font-bold text-sm text-foreground truncate">
+                            {selectedParty.name}
+                          </p>
+                          {(selectedParty.phone || org?.phone) && (
+                            <p className="text-xs text-muted-foreground">
+                              Phone Number:{" "}
+                              <span className="text-foreground font-medium">
+                                {selectedParty.phone || org?.phone}
+                              </span>
+                            </p>
+                          )}
+                          {selectedParty.gstin && (
                             <p className="text-[11px] text-muted-foreground">
-                              {selectedParty.phone ? `Mob: ${selectedParty.phone}` : ""}
-                              {selectedParty.phone && selectedParty.gstin ? " • " : ""}
-                              {selectedParty.gstin ? `GSTIN: ${selectedParty.gstin}` : ""}
+                              GSTIN: {selectedParty.gstin}
                             </p>
                           )}
                           {selectedParty.address && (
@@ -827,146 +956,103 @@ export default function CreateSalesInvoice() {
                               {selectedParty.address}
                             </p>
                           )}
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 px-2 text-[11px]"
-                            onClick={() => {
-                              setPartySearch("");
-                              setPartyDropdownOpen(true);
-                            }}
-                          >
-                            Change Party
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground"
-                            onClick={() => setSelectedParty(null)}
-                            title="Clear Party"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
-                      </div>
 
-                      {quickSettings.partyDetails.customFields.filter((f) => f.name.trim())
-                        .length > 0 && (
-                        <div className="pt-2 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {quickSettings.partyDetails.customFields
-                            .filter((f) => f.name.trim())
-                            .map((cf) => (
-                              <div key={cf.id} className="space-y-1">
-                                <Label className="text-[11px] text-muted-foreground font-normal">
-                                  {cf.name}
-                                </Label>
-                                <Input
-                                  value={partyCustomValues[cf.id] || ""}
-                                  onChange={(e) =>
-                                    setPartyCustomValues((prev) => ({
-                                      ...prev,
-                                      [cf.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder={`Enter ${cf.name}`}
-                                  className="h-8 text-xs"
-                                />
-                              </div>
-                            ))}
+                          {quickSettings.partyDetails.customFields.filter((f) => f.name.trim())
+                            .length > 0 && (
+                            <div className="pt-2 mt-2 border-t border-border/60 grid grid-cols-1 gap-2">
+                              {quickSettings.partyDetails.customFields
+                                .filter((f) => f.name.trim())
+                                .map((cf) => (
+                                  <div key={cf.id} className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground font-normal">
+                                      {cf.name}
+                                    </Label>
+                                    <Input
+                                      value={partyCustomValues[cf.id] || ""}
+                                      onChange={(e) =>
+                                        setPartyCustomValues((prev) => ({
+                                          ...prev,
+                                          [cf.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder={`Enter ${cf.name}`}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
-                  ) : partyDropdownOpen ? (
-                    <div ref={partyPickerRef} className="relative">
-                      <div className="relative">
-                        <Input
-                          autoFocus
-                          value={partySearch}
-                          onChange={(e) => setPartySearch(e.target.value)}
-                          placeholder="Search party by name or number"
-                          className="h-10 pr-9 text-xs border-primary/60 focus-visible:ring-primary/30"
-                        />
-                        <button
+
+                    {/* Ship To */}
+                    <div className="p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-medium text-muted-foreground">Ship To</span>
+                        <Button
                           type="button"
-                          onClick={() => setPartyDropdownOpen(false)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                          title="Close party list"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] gap-1"
+                          onClick={() => setShippingModalOpen(true)}
                         >
-                          <ChevronDown className="w-4 h-4" />
-                        </button>
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Change Shipping Address</span>
+                        </Button>
                       </div>
 
-                      <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
-                        <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium text-muted-foreground border-b border-border bg-muted/20">
-                          <span>Party Name</span>
-                          <span>Balance</span>
-                        </div>
-                        <div className="max-h-52 overflow-y-auto divide-y divide-border/40">
-                          {filteredParties.length === 0 ? (
-                            <p className="px-3 py-4 text-xs text-center text-muted-foreground">
-                              No matching parties found
-                            </p>
-                          ) : (
-                            filteredParties.map((party) => (
-                              <button
-                                key={party.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedParty(party);
-                                  setPartyDropdownOpen(false);
-                                }}
-                                className="w-full px-3 py-2.5 text-xs flex items-center justify-between hover:bg-primary/5 transition-colors text-left"
-                              >
-                                <div className="min-w-0">
-                                  <p className="font-medium text-foreground truncate">
-                                    {party.name}
-                                  </p>
-                                  {party.phone && (
-                                    <p className="text-[11px] text-muted-foreground">
-                                      {party.phone}
-                                    </p>
-                                  )}
-                                </div>
-                                <span className="font-mono text-xs text-foreground shrink-0">
-                                  {formatINR(party.opening_balance || 0)}
-                                </span>
-                              </button>
-                            ))
-                          )}
-                        </div>
-                        <div className="p-2 border-t border-border bg-background">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPartyDropdownOpen(false);
-                              setCreatePartyOpen(true);
-                            }}
-                            className="w-full py-2 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            Create Party
-                          </button>
-                        </div>
+                      <div className="space-y-1 text-xs">
+                        <p className="font-bold text-sm text-foreground truncate">
+                          {customShipping?.name || org?.name || selectedParty.name}
+                        </p>
+                        {(customShipping?.phone || selectedParty.phone || org?.phone) && (
+                          <p className="text-xs text-muted-foreground">
+                            Phone Number:{" "}
+                            <span className="text-foreground font-medium">
+                              {customShipping?.phone || selectedParty.phone || org?.phone}
+                            </span>
+                          </p>
+                        )}
+                        {(customShipping?.address || selectedParty.address) && (
+                          <p className="text-[11px] text-muted-foreground truncate">
+                            {customShipping?.address || selectedParty.address}
+                          </p>
+                        )}
                       </div>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPartySearch("");
-                        setPartyDropdownOpen(true);
-                      }}
-                      className="w-full sm:w-52 h-28 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Add Party
-                    </button>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="lg:col-span-7 p-4 border-b lg:border-b-0 lg:border-r border-border space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">Bill To</span>
+                      <button
+                        type="button"
+                        title="Party Quick Settings"
+                        onClick={() => openQuickSettings("party_details")}
+                        className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {partyDropdownOpen ? (
+                      renderPartyPickerDropdown("Search party by name or number")
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPartySearch("");
+                          setPartyDropdownOpen(true);
+                        }}
+                        className="w-full sm:w-52 h-28 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Add Party
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Invoice Details */}
                 <div className="lg:col-span-5 p-4 space-y-3">
@@ -2243,11 +2329,15 @@ export default function CreateSalesInvoice() {
         saving={updateQuickSettings.isPending}
       />
 
-      {/* Create New Party Modal */}
+      {/* Create / Edit Party Modal */}
       <CreateNewPartyModal
         open={createPartyOpen}
-        onOpenChange={setCreatePartyOpen}
+        onOpenChange={(open) => {
+          setCreatePartyOpen(open);
+          if (!open) setEditingParty(null);
+        }}
         orgId={orgId}
+        partyToEdit={editingParty}
         customFieldDefs={quickSettings.partyDetails.customFields}
         onOpenPartySettings={() => {
           setPartySettingsOpen(true);
@@ -2255,10 +2345,36 @@ export default function CreateSalesInvoice() {
         onCreated={(created, extras) => {
           setParties((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
           setSelectedParty(created);
+          setEditingParty(null);
           if (extras?.customValues) {
             setPartyCustomValues(extras.customValues);
           }
         }}
+      />
+
+      {/* Change Shipping Address Modal */}
+      <ChangeShippingAddressModal
+        open={shippingModalOpen}
+        onOpenChange={setShippingModalOpen}
+        value={
+          customShipping || {
+            name: org?.name || selectedParty?.name || "",
+            phone: selectedParty?.phone || org?.phone || "",
+            address: selectedParty?.address || "",
+            city: selectedParty?.city || "",
+            state: selectedParty?.state || "",
+            pincode: selectedParty?.pincode || "",
+          }
+        }
+        billingFallback={{
+          name: selectedParty?.name || org?.name || "",
+          phone: selectedParty?.phone || org?.phone || "",
+          address: selectedParty?.address || "",
+          city: selectedParty?.city || "",
+          state: selectedParty?.state || "",
+          pincode: selectedParty?.pincode || "",
+        }}
+        onSave={setCustomShipping}
       />
 
       {/* Party Settings Modal */}
