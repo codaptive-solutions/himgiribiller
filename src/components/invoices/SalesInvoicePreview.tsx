@@ -4,7 +4,7 @@ import type { BankAccountRecord } from "@/hooks/useStoreSettings";
 import { formatINR } from "@/lib/utils";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import HimgiriLogo from "@/assets/logo.svg";
-import CredSmartLogo from "@/assets/credsmart-logo.png";
+import CredSmartLogo from "@/assets/credsmart-logo.jpg";
 
 export interface PreviewInvoiceLine {
   id: string;
@@ -512,14 +512,13 @@ export function SalesInvoicePreview({
 
         {/* Powered By CREDSMART Footer */}
         <div className="pt-6 border-t border-slate-200 flex items-center justify-center">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded border border-slate-200 bg-slate-50/70 text-xs text-slate-600">
-            <span>Powered By</span>
+          <div className="inline-flex flex-wrap items-center justify-center gap-2.5 px-4 py-2 rounded border border-slate-200 bg-white text-xs text-slate-600">
+            <span className="font-medium">Powered By CREDSMART</span>
             <img
               src={CredSmartLogo}
               alt="CREDSMART"
-              className="h-5 w-5 object-contain shrink-0"
+              className="h-9 w-auto object-contain shrink-0"
             />
-            <span className="font-bold tracking-wide text-slate-800">CREDSMART</span>
           </div>
         </div>
       </div>

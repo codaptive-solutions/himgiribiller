@@ -11,7 +11,7 @@ import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { formatINR } from "@/lib/utils";
 import Logo from "@/assets/logo.svg";
-import CredSmartLogo from "@/assets/credsmart-logo.png";
+import CredSmartLogo from "@/assets/credsmart-logo.jpg";
 import { toast } from "sonner";
 import { Download, Mail, MessageCircle, Printer, ShieldCheck, Truck } from "lucide-react";
 
@@ -127,14 +127,13 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </Button>
             {/* Powered By CREDSMART Footer */}
             <div className="px-4 py-2.5 border-t border-slate-300 bg-white flex items-center justify-center">
-              <div className="inline-flex items-center gap-2 text-xs text-slate-600">
-                <span>Powered By</span>
+              <div className="inline-flex flex-wrap items-center justify-center gap-2.5 text-xs text-slate-600">
+                <span className="font-medium">Powered By CREDSMART</span>
                 <img
                   src={CredSmartLogo}
                   alt="CREDSMART"
-                  className="h-5 w-5 object-contain shrink-0"
+                  className="h-9 w-auto object-contain shrink-0"
                 />
-                <span className="font-bold tracking-wide text-slate-800">CREDSMART</span>
               </div>
             </div>
           </div>
@@ -294,14 +293,13 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </div>
             {/* Powered By CREDSMART Footer */}
             <div className="px-4 py-2.5 border-t border-slate-300 bg-white flex items-center justify-center">
-              <div className="inline-flex items-center gap-2 text-xs text-slate-600">
-                <span>Powered By</span>
+              <div className="inline-flex flex-wrap items-center justify-center gap-2.5 text-xs text-slate-600">
+                <span className="font-medium">Powered By CREDSMART</span>
                 <img
                   src={CredSmartLogo}
                   alt="CREDSMART"
-                  className="h-5 w-5 object-contain shrink-0"
+                  className="h-9 w-auto object-contain shrink-0"
                 />
-                <span className="font-bold tracking-wide text-slate-800">CREDSMART</span>
               </div>
             </div>
           </div>
