@@ -1,16 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useStockflowInventorySync } from "@/hooks/useStockflowInventorySync";
 import { productsService, type ProductRecord } from "@/services/productsService";
+import {
+  DEFAULT_INVOICE_QUICK_SETTINGS,
+  useInvoiceQuickSettings,
+  useUpdateInvoiceQuickSettings,
+  type InvoiceQuickSettingsValue,
+} from "@/hooks/useStoreSettings";
+import { CreateNewItemModal } from "@/components/items/CreateNewItemModal";
+import { ItemSettingsModal } from "@/components/items/ItemSettingsModal";
+import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { PackagePlus, Pencil, Radio, RefreshCw, Sparkles } from "lucide-react";
+import { PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 export default function Items() {
   const { orgId } = useOrganization();
@@ -21,18 +27,16 @@ export default function Items() {
     canSyncStockflow,
     syncNow,
   } = useStockflowInventorySync({ enableAutoPoll: false });
+  const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
+  const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
+  const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
+
   const [products, setProducts] = useState<ProductRecord[]>([]);
-  const [open, setOpen] = useState(false);
+  const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [name, setName] = useState("");
-  const [sku, setSku] = useState("");
-  const [hsn, setHsn] = useState("");
-  const [gstRate, setGstRate] = useState("18");
-  const [sellingPrice, setSellingPrice] = useState("");
-  const [purchasePrice, setPurchasePrice] = useState("");
-  const [mrpPrice, setMrpPrice] = useState("");
-  const [stockQty, setStockQty] = useState("");
+  const [itemSettingsOpen, setItemSettingsOpen] = useState(false);
+  const [itemToDelete, setItemToDelete] = useState<ProductRecord | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   const load = () => {
     if (!orgId) return;
@@ -45,76 +49,43 @@ export default function Items() {
     return () => window.removeEventListener("himgiri_stock_updated", load);
   }, [orgId]);
 
+  const existingCategories = useMemo(
+    () => Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort(),
+    [products]
+  );
+
   const openCreateModal = () => {
     setEditingProduct(null);
-    setName("");
-    setSku("");
-    setHsn("");
-    setGstRate("18");
-    setSellingPrice("");
-    setPurchasePrice("");
-    setMrpPrice("");
-    setStockQty("");
-    setOpen(true);
+    setItemModalOpen(true);
   };
 
   const openEditModal = (product: ProductRecord) => {
     setEditingProduct(product);
-    setName(product.name);
-    setSku(product.sku || "");
-    setHsn(product.hsn_code || "");
-    setGstRate(String(product.gst_rate ?? 18));
-    setSellingPrice(product.selling_price > 0 ? String(product.selling_price) : "");
-    setPurchasePrice(product.purchase_price > 0 ? String(product.purchase_price) : "");
-    setMrpPrice(product.mrp > 0 ? String(product.mrp) : "");
-    setStockQty(String(product.stock_quantity ?? 0));
-    setOpen(true);
+    setItemModalOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!orgId || !name.trim()) return;
-    setSaving(true);
+  const handleSaveQuickSettings = async (next: InvoiceQuickSettingsValue) => {
     try {
-      const nextSell = Number(sellingPrice || 0);
-      const nextBuy = Number(purchasePrice || 0);
-      const nextMrp = Number(mrpPrice || nextSell || 0);
-      const nextGst = Number(gstRate || 18);
-      const nextStock = Number(stockQty || 0);
+      await updateQuickSettings.mutateAsync(next);
+      toast.success("Item settings saved");
+      setItemSettingsOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save settings");
+    }
+  };
 
-      if (editingProduct) {
-        await productsService.update(orgId, editingProduct.id, {
-          name: name.trim(),
-          sku: sku.trim(),
-          hsn_code: hsn.trim() || editingProduct.hsn_code,
-          gst_rate: Number.isFinite(nextGst) ? nextGst : 18,
-          selling_price: nextSell,
-          purchase_price: nextBuy,
-          mrp: nextMrp,
-          stock_quantity: nextStock,
-        });
-        toast.success("Price & SKU updated");
-      } else {
-        await productsService.create(orgId, {
-          name,
-          sku,
-          hsn_code: hsn || undefined,
-          gst_rate: Number.isFinite(nextGst) ? nextGst : 18,
-          selling_price: nextSell,
-          purchase_price: nextBuy,
-          mrp: nextMrp,
-          stock_quantity: nextStock,
-        });
-        toast.success("Ladder SKU added to catalog");
-      }
-
-      setOpen(false);
-      setEditingProduct(null);
+  const handleConfirmDeleteItem = async () => {
+    if (!orgId || !itemToDelete) return;
+    setDeletingItem(true);
+    try {
+      await productsService.delete(orgId, itemToDelete.id);
+      toast.success(`Deleted "${itemToDelete.name}"`);
+      setItemToDelete(null);
       load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save item");
+      toast.error(err instanceof Error ? err.message : "Failed to delete item");
     } finally {
-      setSaving(false);
+      setDeletingItem(false);
     }
   };
 
@@ -229,6 +200,15 @@ export default function Items() {
                     >
                       <Pencil className="w-3 h-3" />
                     </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      aria-label={`Delete ${p.name}`}
+                      onClick={() => setItemToDelete(p)}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -301,15 +281,26 @@ export default function Items() {
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => openEditModal(p)}
-                      >
-                        <Pencil className="w-3 h-3 mr-1" />
-                        Edit
-                      </Button>
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => openEditModal(p)}
+                        >
+                          <Pencil className="w-3 h-3 mr-1" />
+                          Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                          aria-label={`Delete ${p.name}`}
+                          onClick={() => setItemToDelete(p)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -319,56 +310,39 @@ export default function Items() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editingProduct ? "Edit Ladder SKU & Pricing" : "Add Catalog Item"}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div className="space-y-1">
-              <Label>Item Name *</Label>
-              <Input required value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <Label>SKU</Label>
-                <Input value={sku} onChange={(e) => setSku(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label>HSN Code</Label>
-                <Input value={hsn} onChange={(e) => setHsn(e.target.value)} placeholder="HSN code" />
-              </div>
-              <div className="space-y-1">
-                <Label>GST Rate (%)</Label>
-                <Input type="number" step="0.01" value={gstRate} onChange={(e) => setGstRate(e.target.value)} placeholder="18" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label>Purchase Price (₹)</Label>
-                <Input type="number" step="0.01" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} placeholder="0.00" />
-              </div>
-              <div className="space-y-1">
-                <Label>Selling Price (₹)</Label>
-                <Input type="number" step="0.01" value={sellingPrice} onChange={(e) => setSellingPrice(e.target.value)} placeholder="0.00" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label>MRP (₹)</Label>
-                <Input type="number" step="0.01" value={mrpPrice} onChange={(e) => setMrpPrice(e.target.value)} placeholder="0.00" />
-              </div>
-              <div className="space-y-1">
-                <Label>{editingProduct ? "Stock Quantity" : "Opening Stock"}</Label>
-                <Input type="number" step="0.01" value={stockQty} onChange={(e) => setStockQty(e.target.value)} placeholder="0" />
-              </div>
-            </div>
-            <Button type="submit" className="w-full" disabled={saving}>
-              {saving ? "Saving..." : editingProduct ? "Save Changes" : "Save Item"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <CreateNewItemModal
+        open={itemModalOpen}
+        onOpenChange={(next) => {
+          setItemModalOpen(next);
+          if (!next) setEditingProduct(null);
+        }}
+        orgId={orgId}
+        itemToEdit={editingProduct}
+        existingCategories={existingCategories}
+        customFieldDefs={quickSettings.itemTableDetails.itemCustomFields || []}
+        onOpenItemSettings={() => setItemSettingsOpen(true)}
+        onCreated={() => {
+          load();
+        }}
+      />
+
+      <ItemSettingsModal
+        open={itemSettingsOpen}
+        onOpenChange={setItemSettingsOpen}
+        initialTab="custom_field"
+        settings={quickSettings}
+        onSave={handleSaveQuickSettings}
+        saving={updateQuickSettings.isPending}
+      />
+
+      <DeleteConfirmDialog
+        open={Boolean(itemToDelete)}
+        onOpenChange={(v) => !v && setItemToDelete(null)}
+        title="Delete Item?"
+        description={`Are you sure you want to delete "${itemToDelete?.name || ""}" from the catalog? Existing invoices will retain their snapshot, and this action cannot be undone.`}
+        deleting={deletingItem}
+        onConfirm={handleConfirmDeleteItem}
+      />
     </div>
   );
 }

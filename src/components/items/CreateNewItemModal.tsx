@@ -159,6 +159,7 @@ interface CreateNewItemModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orgId?: string | null;
+  itemToEdit?: ProductRecord | null;
   existingCategories?: string[];
   customFieldDefs?: PartyCustomFieldDef[];
   onOpenItemSettings?: () => void;
@@ -169,6 +170,7 @@ export function CreateNewItemModal({
   open,
   onOpenChange,
   orgId,
+  itemToEdit = null,
   existingCategories = [],
   customFieldDefs = [],
   onOpenItemSettings,
@@ -291,8 +293,45 @@ export function CreateNewItemModal({
   useEffect(() => {
     if (open) {
       resetForm();
+      if (itemToEdit) {
+        const matchedGst =
+          GST_RATE_OPTIONS.find((g) => g.rate === Number(itemToEdit.gst_rate ?? 0)) ||
+          GST_RATE_OPTIONS[0];
+        const matchedUnit =
+          MEASURING_UNITS.find(
+            (u) => u.code.toUpperCase() === (itemToEdit.unit || "PCS").toUpperCase()
+          ) || MEASURING_UNITS[0];
+
+        setCategory(itemToEdit.category || "");
+        setItemName(itemToEdit.name || "");
+        setSalesPrice(
+          itemToEdit.selling_price > 0 ? String(itemToEdit.selling_price) : ""
+        );
+        setGstOptionId(matchedGst.id);
+        setUnitCode(matchedUnit.code);
+        setOpeningStock(
+          itemToEdit.stock_quantity !== undefined ? String(itemToEdit.stock_quantity) : ""
+        );
+        setItemCode(itemToEdit.sku || itemToEdit.barcode || "");
+        setBarcodeGenerated(Boolean(itemToEdit.barcode));
+        setHsnCode(itemToEdit.hsn_code || "");
+        if (itemToEdit.alt_unit) {
+          setShowAltUnit(true);
+          setSecondaryUnitCode(itemToEdit.alt_unit.toUpperCase());
+          setConversionRate(
+            itemToEdit.alt_unit_conversion ? String(itemToEdit.alt_unit_conversion) : ""
+          );
+        }
+        if (itemToEdit.low_stock_alert && itemToEdit.low_stock_alert !== 5) {
+          setShowLowStockWarning(true);
+          setLowStockQty(String(itemToEdit.low_stock_alert));
+        }
+        setPurchasePrice(
+          itemToEdit.purchase_price > 0 ? String(itemToEdit.purchase_price) : ""
+        );
+      }
     }
-  }, [open]);
+  }, [open, itemToEdit]);
 
   // Close inline dropdowns on outside click
   useEffect(() => {
@@ -359,6 +398,37 @@ export function CreateNewItemModal({
 
   const isItemDirty = useMemo(() => {
     const hasCustom = Object.values(customValues).some((v) => v.trim().length > 0);
+    if (itemToEdit) {
+      const initialGst =
+        GST_RATE_OPTIONS.find((g) => g.rate === Number(itemToEdit.gst_rate ?? 0))?.id ||
+        GST_RATE_OPTIONS[0].id;
+      const initialUnit =
+        MEASURING_UNITS.find(
+          (u) => u.code.toUpperCase() === (itemToEdit.unit || "PCS").toUpperCase()
+        )?.code || "PCS";
+      const initialSales =
+        itemToEdit.selling_price > 0 ? String(itemToEdit.selling_price) : "";
+      const initialPurchase =
+        itemToEdit.purchase_price > 0 ? String(itemToEdit.purchase_price) : "";
+      const initialStock =
+        itemToEdit.stock_quantity !== undefined ? String(itemToEdit.stock_quantity) : "";
+      const initialCode = itemToEdit.sku || itemToEdit.barcode || "";
+      return Boolean(
+        category !== (itemToEdit.category || "") ||
+          itemName.trim() !== (itemToEdit.name || "").trim() ||
+          salesPrice.trim() !== initialSales ||
+          gstOptionId !== initialGst ||
+          unitCode !== initialUnit ||
+          openingStock.trim() !== initialStock ||
+          itemCode.trim() !== initialCode ||
+          hsnCode.trim() !== (itemToEdit.hsn_code || "") ||
+          purchasePrice.trim() !== initialPurchase ||
+          description.trim() ||
+          uploadedFiles.length > 0 ||
+          salesDiscountPercent.trim() ||
+          hasCustom
+      );
+    }
     return Boolean(
       itemType !== "product" ||
         category ||
@@ -380,6 +450,7 @@ export function CreateNewItemModal({
         hasCustom
     );
   }, [
+    itemToEdit,
     itemType,
     category,
     itemName,
@@ -409,6 +480,10 @@ export function CreateNewItemModal({
   const canSave = itemName.trim().length > 0 && !conversionRateMissing && !saving;
 
   const requestClose = () => {
+    if (!isItemDirty) {
+      onOpenChange(false);
+      return;
+    }
     setPendingOpenItemSettings(false);
     setLeaveConfirmOpen(true);
   };
@@ -504,7 +579,42 @@ export function CreateNewItemModal({
         itemType === "service" ? sacCode.trim() : hsnCode.trim();
 
       let created: ProductRecord;
-      if (orgId && isSupabaseConfigured) {
+      if (itemToEdit) {
+        const patch: Partial<ProductRecord> = {
+          name: itemName.trim(),
+          sku: resolvedSku || itemToEdit.sku,
+          barcode:
+            itemType === "product" && barcodeGenerated
+              ? itemCode.trim()
+              : itemToEdit.barcode,
+          hsn_code: resolvedHsn || itemToEdit.hsn_code,
+          category: category.trim() || itemToEdit.category || "General",
+          unit: selectedUnit.code,
+          alt_unit:
+            itemType === "product" && showAltUnit && secondaryUnitCode
+              ? secondaryUnitCode
+              : null,
+          alt_unit_conversion:
+            itemType === "product" && showAltUnit && conversionRate
+              ? Number(conversionRate)
+              : null,
+          selling_price: numericSales,
+          purchase_price: numericPurchase,
+          mrp: itemToEdit.mrp > 0 ? itemToEdit.mrp : numericSales,
+          gst_rate: gstRate,
+          stock_quantity: numericOpening,
+          low_stock_alert: numericLowStock,
+        };
+        if (orgId && isSupabaseConfigured && !itemToEdit.id.startsWith("local-prod-")) {
+          created = await productsService.update(orgId, itemToEdit.id, patch);
+        } else {
+          created = { ...itemToEdit, ...patch };
+        }
+        toast.success(`Item "${created.name}" updated`);
+        onCreated?.(created);
+        onOpenChange(false);
+        return;
+      } else if (orgId && isSupabaseConfigured) {
         created = await productsService.create(orgId, {
           name: itemName.trim(),
           sku: resolvedSku || undefined,
@@ -596,7 +706,9 @@ export function CreateNewItemModal({
           }}
         >
           <DialogHeader className="px-5 py-4 border-b border-border">
-            <DialogTitle className="text-base font-bold">Create New Item</DialogTitle>
+            <DialogTitle className="text-base font-bold">
+              {itemToEdit ? "Edit Item" : "Create New Item"}
+            </DialogTitle>
           </DialogHeader>
 
           <div className="flex flex-col sm:flex-row min-h-[440px] max-h-[68vh]">

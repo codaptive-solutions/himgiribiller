@@ -45,12 +45,13 @@ import {
   Loader2,
   Plus,
   Search,
+  SquarePen,
   TableProperties,
   Trash2,
   UserPlus,
 } from "lucide-react";
 
-type PartySectionTab =
+export type PartySectionTab =
   | "basic"
   | "address"
   | "credit"
@@ -73,11 +74,19 @@ interface CreateNewPartyModalProps {
   orgId?: string | null;
   defaultPartyType?: PartyType;
   partyToEdit?: PartyRecord | null;
+  initialTab?: PartySectionTab;
+  defaultShippingName?: string;
+  initialShippingAddresses?: ShippingAddressEntry[];
+  initialSelectedShippingId?: string | null;
   customFieldDefs?: PartyCustomFieldDef[];
   onOpenPartySettings?: () => void;
   onCreated?: (
     party: PartyRecord,
-    extras?: { customValues?: Record<string, string> }
+    extras?: {
+      customValues?: Record<string, string>;
+      shippingAddresses?: ShippingAddressEntry[];
+      selectedShippingAddress?: ShippingAddressEntry | null;
+    }
   ) => void;
 }
 
@@ -168,6 +177,10 @@ export function CreateNewPartyModal({
   orgId,
   defaultPartyType = "customer",
   partyToEdit = null,
+  initialTab = "basic",
+  defaultShippingName = "Business Name",
+  initialShippingAddresses,
+  initialSelectedShippingId = null,
   customFieldDefs = [],
   onOpenPartySettings,
   onCreated,
@@ -203,6 +216,8 @@ export function CreateNewPartyModal({
   const [city, setCity] = useState("");
   const [pincodeLookingUp, setPincodeLookingUp] = useState(false);
   const [shippingAddresses, setShippingAddresses] = useState<ShippingAddressEntry[]>([]);
+  const [selectedShippingId, setSelectedShippingId] = useState<string | null>(null);
+  const [editingShippingEntry, setEditingShippingEntry] = useState<ShippingAddressEntry | null>(null);
   const [addShippingOpen, setAddShippingOpen] = useState(false);
 
   // Credit Settings
@@ -249,6 +264,8 @@ export function CreateNewPartyModal({
     setStateName("");
     setCity("");
     setShippingAddresses([]);
+    setSelectedShippingId(null);
+    setEditingShippingEntry(null);
     setCreditPeriodValue("30");
     setCreditPeriodUnit("Days");
     setCreditLimit("0");
@@ -265,9 +282,27 @@ export function CreateNewPartyModal({
     setCustomValues({});
   };
 
+  const seededShippingList = useMemo<ShippingAddressEntry[]>(() => {
+    if (!partyToEdit) return [];
+    if (initialShippingAddresses && initialShippingAddresses.length > 0) {
+      return initialShippingAddresses;
+    }
+    return [
+      {
+        id: "default-shipping",
+        name: defaultShippingName || "Business Name",
+        address: partyToEdit.address || "",
+        pincode: partyToEdit.pincode || "",
+        state: partyToEdit.state || "",
+        city: partyToEdit.city || "",
+      },
+    ];
+  }, [partyToEdit, initialShippingAddresses, defaultShippingName]);
+
   useEffect(() => {
     if (open) {
       resetForm();
+      setActiveTab(initialTab || "basic");
       if (partyToEdit) {
         setPartyType(partyToEdit.party_type || defaultPartyType);
         setName(partyToEdit.name || "");
@@ -282,13 +317,49 @@ export function CreateNewPartyModal({
         setStateName(partyToEdit.state || "");
         setCity(partyToEdit.city || "");
         setCreditLimit(String(partyToEdit.credit_limit ?? 0));
+        setShippingAddresses(seededShippingList);
+        setSelectedShippingId(
+          initialSelectedShippingId || seededShippingList[0]?.id || null
+        );
       }
       setLeaveConfirmOpen(false);
     }
-  }, [open, defaultPartyType, partyToEdit]);
+  }, [open, defaultPartyType, partyToEdit, initialTab, seededShippingList, initialSelectedShippingId]);
 
   const isPartyDirty = useMemo(() => {
     const hasCustomValue = Object.values(customValues).some((v) => v.trim().length > 0);
+    if (partyToEdit) {
+      return Boolean(
+        partyType !== (partyToEdit.party_type || defaultPartyType) ||
+          partyCategory ||
+          name.trim() !== (partyToEdit.name || "").trim() ||
+          phone.trim() !== (partyToEdit.phone || "").trim() ||
+          gstin.trim() !== (partyToEdit.gstin || "").trim() ||
+          pan.trim() !== (partyToEdit.pan || "").trim() ||
+          email.trim() !== (partyToEdit.email || "").trim() ||
+          openingBalance !== String(partyToEdit.opening_balance ?? 0) ||
+          balanceMode !== (partyToEdit.balance_type === "payable" ? "pay" : "collect") ||
+          address.trim() !== (partyToEdit.address || "").trim() ||
+          pincode.trim() !== (partyToEdit.pincode || "").trim() ||
+          stateName !== (partyToEdit.state || "") ||
+          city.trim() !== (partyToEdit.city || "").trim() ||
+          JSON.stringify(shippingAddresses) !== JSON.stringify(seededShippingList) ||
+          selectedShippingId !== (initialSelectedShippingId || seededShippingList[0]?.id || null) ||
+          (creditPeriodValue !== "" && creditPeriodValue !== "30") ||
+          creditPeriodUnit !== "Days" ||
+          creditLimit !== String(partyToEdit.credit_limit ?? 0) ||
+          contactName.trim() ||
+          contactDob ||
+          bankAccountNo.trim() ||
+          reEnterBankAccountNo.trim() ||
+          bankIfsc.trim() ||
+          bankAccountHolder.trim() ||
+          bankName.trim() ||
+          bankBranchName.trim() ||
+          upiId.trim() ||
+          hasCustomValue
+      );
+    }
     return Boolean(
       partyCategory ||
         name.trim() ||
@@ -317,6 +388,10 @@ export function CreateNewPartyModal({
         hasCustomValue
     );
   }, [
+    partyToEdit,
+    partyType,
+    defaultPartyType,
+    balanceMode,
     partyCategory,
     name,
     phone,
@@ -328,7 +403,10 @@ export function CreateNewPartyModal({
     pincode,
     stateName,
     city,
-    shippingAddresses.length,
+    shippingAddresses,
+    seededShippingList,
+    selectedShippingId,
+    initialSelectedShippingId,
     creditPeriodValue,
     creditPeriodUnit,
     creditLimit,
@@ -548,7 +626,15 @@ export function CreateNewPartyModal({
           };
         }
         toast.success(`Party "${created.name}" updated`);
-        onCreated?.(created, { customValues });
+        const chosenShipping =
+          shippingAddresses.find((s) => s.id === selectedShippingId) ||
+          shippingAddresses[0] ||
+          null;
+        onCreated?.(created, {
+          customValues,
+          shippingAddresses,
+          selectedShippingAddress: chosenShipping,
+        });
         onOpenChange(false);
         return;
       } else if (orgId && isSupabaseConfigured) {
@@ -609,7 +695,15 @@ export function CreateNewPartyModal({
       toast.success(
         `${partyType === "customer" ? "Customer" : "Supplier"} "${created.name}" created`
       );
-      onCreated?.(created, { customValues });
+      const chosenShipping =
+        shippingAddresses.find((s) => s.id === selectedShippingId) ||
+        shippingAddresses[0] ||
+        null;
+      onCreated?.(created, {
+        customValues,
+        shippingAddresses,
+        selectedShippingAddress: chosenShipping,
+      });
 
       if (keepOpenAfterSave) {
         resetForm();
@@ -1046,37 +1140,96 @@ export function CreateNewPartyModal({
 
                   {/* Shipping Addresses Card */}
                   <div className="rounded-xl border border-border p-4 space-y-2.5">
-                    {shippingAddresses.map((sa) => (
-                      <div
-                        key={sa.id}
-                        className="flex items-start justify-between gap-2 p-2.5 rounded-lg border border-border bg-muted/20 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold truncate">{sa.name}</p>
-                          <p className="text-[11px] text-muted-foreground">{sa.address}</p>
-                          {(sa.city || sa.state || sa.pincode) && (
-                            <p className="text-[11px] text-muted-foreground">
-                              {[sa.city, sa.state, sa.pincode].filter(Boolean).join(", ")}
-                            </p>
+                    {shippingAddresses.map((sa) => {
+                      const isSelected = selectedShippingId === sa.id;
+                      return (
+                        <div
+                          key={sa.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedShippingId(sa.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedShippingId(sa.id);
+                            }
+                          }}
+                          className={cn(
+                            "flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-xs cursor-pointer transition-colors",
+                            isSelected
+                              ? "border-primary bg-primary/5"
+                              : "border-border hover:bg-muted/30"
                           )}
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive shrink-0"
-                          onClick={() =>
-                            setShippingAddresses((prev) => prev.filter((x) => x.id !== sa.id))
-                          }
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    ))}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground truncate">{sa.name}</p>
+                            {sa.address && (
+                              <p className="text-[11px] text-muted-foreground truncate">
+                                {sa.address}
+                              </p>
+                            )}
+                            {(sa.city || sa.state || sa.pincode) && (
+                              <p className="text-[11px] text-muted-foreground">
+                                {[sa.city, sa.state, sa.pincode].filter(Boolean).join(", ")}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              title="Edit Shipping Address"
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingShippingEntry(sa);
+                                setAddShippingOpen(true);
+                              }}
+                            >
+                              <SquarePen className="w-3.5 h-3.5" />
+                            </Button>
+                            {shippingAddresses.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                title="Delete Shipping Address"
+                                className="h-7 w-7 text-destructive"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setShippingAddresses((prev) => {
+                                    const next = prev.filter((x) => x.id !== sa.id);
+                                    if (selectedShippingId === sa.id) {
+                                      setSelectedShippingId(next[0]?.id || null);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "w-4 h-4 rounded-full border-2 flex items-center justify-center",
+                                isSelected ? "border-primary" : "border-muted-foreground/40"
+                              )}
+                            >
+                              {isSelected && <span className="w-2 h-2 rounded-full bg-primary" />}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
 
                     <button
                       type="button"
-                      onClick={() => setAddShippingOpen(true)}
+                      onClick={() => {
+                        setEditingShippingEntry(null);
+                        setAddShippingOpen(true);
+                      }}
                       className="w-full py-2.5 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1316,15 +1469,17 @@ export function CreateNewPartyModal({
               Cancel
             </Button>
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!canSave}
-                onClick={() => submitParty(true)}
-              >
-                Save &amp; New
-              </Button>
+              {!partyToEdit && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!canSave}
+                  onClick={() => submitParty(true)}
+                >
+                  Save &amp; New
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
@@ -1381,13 +1536,24 @@ export function CreateNewPartyModal({
         </DialogContent>
       </Dialog>
 
-      {/* Nested Modal: Add Shipping Address */}
+      {/* Nested Modal: Add / Edit Shipping Address */}
       <AddShippingAddressModal
         open={addShippingOpen}
-        onOpenChange={setAddShippingOpen}
+        onOpenChange={(next) => {
+          setAddShippingOpen(next);
+          if (!next) setEditingShippingEntry(null);
+        }}
+        initialEntry={editingShippingEntry}
         billing={{ address, pincode, state: stateName, city }}
         onSave={(entry) => {
-          setShippingAddresses((prev) => [...prev, entry]);
+          setShippingAddresses((prev) => {
+            const exists = prev.some((item) => item.id === entry.id);
+            return exists
+              ? prev.map((item) => (item.id === entry.id ? entry : item))
+              : [...prev, entry];
+          });
+          setSelectedShippingId(entry.id);
+          setEditingShippingEntry(null);
         }}
       />
 
@@ -1407,11 +1573,13 @@ export function CreateNewPartyModal({
 function AddShippingAddressModal({
   open,
   onOpenChange,
+  initialEntry = null,
   billing,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialEntry?: ShippingAddressEntry | null;
   billing: { address: string; pincode: string; state: string; city: string };
   onSave: (entry: ShippingAddressEntry) => void;
 }) {
@@ -1425,14 +1593,14 @@ function AddShippingAddressModal({
 
   useEffect(() => {
     if (open) {
-      setShippingName("");
-      setShippingAddress("");
+      setShippingName(initialEntry?.name || "");
+      setShippingAddress(initialEntry?.address || "");
       setSameAsBilling(false);
-      setPin("");
-      setStateName("");
-      setCity("");
+      setPin(initialEntry?.pincode || "");
+      setStateName(initialEntry?.state || "");
+      setCity(initialEntry?.city || "");
     }
-  }, [open]);
+  }, [open, initialEntry]);
 
   const handleToggleSameAsBilling = (checked: boolean) => {
     setSameAsBilling(checked);
@@ -1561,7 +1729,7 @@ function AddShippingAddressModal({
             disabled={!canSave}
             onClick={() => {
               onSave({
-                id: `ship-${Date.now()}`,
+                id: initialEntry?.id || `ship-${Date.now()}`,
                 name: shippingName.trim(),
                 address: shippingAddress.trim(),
                 pincode: pin.trim(),

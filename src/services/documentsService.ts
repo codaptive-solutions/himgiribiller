@@ -366,6 +366,16 @@ export const documentsService = {
   },
 
   async deleteDocument(orgId: string, id: string, docType: DocumentType): Promise<void> {
+    if (!orgId || !id) return;
+
+    const localRemaining = getLocalDocs(orgId).filter((d) => d.id !== id);
+    saveLocalDocs(orgId, localRemaining);
+
+    if (!isSupabaseConfigured || id.startsWith("offline_")) {
+      notifyDocumentChange(orgId, docType, "delete");
+      return;
+    }
+
     const { error } = await supabase
       .from("documents")
       .delete()

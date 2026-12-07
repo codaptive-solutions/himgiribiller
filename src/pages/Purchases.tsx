@@ -1,20 +1,44 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
 import type { BusinessDocument } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
+import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { formatINR } from "@/lib/utils";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FilePlus2, Receipt } from "lucide-react";
+import { FilePlus2, Receipt, Trash2 } from "lucide-react";
 
 export default function Purchases() {
+  const navigate = useNavigate();
   const { orgId } = useOrganization();
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<BusinessDocument | null>(null);
+  const [docToDelete, setDocToDelete] = useState<BusinessDocument | null>(null);
+  const [deletingDoc, setDeletingDoc] = useState(false);
+
+  const handleConfirmDeleteDoc = async () => {
+    if (!orgId || !docToDelete) return;
+    setDeletingDoc(true);
+    try {
+      await documentsService.deleteDocument(orgId, docToDelete.id, docToDelete.docType);
+      toast.success(`Deleted ${docToDelete.documentNumber}`);
+      if (selectedDoc?.id === docToDelete.id) {
+        setSelectedDoc(null);
+      }
+      setDocToDelete(null);
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete bill");
+    } finally {
+      setDeletingDoc(false);
+    }
+  };
 
   const load = () => {
     if (!orgId) return;
@@ -39,9 +63,9 @@ export default function Purchases() {
             Includes bills auto-inwarded from the B2B Network and manual supplier invoices.
           </p>
         </div>
-        <Button size="sm" onClick={() => setEditorOpen(true)}>
+        <Button size="sm" onClick={() => navigate("/purchases/create")}>
           <FilePlus2 className="w-3.5 h-3.5" />
-          Record Purchase Bill
+          Create Purchase Invoice
         </Button>
       </div>
 
@@ -80,6 +104,15 @@ export default function Purchases() {
                       <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setSelectedDoc(d)}>
                         <Receipt className="w-4 h-4 text-primary" />
                       </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        aria-label={`Delete ${d.documentNumber}`}
+                        onClick={() => setDocToDelete(d)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -117,9 +150,20 @@ export default function Purchases() {
                           </Badge>
                         </td>
                         <td className="px-3 py-2.5 text-right">
-                          <Button size="sm" variant="ghost" onClick={() => setSelectedDoc(d)}>
-                            <Receipt className="w-3.5 h-3.5 text-primary" />
-                          </Button>
+                          <div className="inline-flex items-center gap-1">
+                            <Button size="sm" variant="ghost" onClick={() => setSelectedDoc(d)}>
+                              <Receipt className="w-3.5 h-3.5 text-primary" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              aria-label={`Delete ${d.documentNumber}`}
+                              onClick={() => setDocToDelete(d)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -141,6 +185,14 @@ export default function Purchases() {
         open={Boolean(selectedDoc)}
         onOpenChange={(open) => !open && setSelectedDoc(null)}
         document={selectedDoc}
+      />
+      <DeleteConfirmDialog
+        open={Boolean(docToDelete)}
+        onOpenChange={(open) => !open && setDocToDelete(null)}
+        title="Delete Purchase Bill?"
+        description={`Are you sure you want to delete ${docToDelete?.documentNumber || "this bill"}? This action cannot be undone.`}
+        deleting={deletingDoc}
+        onConfirm={handleConfirmDeleteDoc}
       />
     </div>
   );

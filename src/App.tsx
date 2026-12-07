@@ -77,7 +77,31 @@ export default function App() {
                     path="/sales/create"
                     element={
                       <ProtectedRoute>
-                        <CreateSalesInvoice />
+                        <CreateSalesInvoice mode="sales" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/quotations/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="quotation" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/delivery-challans/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="delivery_challan" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/proforma/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="proforma_invoice" />
                       </ProtectedRoute>
                     }
                   />
@@ -88,6 +112,14 @@ export default function App() {
                         <BillerShell>
                           <Purchases />
                         </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/purchases/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="purchase" />
                       </ProtectedRoute>
                     }
                   />

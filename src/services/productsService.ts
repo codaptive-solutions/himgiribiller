@@ -132,6 +132,35 @@ export const productsService = {
     return data as ProductRecord;
   },
 
+  async delete(orgId: string, id: string): Promise<void> {
+    if (!orgId || !id) return;
+
+    const cached = getLocalCachedProducts(orgId).filter((p) => p.id !== id);
+    setLocalCachedProducts(orgId, cached);
+
+    if (!isSupabaseConfigured || id.startsWith("local-prod-")) {
+      notifyStockUpdated(orgId);
+      return;
+    }
+
+    const { error } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", id)
+      .eq("org_id", orgId);
+
+    if (error) {
+      const { error: softErr } = await supabase
+        .from("products")
+        .update({ is_active: false, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("org_id", orgId);
+      if (softErr) throw new Error(softErr.message || error.message);
+    }
+
+    notifyStockUpdated(orgId);
+  },
+
   async adjustStock(orgId: string, productId: string, delta: number): Promise<number> {
     const { data, error } = await supabase.rpc("adjust_product_stock", {
       p_org_id: orgId,

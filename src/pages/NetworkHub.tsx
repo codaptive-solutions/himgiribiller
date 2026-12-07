@@ -1,18 +1,12 @@
-import { useState } from "react";
 import { useNetworkInvoices } from "@/hooks/useNetworkInvoices";
-import { useOrganization } from "@/hooks/useOrganization";
-import { networkInvoicingService } from "@/services/networkInvoicingService";
-import type { ConnectedOrgInfo } from "@/types/networkInvoicing";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatINR } from "@/lib/utils";
-import { CheckCircle2, Eye, RefreshCw, Search, Send, Sparkles } from "lucide-react";
+import { CheckCircle2, Eye, RefreshCw, Send, Sparkles } from "lucide-react";
 
 export default function NetworkHub() {
-  const { orgId } = useOrganization();
   const {
     inwardInvoices,
     outwardInvoices,
@@ -22,29 +16,6 @@ export default function NetworkHub() {
     approveInvoice,
     approvingId,
   } = useNetworkInvoices();
-
-  const [lookupQuery, setLookupQuery] = useState("");
-  const [lookupResult, setLookupResult] = useState<ConnectedOrgInfo | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchedOnce, setSearchedOnce] = useState(false);
-
-  const handleLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!orgId || !lookupQuery.trim()) return;
-    setSearching(true);
-    const q = lookupQuery.trim();
-    const isGstin = /^[0-9]{2}[A-Z0-9]{8,}$/i.test(q);
-    const isPhone = /^[+\d\s-]{10,}$/.test(q);
-    const res = await networkInvoicingService.findConnectedOrganization({
-      gstin: isGstin ? q : undefined,
-      phone: isPhone ? q : undefined,
-      name: !isGstin && !isPhone ? q : undefined,
-      excludeOrgId: orgId,
-    });
-    setLookupResult(res);
-    setSearchedOnce(true);
-    setSearching(false);
-  };
 
   return (
     <div className="space-y-6">
@@ -60,50 +31,6 @@ export default function NetworkHub() {
           Refresh Network
         </Button>
       </div>
-
-      {/* Partner Discovery */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Search className="w-4 h-4 text-primary" />
-            Discover B2B Partner on Network
-          </CardTitle>
-          <CardDescription>
-            Verify if a buyer or supplier is registered by GSTIN, 10-digit phone, or business name.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <form onSubmit={handleLookup} className="flex flex-col sm:flex-row gap-2">
-            <Input
-              value={lookupQuery}
-              onChange={(e) => setLookupQuery(e.target.value)}
-              placeholder="Search by GSTIN, phone number, or business name"
-            />
-            <Button type="submit" disabled={searching} className="w-full sm:w-auto shrink-0">
-              {searching ? "Searching..." : "Lookup"}
-            </Button>
-          </form>
-          {searchedOnce && (
-            <div className="p-3 rounded-xl border border-border bg-muted/30 text-xs">
-              {lookupResult ? (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-bold truncate">{lookupResult.name}</p>
-                    <p className="text-muted-foreground break-all">
-                      GSTIN: {lookupResult.gstin || "N/A"} • Phone: {lookupResult.phone || "N/A"}
-                    </p>
-                  </div>
-                  <Badge className="self-start sm:self-auto shrink-0">Connected on Biller</Badge>
-                </div>
-              ) : (
-                <span className="text-muted-foreground">
-                  No matching registered organization found.
-                </span>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       <Tabs defaultValue="inward">
         <TabsList>

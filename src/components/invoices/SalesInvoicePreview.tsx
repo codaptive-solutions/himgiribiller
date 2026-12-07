@@ -24,8 +24,10 @@ export interface PreviewAdditionalCharge {
 }
 
 interface SalesInvoicePreviewProps {
+  mode?: "sales" | "purchase" | "quotation" | "delivery_challan" | "proforma_invoice";
   org: OrgData | null;
   invoiceNumber: string;
+  originalInvoiceNumber?: string;
   invoiceDate: string;
   dueDate?: string;
   showDueDate?: boolean;
@@ -67,8 +69,10 @@ function formatSlashDate(iso: string): string {
 }
 
 export function SalesInvoicePreview({
+  mode = "sales",
   org,
   invoiceNumber,
+  originalInvoiceNumber,
   invoiceDate,
   dueDate,
   showDueDate,
@@ -100,8 +104,23 @@ export function SalesInvoicePreview({
   qrVpa,
   signatureDataUrl,
 }: SalesInvoicePreviewProps) {
+  const isPurchase = mode === "purchase";
+  const isQuotation = mode === "quotation";
+  const isDeliveryChallan = mode === "delivery_challan";
+  const isProforma = mode === "proforma_invoice";
+  const isNonPaymentDoc = isQuotation || isDeliveryChallan || isProforma;
   const hasGst = Boolean(org?.gstin?.trim()) || taxTotal > 0 || additionalChargesTax > 0;
-  const docTitle = hasGst ? "TAX INVOICE" : "BILL OF SUPPLY";
+  const docTitle = isPurchase
+    ? "PURCHASE INVOICE"
+    : isQuotation
+    ? "QUOTATION / ESTIMATE"
+    : isDeliveryChallan
+    ? "DELIVERY CHALLAN"
+    : isProforma
+    ? "PROFORMA INVOICE"
+    : hasGst
+    ? "TAX INVOICE"
+    : "BILL OF SUPPLY";
   const hasLineDiscounts = lines.some((l) => l.discountPercent > 0);
   const hasLineTax = lines.some((l) => l.taxRate > 0);
   const amountInWords =
@@ -171,9 +190,23 @@ export function SalesInvoicePreview({
           <div className="bg-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
               <span>
-                <span className="font-semibold text-slate-800">Invoice No.:</span>{" "}
+                <span className="font-semibold text-slate-800">
+                  {isQuotation
+                    ? "Quotation No.:"
+                    : isDeliveryChallan
+                    ? "Challan No.:"
+                    : isProforma
+                    ? "Proforma Invoice No.:"
+                    : "Invoice No.:"}
+                </span>{" "}
                 <span className="font-mono text-slate-900">{invoiceNumber || "1"}</span>
               </span>
+              {isPurchase && originalInvoiceNumber?.trim() && (
+                <span>
+                  <span className="font-semibold text-slate-800">Original Inv. No.:</span>{" "}
+                  <span className="font-mono text-slate-900">{originalInvoiceNumber}</span>
+                </span>
+              )}
               {showDueDate && dueDate && (
                 <span>
                   <span className="font-semibold text-slate-800">Due Date:</span>{" "}
@@ -202,7 +235,15 @@ export function SalesInvoicePreview({
               )}
             </div>
             <span>
-              <span className="font-semibold text-slate-800">Invoice Date:</span>{" "}
+              <span className="font-semibold text-slate-800">
+                {isQuotation
+                  ? "Quotation Date:"
+                  : isDeliveryChallan
+                  ? "Challan Date:"
+                  : isProforma
+                  ? "Proforma Invoice Date:"
+                  : "Invoice Date:"}
+              </span>{" "}
               <span className="font-mono text-slate-900">
                 {formatSlashDate(invoiceDate)}
               </span>
@@ -210,13 +251,13 @@ export function SalesInvoicePreview({
           </div>
         </div>
 
-        {/* Bill To Section */}
+        {/* Bill To / Bill From Section */}
         <div className="space-y-1 text-xs">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            BILL TO
+            {isPurchase ? "BILL FROM" : "BILL TO"}
           </p>
           <p className="text-sm font-bold text-slate-950">
-            {party?.name || "Cash Sale"}
+            {party?.name || (isPurchase ? "Supplier" : "Cash Sale")}
           </p>
           {(party?.phone || (!party && org?.phone)) && (
             <p className="text-slate-700">
@@ -436,10 +477,12 @@ export function SalesInvoicePreview({
                 <span className="font-mono">{formatINR(grandTotal)}</span>
               </div>
 
-              <div className="border-t border-slate-200 pt-1.5 flex items-center justify-between text-slate-700">
-                <span>Received Amount</span>
-                <span className="font-mono">{formatINR(amountReceived)}</span>
-              </div>
+              {!isNonPaymentDoc && (
+                <div className="border-t border-slate-200 pt-1.5 flex items-center justify-between text-slate-700">
+                  <span>{isPurchase ? "Paid Amount" : "Received Amount"}</span>
+                  <span className="font-mono">{formatINR(amountReceived)}</span>
+                </div>
+              )}
 
               {balanceAmount > 0 && (
                 <div className="flex items-center justify-between text-slate-800 font-medium">

@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
+import { documentsService } from "@/services/documentsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
 import { productsService, type ProductRecord } from "@/services/productsService";
+import type { DocumentLineItem, DocumentStatus } from "@/types/documents";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
-import { CreateNewPartyModal } from "@/components/parties/CreateNewPartyModal";
+import {
+  CreateNewPartyModal,
+  type PartySectionTab,
+  type ShippingAddressEntry,
+} from "@/components/parties/CreateNewPartyModal";
 import { PartySettingsModal } from "@/components/parties/PartySettingsModal";
 import { ItemSettingsModal } from "@/components/items/ItemSettingsModal";
 import {
@@ -25,10 +32,6 @@ import { AddBankAccountModal } from "@/components/invoices/AddBankAccountModal";
 import { SelectPaymentQrModal } from "@/components/invoices/SelectPaymentQrModal";
 import { SignatureModal } from "@/components/invoices/SignatureModal";
 import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
-import {
-  ChangeShippingAddressModal,
-  type InvoiceShippingDetails,
-} from "@/components/invoices/ChangeShippingAddressModal";
 import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
 import {
   QuickSettingsModal,
@@ -55,6 +58,7 @@ import { toast } from "sonner";
 import {
   ArrowLeft,
   Building2,
+  Camera,
   ChevronDown,
   Eye,
   FilePlus2,
@@ -165,9 +169,95 @@ const CASH_SALE_PARTY: PartyRecord = {
   is_active: true,
 };
 
-export default function CreateSalesInvoice() {
+export type CreateDocumentMode =
+  | "sales"
+  | "purchase"
+  | "quotation"
+  | "delivery_challan"
+  | "proforma_invoice";
+
+const DOC_MODE_CONFIG: Record<
+  CreateDocumentMode,
+  {
+    docType:
+      | "sales_invoice"
+      | "purchase_invoice"
+      | "quotation"
+      | "delivery_challan"
+      | "proforma_invoice";
+    label: string;
+    pageTitle: string;
+    exitPath: string;
+    numberLabel: string;
+    dateLabel: string;
+    hasDueDate: boolean;
+    hasPaymentSection: boolean;
+  }
+> = {
+  sales: {
+    docType: "sales_invoice",
+    label: "Sales Invoice",
+    pageTitle: "Create Sales Invoice",
+    exitPath: "/sales",
+    numberLabel: "Sales Invoice No.",
+    dateLabel: "Sales Invoice Date",
+    hasDueDate: true,
+    hasPaymentSection: true,
+  },
+  purchase: {
+    docType: "purchase_invoice",
+    label: "Purchase Invoice",
+    pageTitle: "Create Purchase Invoice",
+    exitPath: "/purchases",
+    numberLabel: "Purchase Invoice No.",
+    dateLabel: "Purchase Invoice Date",
+    hasDueDate: true,
+    hasPaymentSection: true,
+  },
+  quotation: {
+    docType: "quotation",
+    label: "Quotation",
+    pageTitle: "Create Quotation / Estimate",
+    exitPath: "/sales?tab=quotation",
+    numberLabel: "Quotation No.",
+    dateLabel: "Quotation Date",
+    hasDueDate: true,
+    hasPaymentSection: false,
+  },
+  delivery_challan: {
+    docType: "delivery_challan",
+    label: "Delivery Challan",
+    pageTitle: "Create Delivery Challan",
+    exitPath: "/sales?tab=delivery_challan",
+    numberLabel: "Challan No.",
+    dateLabel: "Challan Date",
+    hasDueDate: false,
+    hasPaymentSection: false,
+  },
+  proforma_invoice: {
+    docType: "proforma_invoice",
+    label: "Proforma Invoice",
+    pageTitle: "Create Proforma Invoice",
+    exitPath: "/sales?tab=proforma_invoice",
+    numberLabel: "Proforma Invoice No.",
+    dateLabel: "Proforma Invoice Date",
+    hasDueDate: true,
+    hasPaymentSection: false,
+  },
+};
+
+export interface CreateSalesInvoiceProps {
+  mode?: CreateDocumentMode;
+}
+
+export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoiceProps) {
+  const modeConfig = DOC_MODE_CONFIG[mode];
+  const isPurchase = mode === "purchase";
+  const isSales = mode === "sales";
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { org, orgId } = useOrganization();
+  const [savingAction, setSavingAction] = useState<null | "save" | "save_and_new">(null);
   const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
   const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
   const { data: savedSignature } = useInvoiceSignature(orgId);
@@ -201,8 +291,10 @@ export default function CreateSalesInvoice() {
   const [partySearch, setPartySearch] = useState("");
   const [createPartyOpen, setCreatePartyOpen] = useState(false);
   const [editingParty, setEditingParty] = useState<PartyRecord | null>(null);
-  const [shippingModalOpen, setShippingModalOpen] = useState(false);
-  const [customShipping, setCustomShipping] = useState<InvoiceShippingDetails | null>(null);
+  const [partyModalInitialTab, setPartyModalInitialTab] = useState<PartySectionTab>("basic");
+  const [partyShippingMap, setPartyShippingMap] = useState<
+    Record<string, { addresses: ShippingAddressEntry[]; selectedId: string | null }>
+  >({});
   const [partyCustomValues, setPartyCustomValues] = useState<Record<string, string>>({});
   const partyPickerRef = useRef<HTMLDivElement>(null);
 
@@ -221,6 +313,9 @@ export default function CreateSalesInvoice() {
   const [repeatEveryUnit, setRepeatEveryUnit] = useState<RepeatUnit>("Weeks");
   const [repeatPaymentTerms, setRepeatPaymentTerms] = useState("30");
   const [invoiceNumber, setInvoiceNumber] = useState("1");
+  const [originalInvoiceNumber, setOriginalInvoiceNumber] = useState("");
+  const [phoneUploadFile, setPhoneUploadFile] = useState<string | null>(null);
+  const phoneUploadRef = useRef<HTMLInputElement>(null);
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [showDueDate, setShowDueDate] = useState(false);
   const [paymentTermsDays, setPaymentTermsDays] = useState("30");
@@ -256,26 +351,43 @@ export default function CreateSalesInvoice() {
   const [splitPayments, setSplitPayments] = useState<SplitPaymentLine[]>([]);
   const [markFullyPaid, setMarkFullyPaid] = useState(false);
 
-  // Sync Invoice Number display from Quick Settings prefix & sequence when enabled
+  // Sync Invoice Number display from Quick Settings prefix & sequence or backend nextNumber
   useEffect(() => {
-    if (quickSettings.invoiceDetails.enablePrefixSequence) {
+    if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
       setInvoiceNumber(
         `${quickSettings.invoiceDetails.invoicePrefix}${quickSettings.invoiceDetails.sequenceNumber || 1}`
       );
+      return;
     }
+    if (!orgId) return;
+    let cancelled = false;
+    documentsService
+      .nextNumber(orgId, modeConfig.docType)
+      .then((num) => {
+        if (!cancelled && num) setInvoiceNumber(num);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [
+    orgId,
+    isSales,
+    modeConfig.docType,
     quickSettings.invoiceDetails.enablePrefixSequence,
     quickSettings.invoiceDetails.invoicePrefix,
     quickSettings.invoiceDetails.sequenceNumber,
   ]);
 
-  // Load customer parties and products
+  // Load customer or supplier parties and products
   useEffect(() => {
     if (!orgId) return;
-    partiesService
-      .listCustomers(orgId)
-      .then(setParties)
-      .catch(() => {});
+    setSelectedParty(null);
+    setRepeatInvoice(false);
+    const loader = isPurchase
+      ? partiesService.listSuppliers(orgId)
+      : partiesService.listCustomers(orgId);
+    loader.then(setParties).catch(() => {});
 
     const loadProducts = () => {
       productsService
@@ -286,7 +398,7 @@ export default function CreateSalesInvoice() {
     loadProducts();
     window.addEventListener("himgiri_stock_updated", loadProducts);
     return () => window.removeEventListener("himgiri_stock_updated", loadProducts);
-  }, [orgId]);
+  }, [orgId, isPurchase]);
 
   // Close party dropdown when clicking outside
   useEffect(() => {
@@ -301,10 +413,12 @@ export default function CreateSalesInvoice() {
   }, [partyDropdownOpen]);
 
   const filteredParties = useMemo(() => {
-    const all = [
-      CASH_SALE_PARTY,
-      ...parties.filter((p) => p.name.trim().toLowerCase() !== "cash sale"),
-    ];
+    const all = isPurchase
+      ? parties
+      : [
+          CASH_SALE_PARTY,
+          ...parties.filter((p) => p.name.trim().toLowerCase() !== "cash sale"),
+        ];
     const q = partySearch.trim().toLowerCase();
     if (!q) return all;
     return all.filter(
@@ -313,7 +427,7 @@ export default function CreateSalesInvoice() {
         (p.phone || "").toLowerCase().includes(q) ||
         (p.gstin || "").toLowerCase().includes(q)
     );
-  }, [parties, partySearch]);
+  }, [parties, partySearch, isPurchase]);
 
   const shortcutContext: ShortcutContextMode =
     addItemsOpen
@@ -353,8 +467,7 @@ export default function CreateSalesInvoice() {
         addItemsOpen ||
         addBankOpen ||
         paymentQrOpen ||
-        signatureOpen ||
-        shippingModalOpen;
+        signatureOpen;
       if (modalOpen) return;
 
       const key = e.key.toLowerCase();
@@ -362,7 +475,7 @@ export default function CreateSalesInvoice() {
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         if (e.key === "Enter") {
           e.preventDefault();
-          toast.info("Save will be wired once party & item sections are added.");
+          void handleSaveInvoice("save");
         } else if (key === "y") {
           e.preventDefault();
           setCreatePartyOpen(true);
@@ -382,7 +495,7 @@ export default function CreateSalesInvoice() {
       if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
         if (e.key === "Enter" && target?.tagName !== "TEXTAREA") {
           e.preventDefault();
-          toast.info("Save & New will be wired once party & item sections are added.");
+          void handleSaveInvoice("save_and_new");
         } else if (!isEditable && key === "y") {
           e.preventDefault();
           setPartySearch("");
@@ -656,6 +769,236 @@ export default function CreateSalesInvoice() {
     });
   };
 
+  const resetForNewInvoice = async () => {
+    const todayIso = new Date().toISOString().split("T")[0];
+    setSelectedParty(null);
+    setPartyDropdownOpen(false);
+    setPartySearch("");
+    setPartyCustomValues({});
+    setInvoiceLines([]);
+    setOriginalInvoiceNumber("");
+    setPhoneUploadFile(null);
+    setInvoiceDate(todayIso);
+    setShowDueDate(false);
+    setPaymentTermsDays("30");
+    setDueDate(addIntervalToIsoDate(todayIso, 30, "Days"));
+    setPoNumber("");
+    setEwayBillNumber("");
+    setVehicleNumber("");
+    setInvoiceCustomValues({});
+    setShowNotes(false);
+    setNotes("");
+    setAdditionalCharges([]);
+    setChargeValidationError(null);
+    setShowDiscount(false);
+    setDiscountTiming("after_tax");
+    setDiscountMode("flat");
+    setDiscountPercentInput("0");
+    setDiscountAmountInput("0");
+    setAutoRoundOff(false);
+    setRoundOffSign("add");
+    setManualRoundOff("0");
+    setAmountReceived("0");
+    setPaymentMode("Cash");
+    setSplitPayments([]);
+    setMarkFullyPaid(false);
+    setViewMode("edit");
+
+    if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
+      const nextSeq = Number(quickSettings.invoiceDetails.sequenceNumber || 1) + 1;
+      setInvoiceNumber(`${quickSettings.invoiceDetails.invoicePrefix}${nextSeq}`);
+      try {
+        await updateQuickSettings.mutateAsync({
+          ...quickSettings,
+          invoiceDetails: {
+            ...quickSettings.invoiceDetails,
+            sequenceNumber: nextSeq,
+          },
+        });
+      } catch {
+        // Ignore non-critical setting update failure
+      }
+      return;
+    }
+
+    if (orgId) {
+      try {
+        const nextDocNo = await documentsService.nextNumber(orgId, modeConfig.docType);
+        if (nextDocNo) {
+          setInvoiceNumber(nextDocNo);
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+    const parsedNum = Number(invoiceNumber);
+    if (Number.isFinite(parsedNum) && parsedNum >= 1) {
+      setInvoiceNumber(String(parsedNum + 1));
+    }
+  };
+
+  const handleSaveInvoice = async (action: "save" | "save_and_new") => {
+    if (savingAction) return;
+    if (!orgId) {
+      toast.error("No active organization selected");
+      return;
+    }
+    if (!selectedParty) {
+      toast.error(
+        isPurchase
+          ? "Please select a supplier (Bill From) before saving."
+          : "Please select a party (Bill To) before saving."
+      );
+      setPartySearch("");
+      setPartyDropdownOpen(true);
+      return;
+    }
+    if (invoiceLines.length === 0) {
+      toast.error("Please add at least one item to save the invoice.");
+      setAddItemsMode("browse");
+      setAddItemsOpen(true);
+      return;
+    }
+
+    const docType = modeConfig.docType;
+    const isSyntheticParty =
+      selectedParty.id === "cash-sale-default" || selectedParty.id.startsWith("local-party-");
+
+    const mappedItems: DocumentLineItem[] = invoiceLines.map((line, idx) => {
+      const calc = invoiceCalc.recalculatedItems[idx];
+      const matchedProduct = products.find((p) => p.id === line.productId);
+      const hasRealProductId =
+        Boolean(line.productId) && !line.productId?.startsWith("local-prod-");
+
+      return {
+        id: line.id,
+        productId: hasRealProductId ? line.productId : undefined,
+        productName: line.productName,
+        sku: matchedProduct?.sku || "",
+        barcode: matchedProduct?.barcode || "",
+        hsn: line.hsn,
+        quantity: line.quantity,
+        unit: line.unit,
+        rate: line.rate,
+        taxType: "exclusive",
+        discountPercent: line.discountPercent,
+        discountAmount: calc?.discountAmount ?? 0,
+        taxRate: line.taxRate,
+        taxableAmount: calc?.taxableAmount ?? Number((line.quantity * line.rate).toFixed(2)),
+        cgstAmount: calc?.cgstAmount ?? 0,
+        sgstAmount: calc?.sgstAmount ?? 0,
+        igstAmount: calc?.igstAmount ?? 0,
+        lineTotal: calc?.lineTotal ?? Number((line.quantity * line.rate).toFixed(2)),
+      };
+    });
+
+    const grandTotal = invoiceCalc.totals.grandTotal;
+    const paidAmount = modeConfig.hasPaymentSection ? Math.min(grandTotal, effectivePaidAmount) : 0;
+    const balanceDue = Math.max(0, Number((grandTotal - paidAmount).toFixed(2)));
+    const status: DocumentStatus = !modeConfig.hasPaymentSection
+      ? "sent"
+      : balanceDue <= 0
+      ? "paid"
+      : paidAmount > 0
+      ? "partial"
+      : "unpaid";
+
+    const methodSummary = hasSplitPayments
+      ? [paymentMode, ...splitPayments.map((s) => s.mode)].filter(Boolean).join(" + ")
+      : paidAmount > 0
+      ? paymentMode
+      : "Credit";
+
+    const savedShip = partyShippingMap[selectedParty.id];
+    const activeShip =
+      savedShip?.addresses.find((s) => s.id === savedShip.selectedId) ||
+      savedShip?.addresses[0] ||
+      null;
+
+    const placeOfSupply = selectedParty.state_code
+      ? `${selectedParty.state_code}-${selectedParty.state || ""}`
+      : org?.state_code
+      ? `${org.state_code}-${org.state || ""}`
+      : "09-Uttar Pradesh";
+
+    setSavingAction(action);
+    try {
+      const saved = await documentsService.saveDocument(
+        {
+          organizationId: orgId,
+          docType,
+          defaultTaxType: "exclusive",
+          documentNumber: invoiceNumber.trim(),
+          referenceNumber: poNumber.trim() || undefined,
+          originalInvoiceNumber: isPurchase
+            ? originalInvoiceNumber.trim() || undefined
+            : undefined,
+          partyId: isSyntheticParty ? undefined : selectedParty.id,
+          partyType: isPurchase ? "supplier" : "customer",
+          partyName: selectedParty.name,
+          partyPhone: selectedParty.phone || "",
+          partyEmail: selectedParty.email || "",
+          partyGstin: selectedParty.gstin || "",
+          partyAddress: selectedParty.address || "",
+          billingAddress: activeShip?.address || selectedParty.address || "",
+          billingPincode: activeShip?.pincode || selectedParty.pincode || "",
+          placeOfSupply,
+          docDate: invoiceDate,
+          dueDate: showDueDate ? dueDate : undefined,
+          paymentTerms: showDueDate ? `${paymentTermsDays || 0} Days` : "Due on Receipt",
+          paymentMethod: methodSummary,
+          items: mappedItems,
+          subtotal: invoiceCalc.totals.rawSubtotal,
+          discountTotal: invoiceCalc.totals.totalDiscount,
+          taxableTotal: invoiceCalc.totals.taxableTotal + additionalChargesSummary.base,
+          cgstTotal: invoiceCalc.totals.cgstTotal + (isInterState ? 0 : additionalChargesSummary.tax / 2),
+          sgstTotal: invoiceCalc.totals.sgstTotal + (isInterState ? 0 : additionalChargesSummary.tax / 2),
+          igstTotal: invoiceCalc.totals.igstTotal + (isInterState ? additionalChargesSummary.tax : 0),
+          taxTotal: invoiceCalc.totals.taxTotal + additionalChargesSummary.tax,
+          roundOff: invoiceCalc.totals.roundOff,
+          grandTotal,
+          paidAmount,
+          balanceDue,
+          status,
+          notes: showNotes ? notes.trim() : "",
+          terms: showTerms ? terms.trim() : "",
+          transportDetails:
+            vehicleNumber.trim() || ewayBillNumber.trim()
+              ? {
+                  vehicleNumber: vehicleNumber.trim() || undefined,
+                  ewayBillNo: ewayBillNumber.trim() || undefined,
+                }
+              : undefined,
+          created_at: new Date().toISOString(),
+        },
+        user?.id
+      );
+
+      toast.success(`${modeConfig.label} #${saved.documentNumber} saved`);
+
+      if (action === "save_and_new") {
+        await resetForNewInvoice();
+      } else {
+        if (isSales && quickSettings.invoiceDetails.enablePrefixSequence) {
+          const nextSeq = Number(quickSettings.invoiceDetails.sequenceNumber || 1) + 1;
+          void updateQuickSettings.mutateAsync({
+            ...quickSettings,
+            invoiceDetails: {
+              ...quickSettings.invoiceDetails,
+              sequenceNumber: nextSeq,
+            },
+          });
+        }
+        navigate(modeConfig.exitPath);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save invoice");
+    } finally {
+      setSavingAction(null);
+    }
+  };
+
   const renderPartyPickerDropdown = (placeholderText: string) => (
     <div ref={partyPickerRef} className="relative">
       <div className="relative">
@@ -693,7 +1036,6 @@ export default function CreateSalesInvoice() {
                 type="button"
                 onClick={() => {
                   setSelectedParty(party);
-                  setCustomShipping(null);
                   setPartyDropdownOpen(false);
                 }}
                 className="w-full px-3 py-2.5 text-xs flex items-center justify-between hover:bg-primary/5 transition-colors text-left"
@@ -717,6 +1059,7 @@ export default function CreateSalesInvoice() {
             onClick={() => {
               setPartyDropdownOpen(false);
               setEditingParty(null);
+              setPartyModalInitialTab("basic");
               setCreatePartyOpen(true);
             }}
             className="w-full py-2 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
@@ -739,13 +1082,13 @@ export default function CreateSalesInvoice() {
             variant="outline"
             size="sm"
             className="h-8 px-2.5 gap-1.5 text-xs shrink-0"
-            onClick={() => navigate("/sales")}
+            onClick={() => navigate(modeConfig.exitPath)}
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Exit</span>
           </Button>
           <h1 className="text-sm sm:text-base font-bold truncate">
-            {repeatInvoice ? "Create Automated Sales Invoice" : "Create Sales Invoice"}
+            {isSales && repeatInvoice ? "Create Automated Sales Invoice" : modeConfig.pageTitle}
           </h1>
         </div>
 
@@ -781,6 +1124,33 @@ export default function CreateSalesInvoice() {
 
         {/* Right Header Actions */}
         <div className="flex items-center gap-2 shrink-0">
+          {isPurchase && (
+            <>
+              <input
+                ref={phoneUploadRef}
+                type="file"
+                accept="image/*,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setPhoneUploadFile(file.name);
+                  toast.success(`Attached bill "${file.name}"`);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 px-2.5 gap-1.5 text-xs border-orange-400 text-orange-600 hover:bg-orange-50 hover:text-orange-700"
+                onClick={() => phoneUploadRef.current?.click()}
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{phoneUploadFile ? `Uploaded: ${phoneUploadFile}` : "Upload using Phone"}</span>
+              </Button>
+            </>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -797,18 +1167,20 @@ export default function CreateSalesInvoice() {
               variant="outline"
               size="sm"
               className="h-8 text-xs hidden sm:inline-flex"
-              onClick={() => toast.info("Save & New will be wired once party & item sections are added.")}
+              disabled={savingAction !== null}
+              onClick={() => void handleSaveInvoice("save_and_new")}
             >
-              Save &amp; New
+              {savingAction === "save_and_new" ? "Saving..." : "Save & New"}
             </Button>
           )}
           <Button
             type="button"
             size="sm"
             className="h-8 text-xs"
-            onClick={() => toast.info("Save will be wired once party & item sections are added.")}
+            disabled={savingAction !== null}
+            onClick={() => void handleSaveInvoice("save")}
           >
-            Save
+            {savingAction === "save" ? "Saving..." : "Save"}
           </Button>
           <Button
             type="button"
@@ -829,8 +1201,10 @@ export default function CreateSalesInvoice() {
         <main className="flex-1 p-3 sm:p-4 overflow-y-auto">
           {viewMode === "preview" ? (
             <SalesInvoicePreview
+              mode={mode}
               org={org}
               invoiceNumber={invoiceNumber}
+              originalInvoiceNumber={originalInvoiceNumber}
               invoiceDate={invoiceDate}
               dueDate={dueDate}
               showDueDate={showDueDate}
@@ -885,7 +1259,9 @@ export default function CreateSalesInvoice() {
                     {/* Bill To */}
                     <div className="p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-xs font-medium text-muted-foreground">Bill To</span>
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {isPurchase ? "Bill From" : "Bill To"}
+                        </span>
                         <div className="flex items-center gap-1.5">
                           <Button
                             type="button"
@@ -893,7 +1269,11 @@ export default function CreateSalesInvoice() {
                             size="sm"
                             className="h-7 px-2 text-[11px] gap-1"
                             onClick={() => {
-                              setEditingParty(selectedParty);
+                              setEditingParty({
+                                ...selectedParty,
+                                phone: selectedParty.phone || org?.phone || "",
+                              });
+                              setPartyModalInitialTab("basic");
                               setCreatePartyOpen(true);
                             }}
                           >
@@ -995,37 +1375,55 @@ export default function CreateSalesInvoice() {
                           variant="outline"
                           size="sm"
                           className="h-7 px-2 text-[11px] gap-1"
-                          onClick={() => setShippingModalOpen(true)}
+                          onClick={() => {
+                            setEditingParty({
+                              ...selectedParty,
+                              phone: selectedParty.phone || org?.phone || "",
+                            });
+                            setPartyModalInitialTab("address");
+                            setCreatePartyOpen(true);
+                          }}
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>Change Shipping Address</span>
                         </Button>
                       </div>
 
-                      <div className="space-y-1 text-xs">
-                        <p className="font-bold text-sm text-foreground truncate">
-                          {customShipping?.name || org?.name || selectedParty.name}
-                        </p>
-                        {(customShipping?.phone || selectedParty.phone || org?.phone) && (
-                          <p className="text-xs text-muted-foreground">
-                            Phone Number:{" "}
-                            <span className="text-foreground font-medium">
-                              {customShipping?.phone || selectedParty.phone || org?.phone}
-                            </span>
-                          </p>
-                        )}
-                        {(customShipping?.address || selectedParty.address) && (
-                          <p className="text-[11px] text-muted-foreground truncate">
-                            {customShipping?.address || selectedParty.address}
-                          </p>
-                        )}
-                      </div>
+                      {(() => {
+                        const savedShip = partyShippingMap[selectedParty.id];
+                        const activeShip =
+                          savedShip?.addresses.find((s) => s.id === savedShip.selectedId) ||
+                          savedShip?.addresses[0] ||
+                          null;
+                        const shipName =
+                          activeShip?.name || org?.name || selectedParty.name || "Business Name";
+                        const shipPhone = selectedParty.phone || org?.phone;
+                        const shipAddress = activeShip?.address || selectedParty.address;
+                        return (
+                          <div className="space-y-1 text-xs">
+                            <p className="font-bold text-sm text-foreground truncate">{shipName}</p>
+                            {shipPhone && (
+                              <p className="text-xs text-muted-foreground">
+                                Phone Number:{" "}
+                                <span className="text-foreground font-medium">{shipPhone}</span>
+                              </p>
+                            )}
+                            {shipAddress && (
+                              <p className="text-[11px] text-muted-foreground truncate">
+                                {shipAddress}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 ) : (
                   <div className="lg:col-span-7 p-4 border-b lg:border-b-0 lg:border-r border-border space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-muted-foreground">Bill To</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {isPurchase ? "Bill From" : "Bill To"}
+                      </span>
                       <button
                         type="button"
                         title="Party Quick Settings"
@@ -1061,14 +1459,16 @@ export default function CreateSalesInvoice() {
                       Invoice Details
                     </span>
                     <div className="flex items-center gap-2.5">
-                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                        <Switch
-                          checked={repeatInvoice}
-                          onCheckedChange={setRepeatInvoice}
-                          className="scale-90"
-                        />
-                        <span>Repeat this Invoice</span>
-                      </label>
+                      {isSales && (
+                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                          <Switch
+                            checked={repeatInvoice}
+                            onCheckedChange={setRepeatInvoice}
+                            className="scale-90"
+                          />
+                          <span>Repeat this Invoice</span>
+                        </label>
+                      )}
                       <button
                         type="button"
                         title="Invoice Details Quick Settings"
@@ -1178,7 +1578,7 @@ export default function CreateSalesInvoice() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <Label className="text-[11px] text-muted-foreground font-normal">
-                            Sales Invoice No.
+                            {modeConfig.numberLabel}
                           </Label>
                           <Input
                             value={invoiceNumber}
@@ -1188,7 +1588,7 @@ export default function CreateSalesInvoice() {
                         </div>
                         <div className="space-y-1">
                           <Label className="text-[11px] text-muted-foreground font-normal">
-                            Sales Invoice Date
+                            {modeConfig.dateLabel}
                           </Label>
                           <Input
                             type="date"
@@ -1210,7 +1610,21 @@ export default function CreateSalesInvoice() {
                         </div>
                       </div>
 
-                      {showDueDate ? (
+                      {isPurchase && (
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Original Invoice No.
+                          </Label>
+                          <Input
+                            value={originalInvoiceNumber}
+                            onChange={(e) => setOriginalInvoiceNumber(e.target.value)}
+                            placeholder="Original Invoice No."
+                            className="h-9 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+
+                      {modeConfig.hasDueDate && (showDueDate ? (
                         <div className="relative rounded-lg border border-dashed border-border p-3 pt-2.5">
                           <button
                             type="button"
@@ -1296,7 +1710,7 @@ export default function CreateSalesInvoice() {
                           <Plus className="w-3.5 h-3.5" />
                           Add Due Date
                         </button>
-                      )}
+                      ))}
                     </>
                   )}
 
@@ -1707,124 +2121,128 @@ export default function CreateSalesInvoice() {
                     )}
                   </div>
 
-                  <div className="p-4">
-                    {selectedBankAccount ? (
-                      <div className="rounded-md border border-border bg-muted/20 p-3 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 font-semibold text-foreground">
-                            <Building2 className="w-4 h-4 text-primary shrink-0" />
-                            <span>{selectedBankAccount.accountName}</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setAddBankOpen(true)}
-                              className="text-xs font-medium text-primary hover:underline"
-                            >
-                              Change
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedBankAccount(null)}
-                              aria-label="Remove bank account"
-                              className="text-muted-foreground hover:text-foreground"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        {(selectedBankAccount.bankName || selectedBankAccount.branchName) && (
-                          <p className="text-xs text-muted-foreground">
-                            {[selectedBankAccount.bankName, selectedBankAccount.branchName]
-                              .filter(Boolean)
-                              .join(", ")}
-                          </p>
-                        )}
-                        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-                          {selectedBankAccount.accountHolderName && (
-                            <span>Holder: {selectedBankAccount.accountHolderName}</span>
-                          )}
-                          {selectedBankAccount.accountNumber && (
-                            <span>A/c: {selectedBankAccount.accountNumber}</span>
-                          )}
-                          {selectedBankAccount.ifscCode && (
-                            <span>IFSC: {selectedBankAccount.ifscCode}</span>
-                          )}
-                          {selectedBankAccount.upiId && (
-                            <span>UPI: {selectedBankAccount.upiId}</span>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setAddBankOpen(true)}
-                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
-                      >
-                        <Building2 className="w-4 h-4" />
-                        Add Bank Account
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="p-4">
-                    {selectedQrAccount ? (
-                      <div className="rounded-md border border-border bg-muted/20 p-3 flex items-center gap-3">
-                        {qrCodeDataUrl ? (
-                          <img
-                            src={qrCodeDataUrl}
-                            alt="UPI Payment QR"
-                            className="w-16 h-16 rounded bg-white p-1 border border-border/60 shrink-0"
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded bg-white border border-border/60 flex items-center justify-center shrink-0">
-                            <QrCode className="w-6 h-6 text-muted-foreground" />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-foreground truncate">
-                              {selectedQrAccount.accountName}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setPaymentQrOpen(true)}
-                                className="text-xs font-medium text-primary hover:underline"
-                              >
-                                Change
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedQrAccount(null)}
-                                aria-label="Remove Payment QR"
-                                className="text-muted-foreground hover:text-foreground"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
+                  {!isPurchase && (
+                    <>
+                      <div className="p-4">
+                        {selectedBankAccount ? (
+                          <div className="rounded-md border border-border bg-muted/20 p-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                                <Building2 className="w-4 h-4 text-primary shrink-0" />
+                                <span>{selectedBankAccount.accountName}</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setAddBankOpen(true)}
+                                  className="text-xs font-medium text-primary hover:underline"
+                                >
+                                  Change
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedBankAccount(null)}
+                                  aria-label="Remove bank account"
+                                  className="text-muted-foreground hover:text-foreground"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            {(selectedBankAccount.bankName || selectedBankAccount.branchName) && (
+                              <p className="text-xs text-muted-foreground">
+                                {[selectedBankAccount.bankName, selectedBankAccount.branchName]
+                                  .filter(Boolean)
+                                  .join(", ")}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+                              {selectedBankAccount.accountHolderName && (
+                                <span>Holder: {selectedBankAccount.accountHolderName}</span>
+                              )}
+                              {selectedBankAccount.accountNumber && (
+                                <span>A/c: {selectedBankAccount.accountNumber}</span>
+                              )}
+                              {selectedBankAccount.ifscCode && (
+                                <span>IFSC: {selectedBankAccount.ifscCode}</span>
+                              )}
+                              {selectedBankAccount.upiId && (
+                                <span>UPI: {selectedBankAccount.upiId}</span>
+                              )}
                             </div>
                           </div>
-                          {selectedQrPayload.vpa && (
-                            <p className="text-xs text-muted-foreground truncate">
-                              UPI: {selectedQrPayload.vpa}
-                            </p>
-                          )}
-                          <p className="text-xs font-medium text-foreground">
-                            QR Amount: {formatINR(invoiceCalc.totals.grandTotal)}
-                          </p>
-                        </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAddBankOpen(true)}
+                            className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                          >
+                            <Building2 className="w-4 h-4" />
+                            Add Bank Account
+                          </button>
+                        )}
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentQrOpen(true)}
-                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
-                      >
-                        <QrCode className="w-4 h-4" />
-                        Add Payment QR
-                      </button>
-                    )}
-                  </div>
+
+                      <div className="p-4">
+                        {selectedQrAccount ? (
+                          <div className="rounded-md border border-border bg-muted/20 p-3 flex items-center gap-3">
+                            {qrCodeDataUrl ? (
+                              <img
+                                src={qrCodeDataUrl}
+                                alt="UPI Payment QR"
+                                className="w-16 h-16 rounded bg-white p-1 border border-border/60 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-16 h-16 rounded bg-white border border-border/60 flex items-center justify-center shrink-0">
+                                <QrCode className="w-6 h-6 text-muted-foreground" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-foreground truncate">
+                                  {selectedQrAccount.accountName}
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPaymentQrOpen(true)}
+                                    className="text-xs font-medium text-primary hover:underline"
+                                  >
+                                    Change
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedQrAccount(null)}
+                                    aria-label="Remove Payment QR"
+                                    className="text-muted-foreground hover:text-foreground"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              {selectedQrPayload.vpa && (
+                                <p className="text-xs text-muted-foreground truncate">
+                                  UPI: {selectedQrPayload.vpa}
+                                </p>
+                              )}
+                              <p className="text-xs font-medium text-foreground">
+                                QR Amount: {formatINR(invoiceCalc.totals.grandTotal)}
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPaymentQrOpen(true)}
+                            className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                          >
+                            <QrCode className="w-4 h-4" />
+                            Add Payment QR
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Bottom Right: Charges, Discount, Totals, Payment, Signature */}
@@ -2120,138 +2538,144 @@ export default function CreateSalesInvoice() {
                     </div>
                   </div>
 
-                  <div className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">Total Amount Received</span>
-                      <span className="font-mono font-semibold">
-                        {formatINR(effectivePaidAmount)}
-                      </span>
-                    </div>
+                  {modeConfig.hasPaymentSection && (
+                    <div className="p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">
+                          {isPurchase ? "Total Amount Paid" : "Total Amount Received"}
+                        </span>
+                        <span className="font-mono font-semibold">
+                          {formatINR(effectivePaidAmount)}
+                        </span>
+                      </div>
 
-                    <div className="flex items-center">
-                      <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
-                        ₹
-                      </span>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={
-                          !hasSplitPayments && markFullyPaid
-                            ? String(invoiceCalc.totals.grandTotal)
-                            : amountReceived
-                        }
-                        disabled={!hasSplitPayments && markFullyPaid}
-                        onChange={(e) => setAmountReceived(e.target.value)}
-                        className="h-9 rounded-none text-xs font-mono"
-                      />
-                      <Select value={paymentMode} onValueChange={setPaymentMode}>
-                        <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {PAYMENT_MODES.map((mode) => (
-                            <SelectItem key={mode} value={mode}>
-                              {mode}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                      <div className="flex items-center">
+                        <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                          ₹
+                        </span>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={
+                            !hasSplitPayments && markFullyPaid
+                              ? String(invoiceCalc.totals.grandTotal)
+                              : amountReceived
+                          }
+                          disabled={!hasSplitPayments && markFullyPaid}
+                          onChange={(e) => setAmountReceived(e.target.value)}
+                          className="h-9 rounded-none text-xs font-mono"
+                        />
+                        <Select value={paymentMode} onValueChange={setPaymentMode}>
+                          <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {PAYMENT_MODES.map((mode) => (
+                              <SelectItem key={mode} value={mode}>
+                                {mode}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
 
-                    {splitPayments.map((split) => (
-                      <div key={split.id} className="flex items-center gap-2">
-                        <div className="flex items-center flex-1 min-w-0">
-                          <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
-                            ₹
-                          </span>
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={split.amount}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSplitPayments((prev) =>
-                                prev.map((row) =>
-                                  row.id === split.id ? { ...row, amount: val } : row
+                      {splitPayments.map((split) => (
+                        <div key={split.id} className="flex items-center gap-2">
+                          <div className="flex items-center flex-1 min-w-0">
+                            <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                              ₹
+                            </span>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={split.amount}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSplitPayments((prev) =>
+                                  prev.map((row) =>
+                                    row.id === split.id ? { ...row, amount: val } : row
+                                  )
+                                );
+                              }}
+                              className="h-9 rounded-none text-xs font-mono"
+                            />
+                            <Select
+                              value={split.mode}
+                              onValueChange={(mode) =>
+                                setSplitPayments((prev) =>
+                                  prev.map((row) =>
+                                    row.id === split.id ? { ...row, mode } : row
+                                  )
                                 )
-                              );
-                            }}
-                            className="h-9 rounded-none text-xs font-mono"
-                          />
-                          <Select
-                            value={split.mode}
-                            onValueChange={(mode) =>
+                              }
+                            >
+                              <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {PAYMENT_MODES.map((mode) => (
+                                  <SelectItem key={mode} value={mode}>
+                                    {mode}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label="Remove split payment"
+                            onClick={() =>
                               setSplitPayments((prev) =>
-                                prev.map((row) =>
-                                  row.id === split.id ? { ...row, mode } : row
-                                )
+                                prev.filter((row) => row.id !== split.id)
                               )
                             }
+                            className="text-muted-foreground hover:text-foreground shrink-0"
                           >
-                            <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {PAYMENT_MODES.map((mode) => (
-                                <SelectItem key={mode} value={mode}>
-                                  {mode}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            <XCircle className="w-4 h-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          aria-label="Remove split payment"
-                          onClick={() =>
-                            setSplitPayments((prev) =>
-                              prev.filter((row) => row.id !== split.id)
-                            )
-                          }
-                          className="text-muted-foreground hover:text-foreground shrink-0"
-                        >
-                          <XCircle className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
+                      ))}
 
-                    <div className="flex items-center justify-between">
-                      <label
-                        className={cn(
-                          "flex items-center gap-2",
-                          hasSplitPayments
-                            ? "text-muted-foreground cursor-not-allowed opacity-70"
-                            : "cursor-pointer"
+                      <div className="flex items-center justify-between">
+                        <label
+                          className={cn(
+                            "flex items-center gap-2",
+                            hasSplitPayments
+                              ? "text-muted-foreground cursor-not-allowed opacity-70"
+                              : "cursor-pointer"
+                          )}
+                        >
+                          <Checkbox
+                            checked={!hasSplitPayments && markFullyPaid}
+                            disabled={hasSplitPayments}
+                            onCheckedChange={(checked) => setMarkFullyPaid(Boolean(checked))}
+                          />
+                          <span>Mark as fully paid</span>
+                        </label>
+                        {!isPurchase && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMarkFullyPaid(false);
+                              setSplitPayments((prev) => [
+                                ...prev,
+                                {
+                                  id: `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                  amount: "0",
+                                  mode: "Cash",
+                                },
+                              ]);
+                            }}
+                            className="text-primary font-semibold hover:underline"
+                          >
+                            + Split Payment
+                          </button>
                         )}
-                      >
-                        <Checkbox
-                          checked={!hasSplitPayments && markFullyPaid}
-                          disabled={hasSplitPayments}
-                          onCheckedChange={(checked) => setMarkFullyPaid(Boolean(checked))}
-                        />
-                        <span>Mark as fully paid</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMarkFullyPaid(false);
-                          setSplitPayments((prev) => [
-                            ...prev,
-                            {
-                              id: `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                              amount: "0",
-                              mode: "Cash",
-                            },
-                          ]);
-                        }}
-                        className="text-primary font-semibold hover:underline"
-                      >
-                        + Split Payment
-                      </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="p-4 flex items-center justify-between text-emerald-600 font-semibold">
                     <span>Balance Amount</span>
@@ -2332,12 +2756,21 @@ export default function CreateSalesInvoice() {
       {/* Create / Edit Party Modal */}
       <CreateNewPartyModal
         open={createPartyOpen}
-        onOpenChange={(open) => {
-          setCreatePartyOpen(open);
-          if (!open) setEditingParty(null);
+        onOpenChange={(next) => {
+          setCreatePartyOpen(next);
+          if (!next) setEditingParty(null);
         }}
         orgId={orgId}
+        defaultPartyType={isPurchase ? "supplier" : "customer"}
         partyToEdit={editingParty}
+        initialTab={partyModalInitialTab}
+        defaultShippingName={org?.name || "Business Name"}
+        initialShippingAddresses={
+          editingParty ? partyShippingMap[editingParty.id]?.addresses : undefined
+        }
+        initialSelectedShippingId={
+          editingParty ? partyShippingMap[editingParty.id]?.selectedId : null
+        }
         customFieldDefs={quickSettings.partyDetails.customFields}
         onOpenPartySettings={() => {
           setPartySettingsOpen(true);
@@ -2349,32 +2782,16 @@ export default function CreateSalesInvoice() {
           if (extras?.customValues) {
             setPartyCustomValues(extras.customValues);
           }
-        }}
-      />
-
-      {/* Change Shipping Address Modal */}
-      <ChangeShippingAddressModal
-        open={shippingModalOpen}
-        onOpenChange={setShippingModalOpen}
-        value={
-          customShipping || {
-            name: org?.name || selectedParty?.name || "",
-            phone: selectedParty?.phone || org?.phone || "",
-            address: selectedParty?.address || "",
-            city: selectedParty?.city || "",
-            state: selectedParty?.state || "",
-            pincode: selectedParty?.pincode || "",
+          if (extras?.shippingAddresses) {
+            setPartyShippingMap((prev) => ({
+              ...prev,
+              [created.id]: {
+                addresses: extras.shippingAddresses || [],
+                selectedId: extras.selectedShippingAddress?.id || null,
+              },
+            }));
           }
-        }
-        billingFallback={{
-          name: selectedParty?.name || org?.name || "",
-          phone: selectedParty?.phone || org?.phone || "",
-          address: selectedParty?.address || "",
-          city: selectedParty?.city || "",
-          state: selectedParty?.state || "",
-          pincode: selectedParty?.pincode || "",
         }}
-        onSave={setCustomShipping}
       />
 
       {/* Party Settings Modal */}
@@ -2393,14 +2810,15 @@ export default function CreateSalesInvoice() {
         open={addItemsOpen}
         onOpenChange={setAddItemsOpen}
         initialMode={addItemsMode}
+        priceMode={mode}
         orgId={orgId}
         products={products}
         onProductCreated={(created) =>
           setProducts((prev) => [created, ...prev.filter((p) => p.id !== created.id)])
         }
         showPurchasePrice={itemTableDetails.showPurchasePrice}
-        restrictOutOfStock={itemTableDetails.restrictOutOfStock}
-        customerStepRate={Number(selectedParty?.step_rate || 0)}
+        restrictOutOfStock={!isPurchase && itemTableDetails.restrictOutOfStock}
+        customerStepRate={isPurchase ? 0 : Number(selectedParty?.step_rate || 0)}
         itemCustomFields={itemTableDetails.itemCustomFields || []}
         onOpenItemSettings={() => setItemSettingsOpen(true)}
         onAddToBill={handleAddBillItems}

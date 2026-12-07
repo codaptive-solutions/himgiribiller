@@ -195,6 +195,30 @@ export const partiesService = {
     return { ...(data as any), party_type: "supplier" };
   },
 
+  async deleteParty(
+    orgId: string,
+    partyType: PartyType,
+    partyId: string
+  ): Promise<void> {
+    if (!orgId || !partyId || !isSupabaseConfigured) return;
+    const table = partyType === "customer" ? "customers" : "suppliers";
+
+    const { error } = await supabase
+      .from(table)
+      .delete()
+      .eq("id", partyId)
+      .eq("org_id", orgId);
+
+    if (error) {
+      const { error: softErr } = await supabase
+        .from(table)
+        .update({ is_active: false, updated_at: new Date().toISOString() })
+        .eq("id", partyId)
+        .eq("org_id", orgId);
+      if (softErr) throw new Error(softErr.message || error.message);
+    }
+  },
+
   async listTransactions(
     orgId: string,
     partyType?: PartyType,

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
 import type { BusinessDocument, DocumentType } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
+import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import {
   downloadGstr1Json,
   downloadDocumentsExcel,
@@ -17,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download, FilePlus2, FileSpreadsheet, Receipt, Truck } from "lucide-react";
+import { Download, FilePlus2, FileSpreadsheet, Receipt, Trash2, Truck } from "lucide-react";
 
 const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
   { value: "sales_invoice", label: "Sales Invoices" },
@@ -29,11 +30,37 @@ const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
 
 export default function Sales() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { org, orgId } = useOrganization();
-  const [activeTab, setActiveTab] = useState<DocumentType>("sales_invoice");
+  const initialTabParam = searchParams.get("tab") as DocumentType | null;
+  const [activeTab, setActiveTab] = useState<DocumentType>(
+    initialTabParam && SALES_TABS.some((t) => t.value === initialTabParam)
+      ? initialTabParam
+      : "sales_invoice"
+  );
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<BusinessDocument | null>(null);
+  const [invoiceToDelete, setInvoiceToDelete] = useState<BusinessDocument | null>(null);
+  const [deletingInvoice, setDeletingInvoice] = useState(false);
+
+  const handleConfirmDeleteInvoice = async () => {
+    if (!orgId || !invoiceToDelete) return;
+    setDeletingInvoice(true);
+    try {
+      await documentsService.deleteDocument(orgId, invoiceToDelete.id, invoiceToDelete.docType);
+      toast.success(`Deleted ${invoiceToDelete.documentNumber}`);
+      if (selectedInvoice?.id === invoiceToDelete.id) {
+        setSelectedInvoice(null);
+      }
+      setInvoiceToDelete(null);
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete invoice");
+    } finally {
+      setDeletingInvoice(false);
+    }
+  };
 
   const load = () => {
     if (!orgId) return;
@@ -116,18 +143,41 @@ export default function Sales() {
             onClick={() => {
               if (activeTab === "sales_invoice") {
                 navigate("/sales/create");
+              } else if (activeTab === "quotation") {
+                navigate("/quotations/create");
+              } else if (activeTab === "delivery_challan") {
+                navigate("/delivery-challans/create");
+              } else if (activeTab === "proforma_invoice") {
+                navigate("/proforma/create");
               } else {
                 setEditorOpen(true);
               }
             }}
           >
             <FilePlus2 className="w-3.5 h-3.5" />
-            {activeTab === "sales_invoice" ? "Create Sales Invoice" : "Create Document"}
+            {activeTab === "sales_invoice"
+              ? "Create Sales Invoice"
+              : activeTab === "quotation"
+              ? "Create Quotation"
+              : activeTab === "delivery_challan"
+              ? "Create Delivery Challan"
+              : activeTab === "proforma_invoice"
+              ? "Create Proforma Invoice"
+              : "Create Document"}
           </Button>
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as DocumentType)}>
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          const nextTab = v as DocumentType;
+          setActiveTab(nextTab);
+          setSearchParams(nextTab === "sales_invoice" ? {} : { tab: nextTab }, {
+            replace: true,
+          });
+        }}
+      >
         <TabsList className="w-full justify-start overflow-x-auto no-scrollbar h-auto flex-nowrap sm:flex-wrap">
           {SALES_TABS.map((t) => (
             <TabsTrigger key={t.value} value={t.value} className="shrink-0">
@@ -176,15 +226,26 @@ export default function Sales() {
                       <span>
                         Taxable {formatINR(d.taxableTotal)} • GST {formatINR(d.taxTotal)}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2"
-                        onClick={() => setSelectedInvoice(d)}
-                      >
-                        <Receipt className="w-3.5 h-3.5 text-primary" />
-                        Invoice
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2"
+                          onClick={() => setSelectedInvoice(d)}
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-primary" />
+                          Invoice
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                          aria-label={`Delete ${d.documentNumber}`}
+                          onClick={() => setInvoiceToDelete(d)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -227,14 +288,25 @@ export default function Sales() {
                           </Badge>
                         </td>
                         <td className="px-3 py-2.5 text-right">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setSelectedInvoice(d)}
-                          >
-                            <Receipt className="w-3.5 h-3.5 text-primary" />
-                            Invoice
-                          </Button>
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setSelectedInvoice(d)}
+                            >
+                              <Receipt className="w-3.5 h-3.5 text-primary" />
+                              Invoice
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              aria-label={`Delete ${d.documentNumber}`}
+                              onClick={() => setInvoiceToDelete(d)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -256,6 +328,14 @@ export default function Sales() {
         open={Boolean(selectedInvoice)}
         onOpenChange={(open) => !open && setSelectedInvoice(null)}
         document={selectedInvoice}
+      />
+      <DeleteConfirmDialog
+        open={Boolean(invoiceToDelete)}
+        onOpenChange={(open) => !open && setInvoiceToDelete(null)}
+        title="Delete Invoice?"
+        description={`Are you sure you want to delete ${invoiceToDelete?.documentNumber || "this document"} for "${invoiceToDelete?.partyName || ""}"? This action cannot be undone.`}
+        deleting={deletingInvoice}
+        onConfirm={handleConfirmDeleteInvoice}
       />
     </div>
   );

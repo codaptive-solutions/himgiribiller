@@ -36,6 +36,7 @@ interface AddItemsToBillModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialMode?: "browse" | "scan";
+  priceMode?: "sales" | "purchase" | "quotation" | "delivery_challan" | "proforma_invoice";
   orgId?: string | null;
   products: ProductRecord[];
   onProductCreated?: (product: ProductRecord) => void;
@@ -51,6 +52,7 @@ export function AddItemsToBillModal({
   open,
   onOpenChange,
   initialMode = "browse",
+  priceMode = "sales",
   orgId,
   products,
   onProductCreated,
@@ -92,6 +94,12 @@ export function AddItemsToBillModal({
   }, [products]);
 
   const getEffectiveUnitPrice = (p: ProductRecord) => {
+    if (priceMode === "purchase") {
+      return {
+        rate: Number(p.purchase_price || p.selling_price || 0),
+        pricingMode: "manual" as const,
+      };
+    }
     if (customerStepRate > 0) {
       const steps = resolveStepsCount(p.name, p.steps);
       return resolveLadderUnitRate({

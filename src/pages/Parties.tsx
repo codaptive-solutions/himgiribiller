@@ -2,6 +2,15 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { partiesService, type PartyRecord, type PartyType } from "@/services/partiesService";
+import {
+  DEFAULT_INVOICE_QUICK_SETTINGS,
+  useInvoiceQuickSettings,
+  useUpdateInvoiceQuickSettings,
+  type InvoiceQuickSettingsValue,
+} from "@/hooks/useStoreSettings";
+import { CreateNewPartyModal } from "@/components/parties/CreateNewPartyModal";
+import { PartySettingsModal } from "@/components/parties/PartySettingsModal";
+import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,22 +20,23 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { BookOpen, Layers, Pencil, RefreshCw, UserPlus } from "lucide-react";
+import { BookOpen, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
 
 export default function Parties() {
-  const { orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller } = useOrganization();
+  const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
+  const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
+  const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
+
   const [tab, setTab] = useState<PartyType>("customer");
   const [customers, setCustomers] = useState<PartyRecord[]>([]);
   const [suppliers, setSuppliers] = useState<PartyRecord[]>([]);
-  const [open, setOpen] = useState(false);
+  const [createPartyOpen, setCreatePartyOpen] = useState(false);
+  const [editingParty, setEditingParty] = useState<PartyRecord | null>(null);
+  const [partySettingsOpen, setPartySettingsOpen] = useState(false);
+  const [partyToDelete, setPartyToDelete] = useState<PartyRecord | null>(null);
+  const [deletingParty, setDeletingParty] = useState(false);
   const [syncingRates, setSyncingRates] = useState(false);
-
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [gstin, setGstin] = useState("");
-  const [address, setAddress] = useState("");
-  const [openingBalance, setOpeningBalance] = useState("");
-  const [stepRateInput, setStepRateInput] = useState("");
 
   const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
   const [editStepRate, setEditStepRate] = useState("");
@@ -44,37 +54,29 @@ export default function Parties() {
 
   const list = tab === "customer" ? customers : suppliers;
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!orgId || !name.trim()) return;
-    if (tab === "customer") {
-      await partiesService.createCustomer(orgId, {
-        name,
-        phone,
-        gstin,
-        address,
-        opening_balance: Number(openingBalance || 0),
-        step_rate: Number(stepRateInput || 0),
-        step_rate_source: "manual",
-      });
-    } else {
-      await partiesService.createSupplier(orgId, {
-        name,
-        phone,
-        gstin,
-        address,
-        opening_balance: Number(openingBalance || 0),
-      });
+  const handleSaveQuickSettings = async (next: InvoiceQuickSettingsValue) => {
+    try {
+      await updateQuickSettings.mutateAsync(next);
+      toast.success("Party settings saved");
+      setPartySettingsOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save settings");
     }
-    toast.success(`${tab === "customer" ? "Customer" : "Supplier"} saved`);
-    setOpen(false);
-    setName("");
-    setPhone("");
-    setGstin("");
-    setAddress("");
-    setOpeningBalance("");
-    setStepRateInput("");
-    load();
+  };
+
+  const handleConfirmDeleteParty = async () => {
+    if (!orgId || !partyToDelete) return;
+    setDeletingParty(true);
+    try {
+      await partiesService.deleteParty(orgId, partyToDelete.party_type, partyToDelete.id);
+      toast.success(`Deleted ${partyToDelete.party_type} "${partyToDelete.name}"`);
+      setPartyToDelete(null);
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete party");
+    } finally {
+      setDeletingParty(false);
+    }
   };
 
   const handleSyncMartRates = async () => {
@@ -137,9 +139,15 @@ export default function Parties() {
               {syncingRates ? "Syncing Rates..." : "Sync Mart Partner Rates"}
             </Button>
           )}
-          <Button size="sm" onClick={() => setOpen(true)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditingParty(null);
+              setCreatePartyOpen(true);
+            }}
+          >
             <UserPlus className="w-3.5 h-3.5" />
-            Add {tab === "customer" ? "Customer" : "Supplier"}
+            Create New Party
           </Button>
         </div>
       </div>
@@ -180,6 +188,18 @@ export default function Parties() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-xs"
+                    onClick={() => {
+                      setEditingParty(p);
+                      setCreatePartyOpen(true);
+                    }}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </Button>
                   {p.party_type === "customer" && (
                     <Button
                       size="sm"
@@ -197,6 +217,16 @@ export default function Parties() {
                       Khata Ledger
                     </Link>
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+                    aria-label={`Delete ${p.name}`}
+                    onClick={() => setPartyToDelete(p)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete
+                  </Button>
                 </div>
               </div>
             ))
@@ -204,53 +234,40 @@ export default function Parties() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add {tab === "customer" ? "Customer" : "Supplier"}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div className="space-y-1">
-              <Label>Business / Party Name *</Label>
-              <Input required value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label>Phone</Label>
-                <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label>GSTIN</Label>
-                <Input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label>Address</Label>
-              <Input value={address} onChange={(e) => setAddress(e.target.value)} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label>Opening Balance (₹)</Label>
-                <Input type="number" value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} placeholder="0.00" />
-              </div>
-              {tab === "customer" && (
-                <div className="space-y-1">
-                  <Label>Per-Step Ladder Rate (₹/step)</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={stepRateInput}
-                    onChange={(e) => setStepRateInput(e.target.value)}
-                    placeholder="e.g. 480"
-                  />
-                </div>
-              )}
-            </div>
-            <Button type="submit" className="w-full">Save Party</Button>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <CreateNewPartyModal
+        open={createPartyOpen}
+        onOpenChange={(next) => {
+          setCreatePartyOpen(next);
+          if (!next) setEditingParty(null);
+        }}
+        orgId={orgId}
+        defaultPartyType={tab}
+        partyToEdit={editingParty}
+        customFieldDefs={quickSettings.partyDetails.customFields}
+        onOpenPartySettings={() => setPartySettingsOpen(true)}
+        onCreated={() => {
+          load();
+        }}
+      />
+
+      <PartySettingsModal
+        open={partySettingsOpen}
+        onOpenChange={setPartySettingsOpen}
+        initialTab="custom_fields"
+        businessName={org?.name || "Himgiri Biller"}
+        settings={quickSettings}
+        onSave={handleSaveQuickSettings}
+        saving={updateQuickSettings.isPending}
+      />
+
+      <DeleteConfirmDialog
+        open={Boolean(partyToDelete)}
+        onOpenChange={(v) => !v && setPartyToDelete(null)}
+        title={`Delete ${partyToDelete?.party_type === "supplier" ? "Supplier" : "Customer"}?`}
+        description={`Are you sure you want to delete "${partyToDelete?.name || ""}"? Existing invoices will retain their snapshot, and this action cannot be undone.`}
+        deleting={deletingParty}
+        onConfirm={handleConfirmDeleteParty}
+      />
 
       <Dialog open={Boolean(rateEditParty)} onOpenChange={(v) => !v && setRateEditParty(null)}>
         <DialogContent className="sm:max-w-md">
