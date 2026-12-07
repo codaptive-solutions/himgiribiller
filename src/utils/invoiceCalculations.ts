@@ -15,6 +15,7 @@ export interface InvoiceCalculationInput {
   defaultTaxType?: "exclusive" | "inclusive";
   overallDiscountType: "flat" | "percent";
   overallDiscountValue: number;
+  discountTiming?: "before_tax" | "after_tax";
   showAdditionalCharges?: boolean;
   additionalChargesAmount?: number;
   autoRoundOff: boolean;
@@ -97,12 +98,16 @@ export function calculateInvoiceBreakdown(input: InvoiceCalculationInput) {
     0
   );
 
-  const overallDiscount =
-    input.overallDiscountType === "percent"
-      ? (taxableBase * (Number(input.overallDiscountValue) || 0)) / 100
-      : Number(input.overallDiscountValue) || 0;
+  const discountTiming = input.discountTiming || "before_tax";
+  const rawOverallDiscountInput = Number(input.overallDiscountValue) || 0;
+  const beforeTaxDiscount =
+    discountTiming === "before_tax"
+      ? input.overallDiscountType === "percent"
+        ? (taxableBase * rawOverallDiscountInput) / 100
+        : rawOverallDiscountInput
+      : 0;
 
-  const finalTaxable = Math.max(0, taxableBase - overallDiscount);
+  const finalTaxable = Math.max(0, taxableBase - beforeTaxDiscount);
   const weightedItems = recalculatedItems.map((item) => {
     const itemTaxableValue = Number(item.taxableAmount || 0);
     const share = taxableBase > 0 ? itemTaxableValue / taxableBase : 0;
@@ -135,8 +140,16 @@ export function calculateInvoiceBreakdown(input: InvoiceCalculationInput) {
   const additionalCharges = input.showAdditionalCharges
     ? Number(input.additionalChargesAmount) || 0
     : 0;
+  const preRoundAfterTaxTotal = discountedTaxableTotal + taxTotal + additionalCharges;
+  const afterTaxDiscount =
+    discountTiming === "after_tax"
+      ? input.overallDiscountType === "percent"
+        ? (preRoundAfterTaxTotal * rawOverallDiscountInput) / 100
+        : rawOverallDiscountInput
+      : 0;
+  const overallDiscount = discountTiming === "after_tax" ? afterTaxDiscount : beforeTaxDiscount;
   const totalDiscount = itemDiscounts + overallDiscount;
-  const unroundedGrand = discountedTaxableTotal + taxTotal + additionalCharges;
+  const unroundedGrand = Math.max(0, preRoundAfterTaxTotal - afterTaxDiscount);
 
   let roundedGrand = unroundedGrand;
   let roundOff = 0;

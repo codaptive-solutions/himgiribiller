@@ -1,0 +1,2346 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useOrganization } from "@/hooks/useOrganization";
+import { partiesService, type PartyRecord } from "@/services/partiesService";
+import { productsService, type ProductRecord } from "@/services/productsService";
+import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
+import { inferLadderHsn } from "@/utils/bundlePricing";
+import { CreateNewPartyModal } from "@/components/parties/CreateNewPartyModal";
+import { PartySettingsModal } from "@/components/parties/PartySettingsModal";
+import { ItemSettingsModal } from "@/components/items/ItemSettingsModal";
+import {
+  AddItemsToBillModal,
+  type SelectedBillItem,
+} from "@/components/invoices/AddItemsToBillModal";
+import {
+  DEFAULT_INVOICE_QUICK_SETTINGS,
+  useInvoiceQuickSettings,
+  useInvoiceSignature,
+  useSaveInvoiceSignature,
+  useUpdateInvoiceQuickSettings,
+  type BankAccountRecord,
+  type InvoiceQuickSettingsValue,
+} from "@/hooks/useStoreSettings";
+import { AddBankAccountModal } from "@/components/invoices/AddBankAccountModal";
+import { SelectPaymentQrModal } from "@/components/invoices/SelectPaymentQrModal";
+import { SignatureModal } from "@/components/invoices/SignatureModal";
+import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
+import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
+import {
+  QuickSettingsModal,
+  type QuickSettingsTab,
+} from "@/components/invoices/QuickSettingsModal";
+import {
+  KeyboardShortcutsDrawer,
+  type ShortcutContextMode,
+} from "@/components/invoices/KeyboardShortcutsDrawer";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn, formatINR } from "@/lib/utils";
+import { toast } from "sonner";
+import {
+  ArrowLeft,
+  Building2,
+  ChevronDown,
+  Eye,
+  FilePlus2,
+  HelpCircle,
+  Info,
+  Keyboard,
+  Pencil,
+  Percent,
+  Plus,
+  PlusCircle,
+  QrCode,
+  ScanBarcode,
+  Settings,
+  Trash2,
+  X,
+  XCircle,
+} from "lucide-react";
+
+interface AdditionalChargeLine {
+  id: string;
+  name: string;
+  amount: string;
+  taxRate: string;
+}
+
+interface SplitPaymentLine {
+  id: string;
+  amount: string;
+  mode: string;
+}
+
+const PAYMENT_MODES = [
+  "Cash",
+  "UPI",
+  "Card",
+  "Netbanking",
+  "Bank Transfer",
+  "Cheque",
+] as const;
+
+interface DraftInvoiceLine {
+  id: string;
+  productId?: string;
+  productName: string;
+  hsn: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  discountPercent: number;
+  taxRate: number;
+  customValues: Record<string, string>;
+}
+
+type RepeatUnit = "Days" | "Weeks" | "Months" | "Years";
+
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function addIntervalToIsoDate(isoDate: string, amount: number, unit: RepeatUnit): string {
+  const safeAmount = Math.max(1, Math.floor(amount) || 1);
+  const d = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  if (unit === "Days") d.setDate(d.getDate() + safeAmount);
+  else if (unit === "Weeks") d.setDate(d.getDate() + safeAmount * 7);
+  else if (unit === "Months") d.setMonth(d.getMonth() + safeAmount);
+  else if (unit === "Years") d.setFullYear(d.getFullYear() + safeAmount);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
+function formatDisplayDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  return `${String(d).padStart(2, "0")} ${MONTHS_SHORT[m - 1] || ""} ${y}`;
+}
+
+const CASH_SALE_PARTY: PartyRecord = {
+  id: "cash-sale-demo",
+  org_id: "default",
+  party_type: "customer",
+  name: "Cash Sale",
+  phone: "",
+  email: "",
+  address: "",
+  city: "",
+  state: "",
+  state_code: "",
+  pincode: "",
+  gstin: "",
+  pan: "",
+  opening_balance: 0,
+  balance_type: "receivable",
+  is_active: true,
+};
+
+export default function CreateSalesInvoice() {
+  const navigate = useNavigate();
+  const { org, orgId } = useOrganization();
+  const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
+  const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
+  const { data: savedSignature } = useInvoiceSignature(orgId);
+  const saveInvoiceSignature = useSaveInvoiceSignature(orgId);
+
+  const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
+
+  // Quick Settings & Modals state
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<QuickSettingsTab>("invoice_details");
+  const [partySettingsOpen, setPartySettingsOpen] = useState(false);
+  const [itemSettingsOpen, setItemSettingsOpen] = useState(false);
+  const [addItemsOpen, setAddItemsOpen] = useState(false);
+  const [addItemsMode, setAddItemsMode] = useState<"browse" | "scan">("browse");
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [addBankOpen, setAddBankOpen] = useState(false);
+  const [selectedBankAccount, setSelectedBankAccount] = useState<BankAccountRecord | null>(null);
+  const [paymentQrOpen, setPaymentQrOpen] = useState(false);
+  const [selectedQrAccount, setSelectedQrAccount] = useState<BankAccountRecord | null>(null);
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
+  const [signatureOpen, setSignatureOpen] = useState(false);
+
+  // Catalog & Invoice Line Items state
+  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [invoiceLines, setInvoiceLines] = useState<DraftInvoiceLine[]>([]);
+
+  // Party / Bill To state
+  const [parties, setParties] = useState<PartyRecord[]>([]);
+  const [selectedParty, setSelectedParty] = useState<PartyRecord | null>(null);
+  const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
+  const [partySearch, setPartySearch] = useState("");
+  const [createPartyOpen, setCreatePartyOpen] = useState(false);
+  const [partyCustomValues, setPartyCustomValues] = useState<Record<string, string>>({});
+  const partyPickerRef = useRef<HTMLDivElement>(null);
+
+  // Page mode
+  const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
+
+  // Invoice Details state
+  const [repeatInvoice, setRepeatInvoice] = useState(false);
+  const [repeatStartDate, setRepeatStartDate] = useState(
+    () => new Date().toISOString().split("T")[0]
+  );
+  const [repeatEndDate, setRepeatEndDate] = useState(() =>
+    addIntervalToIsoDate(new Date().toISOString().split("T")[0], 1, "Years")
+  );
+  const [repeatEveryValue, setRepeatEveryValue] = useState("1");
+  const [repeatEveryUnit, setRepeatEveryUnit] = useState<RepeatUnit>("Weeks");
+  const [repeatPaymentTerms, setRepeatPaymentTerms] = useState("30");
+  const [invoiceNumber, setInvoiceNumber] = useState("1");
+  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [showDueDate, setShowDueDate] = useState(false);
+  const [paymentTermsDays, setPaymentTermsDays] = useState("30");
+  const [dueDate, setDueDate] = useState(() =>
+    addIntervalToIsoDate(new Date().toISOString().split("T")[0], 30, "Days")
+  );
+
+  // Invoice custom field values driven by Quick Settings
+  const [poNumber, setPoNumber] = useState("");
+  const [ewayBillNumber, setEwayBillNumber] = useState("");
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [invoiceCustomValues, setInvoiceCustomValues] = useState<Record<string, string>>({});
+
+  // Footer state
+  const [showNotes, setShowNotes] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [showTerms, setShowTerms] = useState(true);
+  const [terms, setTerms] = useState(
+    "1. Goods once sold will not be taken back or exchanged\n2. All disputes are subject to jurisdiction only"
+  );
+  const [additionalCharges, setAdditionalCharges] = useState<AdditionalChargeLine[]>([]);
+  const [chargeValidationError, setChargeValidationError] = useState<string | null>(null);
+  const [showDiscount, setShowDiscount] = useState(false);
+  const [discountTiming, setDiscountTiming] = useState<"before_tax" | "after_tax">("after_tax");
+  const [discountMode, setDiscountMode] = useState<"percent" | "flat">("flat");
+  const [discountPercentInput, setDiscountPercentInput] = useState("0");
+  const [discountAmountInput, setDiscountAmountInput] = useState("0");
+  const [autoRoundOff, setAutoRoundOff] = useState(false);
+  const [roundOffSign, setRoundOffSign] = useState<"add" | "reduce">("add");
+  const [manualRoundOff, setManualRoundOff] = useState("0");
+  const [amountReceived, setAmountReceived] = useState("0");
+  const [paymentMode, setPaymentMode] = useState("Cash");
+  const [splitPayments, setSplitPayments] = useState<SplitPaymentLine[]>([]);
+  const [markFullyPaid, setMarkFullyPaid] = useState(false);
+
+  // Sync Invoice Number display from Quick Settings prefix & sequence when enabled
+  useEffect(() => {
+    if (quickSettings.invoiceDetails.enablePrefixSequence) {
+      setInvoiceNumber(
+        `${quickSettings.invoiceDetails.invoicePrefix}${quickSettings.invoiceDetails.sequenceNumber || 1}`
+      );
+    }
+  }, [
+    quickSettings.invoiceDetails.enablePrefixSequence,
+    quickSettings.invoiceDetails.invoicePrefix,
+    quickSettings.invoiceDetails.sequenceNumber,
+  ]);
+
+  // Load customer parties and products
+  useEffect(() => {
+    if (!orgId) return;
+    partiesService
+      .listCustomers(orgId)
+      .then(setParties)
+      .catch(() => {});
+
+    const loadProducts = () => {
+      productsService
+        .list(orgId)
+        .then(setProducts)
+        .catch(() => {});
+    };
+    loadProducts();
+    window.addEventListener("himgiri_stock_updated", loadProducts);
+    return () => window.removeEventListener("himgiri_stock_updated", loadProducts);
+  }, [orgId]);
+
+  // Close party dropdown when clicking outside
+  useEffect(() => {
+    if (!partyDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (partyPickerRef.current && !partyPickerRef.current.contains(e.target as Node)) {
+        setPartyDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [partyDropdownOpen]);
+
+  const filteredParties = useMemo(() => {
+    const all = [
+      CASH_SALE_PARTY,
+      ...parties.filter((p) => p.name.trim().toLowerCase() !== "cash sale"),
+    ];
+    const q = partySearch.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.phone || "").toLowerCase().includes(q) ||
+        (p.gstin || "").toLowerCase().includes(q)
+    );
+  }, [parties, partySearch]);
+
+  const shortcutContext: ShortcutContextMode =
+    addItemsOpen
+      ? "add_item"
+      : createPartyOpen || partySettingsOpen
+      ? "upsert_party"
+      : settingsOpen
+      ? "quick_settings"
+      : "invoice";
+
+  // Global keyboard shortcuts & Alt-key drawer toggle
+  useEffect(() => {
+    let altOnlyPending = false;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Alt" && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+        altOnlyPending = true;
+        return;
+      }
+
+      if (e.key !== "Alt") {
+        altOnlyPending = false;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      // Only trigger invoice form / create shortcuts when no modal is blocking
+      const modalOpen =
+        createPartyOpen ||
+        partySettingsOpen ||
+        settingsOpen ||
+        addItemsOpen ||
+        addBankOpen ||
+        paymentQrOpen ||
+        signatureOpen;
+      if (modalOpen) return;
+
+      const key = e.key.toLowerCase();
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          toast.info("Save will be wired once party & item sections are added.");
+        } else if (key === "y") {
+          e.preventDefault();
+          setCreatePartyOpen(true);
+        } else if (key === "s") {
+          e.preventDefault();
+          navigate("/sales/create");
+        } else if (key === "p") {
+          e.preventDefault();
+          navigate("/purchases");
+        } else if (key === "m") {
+          e.preventDefault();
+          navigate("/items");
+        }
+        return;
+      }
+
+      if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "Enter" && target?.tagName !== "TEXTAREA") {
+          e.preventDefault();
+          toast.info("Save & New will be wired once party & item sections are added.");
+        } else if (!isEditable && key === "y") {
+          e.preventDefault();
+          setPartySearch("");
+          setPartyDropdownOpen(true);
+        } else if (!isEditable && key === "m") {
+          e.preventDefault();
+          setAddItemsMode("browse");
+          setAddItemsOpen(true);
+        } else if (!isEditable && key === "b") {
+          e.preventDefault();
+          setAddItemsMode("scan");
+          setAddItemsOpen(true);
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+        } else if (partyDropdownOpen) {
+          setPartyDropdownOpen(false);
+        }
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Alt" && altOnlyPending) {
+        altOnlyPending = false;
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [
+    createPartyOpen,
+    partySettingsOpen,
+    settingsOpen,
+    addItemsOpen,
+    shortcutsOpen,
+    partyDropdownOpen,
+    navigate,
+  ]);
+
+  const openQuickSettings = (tab: QuickSettingsTab) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+
+  const handleSaveQuickSettings = async (next: InvoiceQuickSettingsValue) => {
+    await updateQuickSettings.mutateAsync(next);
+    toast.success("Quick Settings saved");
+  };
+
+  const nextRepeatDate = useMemo(
+    () =>
+      addIntervalToIsoDate(
+        repeatStartDate,
+        Math.max(1, Number(repeatEveryValue) || 1),
+        repeatEveryUnit
+      ),
+    [repeatStartDate, repeatEveryValue, repeatEveryUnit]
+  );
+
+  const scheduledInvoiceCount = useMemo(() => {
+    const startMs = new Date(`${repeatStartDate}T00:00:00`).getTime();
+    const endMs = new Date(`${repeatEndDate}T00:00:00`).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return 0;
+    if (endMs === startMs) return 1;
+
+    const step = Math.max(1, Number(repeatEveryValue) || 1);
+    let count = 1;
+    let cursor = repeatStartDate;
+    for (let i = 0; i < 1000; i++) {
+      cursor = addIntervalToIsoDate(cursor, step, repeatEveryUnit);
+      const cursorMs = new Date(`${cursor}T00:00:00`).getTime();
+      if (cursorMs >= endMs) break;
+      count += 1;
+    }
+    return count;
+  }, [repeatStartDate, repeatEndDate, repeatEveryValue, repeatEveryUnit]);
+
+  const { invoiceDetails, itemTableDetails } = quickSettings;
+  const enabledCustomColumns = itemTableDetails.customColumns.filter(
+    (c) => c.enabled && c.name.trim()
+  );
+  const enabledInvoiceCustomFields = invoiceDetails.customFields.filter(
+    (f) => f.enabled && f.name.trim()
+  );
+  const hasInvoiceExtraFields =
+    invoiceDetails.suggestedFields.poNumber ||
+    invoiceDetails.suggestedFields.ewayBillNumber ||
+    invoiceDetails.suggestedFields.vehicleNumber ||
+    enabledInvoiceCustomFields.length > 0;
+
+  const isInterState = isInterStateSupply(
+    org?.state_code,
+    selectedParty?.gstin || selectedParty?.state_code
+  );
+
+  const additionalChargesSummary = useMemo(() => {
+    let base = 0;
+    let tax = 0;
+    for (const charge of additionalCharges) {
+      const amt = Math.max(0, Number(charge.amount) || 0);
+      const rate = charge.taxRate === "none" ? 0 : Math.max(0, Number(charge.taxRate) || 0);
+      base += amt;
+      tax += (amt * rate) / 100;
+    }
+    return {
+      base: Number(base.toFixed(2)),
+      tax: Number(tax.toFixed(2)),
+      total: Number((base + tax).toFixed(2)),
+    };
+  }, [additionalCharges]);
+
+  const preDiscountBreakdown = useMemo(
+    () =>
+      calculateInvoiceBreakdown({
+        items: invoiceLines.map((l) => ({
+          quantity: l.quantity,
+          rate: l.rate,
+          discountPercent: l.discountPercent,
+          discountAmount: 0,
+          taxRate: l.taxRate,
+          taxType: "exclusive",
+        })),
+        defaultTaxType: "exclusive",
+        overallDiscountType: "flat",
+        overallDiscountValue: 0,
+        showAdditionalCharges: additionalCharges.length > 0,
+        additionalChargesAmount: additionalChargesSummary.total,
+        autoRoundOff: false,
+        manualRoundOff: 0,
+        isInterState,
+      }),
+    [invoiceLines, additionalCharges.length, additionalChargesSummary.total, isInterState]
+  );
+
+  const discountBaseAmount =
+    discountTiming === "before_tax"
+      ? preDiscountBreakdown.totals.taxableTotal
+      : preDiscountBreakdown.totals.grandTotal;
+
+  const invoiceCalc = useMemo(() => {
+    const manualAdj =
+      roundOffSign === "reduce"
+        ? -Math.abs(Number(manualRoundOff) || 0)
+        : Math.abs(Number(manualRoundOff) || 0);
+    const activeDiscountVal = showDiscount
+      ? discountMode === "percent"
+        ? Math.max(0, Number(discountPercentInput) || 0)
+        : Math.max(0, Number(discountAmountInput) || 0)
+      : 0;
+    return calculateInvoiceBreakdown({
+      items: invoiceLines.map((l) => ({
+        quantity: l.quantity,
+        rate: l.rate,
+        discountPercent: l.discountPercent,
+        discountAmount: 0,
+        taxRate: l.taxRate,
+        taxType: "exclusive",
+      })),
+      defaultTaxType: "exclusive",
+      overallDiscountType: discountMode,
+      overallDiscountValue: activeDiscountVal,
+      discountTiming,
+      showAdditionalCharges: additionalCharges.length > 0,
+      additionalChargesAmount: additionalChargesSummary.total,
+      autoRoundOff,
+      manualRoundOff: manualAdj,
+      isInterState,
+    });
+  }, [
+    invoiceLines,
+    showDiscount,
+    discountMode,
+    discountPercentInput,
+    discountAmountInput,
+    discountTiming,
+    additionalCharges.length,
+    additionalChargesSummary.total,
+    autoRoundOff,
+    roundOffSign,
+    manualRoundOff,
+    isInterState,
+  ]);
+
+  const hasSplitPayments = splitPayments.length > 0;
+  const splitPaymentsTotal = useMemo(
+    () =>
+      splitPayments.reduce(
+        (sum, entry) => sum + Math.max(0, Number(entry.amount) || 0),
+        0
+      ),
+    [splitPayments]
+  );
+
+  const primaryPaidAmount =
+    !hasSplitPayments && markFullyPaid
+      ? invoiceCalc.totals.grandTotal
+      : Math.max(0, Number(amountReceived) || 0);
+
+  const effectivePaidAmount = Number((primaryPaidAmount + splitPaymentsTotal).toFixed(2));
+  const balanceAmount = Math.max(
+    0,
+    Number((invoiceCalc.totals.grandTotal - effectivePaidAmount).toFixed(2))
+  );
+
+  const selectedQrPayload = useMemo(
+    () =>
+      buildUpiPaymentUri(selectedQrAccount, invoiceCalc.totals.grandTotal, {
+        payeeName: org?.name,
+        invoiceNo: invoiceNumber,
+      }),
+    [selectedQrAccount, invoiceCalc.totals.grandTotal, org?.name, invoiceNumber]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedQrPayload.uri) {
+      setQrCodeDataUrl(null);
+      return;
+    }
+    generateUpiQrDataUrl(selectedQrPayload.uri, 128)
+      .then((url) => {
+        if (!cancelled) setQrCodeDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrCodeDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedQrPayload.uri]);
+
+  const handleAddBillItems = (selected: SelectedBillItem[]) => {
+    setInvoiceLines((prev) => {
+      const next = [...prev];
+      for (const entry of selected) {
+        const existingIdx = next.findIndex((l) => l.productId === entry.product.id);
+        if (existingIdx >= 0) {
+          next[existingIdx] = {
+            ...next[existingIdx],
+            quantity: next[existingIdx].quantity + entry.quantity,
+            rate: entry.unitPrice,
+          };
+        } else {
+          next.push({
+            id: `line-${entry.product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            productId: entry.product.id,
+            productName: entry.product.name,
+            hsn:
+              entry.product.hsn_code ||
+              inferLadderHsn(entry.product.name, entry.product.material),
+            quantity: entry.quantity,
+            unit: entry.product.unit || "PCS",
+            rate: entry.unitPrice,
+            discountPercent: 0,
+            taxRate: entry.product.gst_rate ?? 18,
+            customValues: {},
+          });
+        }
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-muted/20 flex flex-col">
+      {/* Top Sticky Header */}
+      <header className="sticky top-0 z-30 bg-background border-b border-border px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 px-2.5 gap-1.5 text-xs shrink-0"
+            onClick={() => navigate("/sales")}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Exit</span>
+          </Button>
+          <h1 className="text-sm sm:text-base font-bold truncate">
+            {repeatInvoice ? "Create Automated Sales Invoice" : "Create Sales Invoice"}
+          </h1>
+        </div>
+
+        {/* Center Edit / Preview Toggle */}
+        <div className="hidden md:flex items-center p-0.5 rounded-lg bg-muted border border-border">
+          <button
+            type="button"
+            onClick={() => setViewMode("edit")}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors",
+              viewMode === "edit"
+                ? "bg-background text-primary shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Edit Mode</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("preview")}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors",
+              viewMode === "preview"
+                ? "bg-background text-primary shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Preview Mode</span>
+          </button>
+        </div>
+
+        {/* Right Header Actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            title="Quick Settings"
+            onClick={() => openQuickSettings("invoice_details")}
+          >
+            <Settings className="w-4 h-4" />
+          </Button>
+          {!repeatInvoice && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs hidden sm:inline-flex"
+              onClick={() => toast.info("Save & New will be wired once party & item sections are added.")}
+            >
+              Save &amp; New
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 text-xs"
+            onClick={() => toast.info("Save will be wired once party & item sections are added.")}
+          >
+            Save
+          </Button>
+          <Button
+            type="button"
+            variant={shortcutsOpen ? "secondary" : "ghost"}
+            size="icon"
+            className="h-8 w-8 hidden sm:inline-flex"
+            title="Keyboard Shortcuts (Alt)"
+            onClick={() => setShortcutsOpen((prev) => !prev)}
+          >
+            <Keyboard className="w-4 h-4 text-muted-foreground" />
+          </Button>
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <div className="flex flex-1 min-h-0">
+        {/* Main Invoice Canvas */}
+        <main className="flex-1 p-3 sm:p-4 overflow-y-auto">
+          {viewMode === "preview" ? (
+            <SalesInvoicePreview
+              org={org}
+              invoiceNumber={invoiceNumber}
+              invoiceDate={invoiceDate}
+              dueDate={dueDate}
+              showDueDate={showDueDate}
+              poNumber={poNumber}
+              ewayBillNumber={ewayBillNumber}
+              vehicleNumber={vehicleNumber}
+              party={selectedParty}
+              lines={invoiceLines.map((line, idx) => ({
+                id: line.id,
+                productName: line.productName,
+                hsn: line.hsn,
+                quantity: line.quantity,
+                unit: line.unit,
+                rate: line.rate,
+                discountPercent: line.discountPercent,
+                taxRate: line.taxRate,
+                lineTotal:
+                  invoiceCalc.recalculatedItems[idx]?.lineTotal ??
+                  Number((line.quantity * line.rate).toFixed(2)),
+              }))}
+              subtotal={invoiceCalc.totals.rawSubtotal}
+              taxableTotal={invoiceCalc.totals.taxableTotal}
+              cgstTotal={invoiceCalc.totals.cgstTotal}
+              sgstTotal={invoiceCalc.totals.sgstTotal}
+              igstTotal={invoiceCalc.totals.igstTotal}
+              taxTotal={invoiceCalc.totals.taxTotal}
+              isInterState={isInterState}
+              additionalCharges={additionalCharges}
+              additionalChargesBase={additionalChargesSummary.base}
+              additionalChargesTax={additionalChargesSummary.tax}
+              discountAmount={invoiceCalc.totals.overallDiscount}
+              roundOff={invoiceCalc.totals.roundOff}
+              grandTotal={invoiceCalc.totals.grandTotal}
+              amountReceived={effectivePaidAmount}
+              balanceAmount={balanceAmount}
+              showNotes={showNotes}
+              notes={notes}
+              showTerms={showTerms}
+              terms={terms}
+              bankAccount={selectedBankAccount}
+              qrCodeDataUrl={qrCodeDataUrl}
+              qrVpa={selectedQrPayload.vpa}
+              signatureDataUrl={savedSignature?.dataUrl || null}
+            />
+          ) : (
+            <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card shadow-sm">
+              {/* Top 2-column grid: Bill To + Invoice Details */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 border-b border-border">
+                {/* Bill To */}
+                <div className="lg:col-span-7 p-4 border-b lg:border-b-0 lg:border-r border-border space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-muted-foreground">Bill To</span>
+                    <button
+                      type="button"
+                      title="Party Quick Settings"
+                      onClick={() => openQuickSettings("party_details")}
+                      className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {selectedParty && !partyDropdownOpen ? (
+                    <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <p className="font-bold text-sm truncate">{selectedParty.name}</p>
+                          {(selectedParty.phone || selectedParty.gstin) && (
+                            <p className="text-[11px] text-muted-foreground">
+                              {selectedParty.phone ? `Mob: ${selectedParty.phone}` : ""}
+                              {selectedParty.phone && selectedParty.gstin ? " • " : ""}
+                              {selectedParty.gstin ? `GSTIN: ${selectedParty.gstin}` : ""}
+                            </p>
+                          )}
+                          {selectedParty.address && (
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {selectedParty.address}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2 text-[11px]"
+                            onClick={() => {
+                              setPartySearch("");
+                              setPartyDropdownOpen(true);
+                            }}
+                          >
+                            Change Party
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-muted-foreground"
+                            onClick={() => setSelectedParty(null)}
+                            title="Clear Party"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      {quickSettings.partyDetails.customFields.filter((f) => f.name.trim())
+                        .length > 0 && (
+                        <div className="pt-2 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {quickSettings.partyDetails.customFields
+                            .filter((f) => f.name.trim())
+                            .map((cf) => (
+                              <div key={cf.id} className="space-y-1">
+                                <Label className="text-[11px] text-muted-foreground font-normal">
+                                  {cf.name}
+                                </Label>
+                                <Input
+                                  value={partyCustomValues[cf.id] || ""}
+                                  onChange={(e) =>
+                                    setPartyCustomValues((prev) => ({
+                                      ...prev,
+                                      [cf.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={`Enter ${cf.name}`}
+                                  className="h-8 text-xs"
+                                />
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : partyDropdownOpen ? (
+                    <div ref={partyPickerRef} className="relative">
+                      <div className="relative">
+                        <Input
+                          autoFocus
+                          value={partySearch}
+                          onChange={(e) => setPartySearch(e.target.value)}
+                          placeholder="Search party by name or number"
+                          className="h-10 pr-9 text-xs border-primary/60 focus-visible:ring-primary/30"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPartyDropdownOpen(false)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                          title="Close party list"
+                        >
+                          <ChevronDown className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
+                        <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium text-muted-foreground border-b border-border bg-muted/20">
+                          <span>Party Name</span>
+                          <span>Balance</span>
+                        </div>
+                        <div className="max-h-52 overflow-y-auto divide-y divide-border/40">
+                          {filteredParties.length === 0 ? (
+                            <p className="px-3 py-4 text-xs text-center text-muted-foreground">
+                              No matching parties found
+                            </p>
+                          ) : (
+                            filteredParties.map((party) => (
+                              <button
+                                key={party.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedParty(party);
+                                  setPartyDropdownOpen(false);
+                                }}
+                                className="w-full px-3 py-2.5 text-xs flex items-center justify-between hover:bg-primary/5 transition-colors text-left"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-medium text-foreground truncate">
+                                    {party.name}
+                                  </p>
+                                  {party.phone && (
+                                    <p className="text-[11px] text-muted-foreground">
+                                      {party.phone}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="font-mono text-xs text-foreground shrink-0">
+                                  {formatINR(party.opening_balance || 0)}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                        <div className="p-2 border-t border-border bg-background">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartyDropdownOpen(false);
+                              setCreatePartyOpen(true);
+                            }}
+                            className="w-full py-2 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Create Party
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPartySearch("");
+                        setPartyDropdownOpen(true);
+                      }}
+                      className="w-full sm:w-52 h-28 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Party
+                    </button>
+                  )}
+                </div>
+
+                {/* Invoice Details */}
+                <div className="lg:col-span-5 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Invoice Details
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                        <Switch
+                          checked={repeatInvoice}
+                          onCheckedChange={setRepeatInvoice}
+                          className="scale-90"
+                        />
+                        <span>Repeat this Invoice</span>
+                      </label>
+                      <button
+                        type="button"
+                        title="Invoice Details Quick Settings"
+                        onClick={() => openQuickSettings("invoice_details")}
+                        className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {repeatInvoice ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Start Date
+                          </Label>
+                          <Input
+                            type="date"
+                            value={repeatStartDate}
+                            onChange={(e) => setRepeatStartDate(e.target.value)}
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            End Date
+                          </Label>
+                          <Input
+                            type="date"
+                            value={repeatEndDate}
+                            onChange={(e) => setRepeatEndDate(e.target.value)}
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Repeat Every
+                          </Label>
+                          <div className="flex items-center">
+                            <Input
+                              type="number"
+                              min={1}
+                              value={repeatEveryValue}
+                              onChange={(e) => setRepeatEveryValue(e.target.value)}
+                              className="h-9 rounded-r-none text-xs font-mono"
+                            />
+                            <Select
+                              value={repeatEveryUnit}
+                              onValueChange={(v) => setRepeatEveryUnit(v as RepeatUnit)}
+                            >
+                              <SelectTrigger className="h-9 w-28 rounded-l-none border-l-0 text-xs">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="Days">Days</SelectItem>
+                                <SelectItem value="Weeks">Weeks</SelectItem>
+                                <SelectItem value="Months">Months</SelectItem>
+                                <SelectItem value="Years">Years</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Payment Terms
+                          </Label>
+                          <div className="flex items-center">
+                            <Input
+                              type="number"
+                              min={0}
+                              value={repeatPaymentTerms}
+                              onChange={(e) => setRepeatPaymentTerms(e.target.value)}
+                              className="h-9 rounded-r-none text-xs font-mono"
+                            />
+                            <span className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-muted/30 flex items-center text-xs text-muted-foreground shrink-0">
+                              Days
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-muted-foreground">
+                        <span className="font-semibold text-foreground">Note :</span> Next Invoice
+                        will be generated on {formatDisplayDate(nextRepeatDate)}
+                      </p>
+
+                      <div className="rounded-lg bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/20 px-3 py-2.5 flex items-start gap-2 text-xs text-foreground">
+                        <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          <span className="font-bold">
+                            {scheduledInvoiceCount}{" "}
+                            {scheduledInvoiceCount === 1 ? "invoice" : "invoices"}
+                          </span>{" "}
+                          will be created in this period. Invoice numbers are assigned
+                          automatically when each invoice is created.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Sales Invoice No.
+                          </Label>
+                          <Input
+                            value={invoiceNumber}
+                            onChange={(e) => setInvoiceNumber(e.target.value)}
+                            className="h-9 text-xs font-mono"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Sales Invoice Date
+                          </Label>
+                          <Input
+                            type="date"
+                            value={invoiceDate}
+                            onChange={(e) => {
+                              const nextInvDate = e.target.value;
+                              setInvoiceDate(nextInvDate);
+                              const days = Math.max(0, Number(paymentTermsDays) || 0);
+                              if (nextInvDate) {
+                                setDueDate(
+                                  days === 0
+                                    ? nextInvDate
+                                    : addIntervalToIsoDate(nextInvDate, days, "Days")
+                                );
+                              }
+                            }}
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {showDueDate ? (
+                        <div className="relative rounded-lg border border-dashed border-border p-3 pt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setShowDueDate(false)}
+                            title="Remove Due Date"
+                            className="absolute -right-2 -top-2 w-5 h-5 rounded-full border border-border bg-background text-muted-foreground hover:text-foreground flex items-center justify-center shadow-xs"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <Label className="text-[11px] text-muted-foreground font-normal">
+                                Payment Terms
+                              </Label>
+                              <div className="flex items-center">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={paymentTermsDays}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    setPaymentTermsDays(raw);
+                                    const days = Math.max(0, Math.floor(Number(raw) || 0));
+                                    if (invoiceDate) {
+                                      setDueDate(
+                                        days === 0
+                                          ? invoiceDate
+                                          : addIntervalToIsoDate(invoiceDate, days, "Days")
+                                      );
+                                    }
+                                  }}
+                                  className="h-9 rounded-r-none text-xs font-mono"
+                                />
+                                <span className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-muted/30 flex items-center text-xs text-muted-foreground shrink-0">
+                                  Days
+                                </span>
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px] text-muted-foreground font-normal">
+                                Due Date
+                              </Label>
+                              <Input
+                                type="date"
+                                value={dueDate}
+                                onChange={(e) => {
+                                  const nextDue = e.target.value;
+                                  setDueDate(nextDue);
+                                  if (invoiceDate && nextDue) {
+                                    const invMs = new Date(`${invoiceDate}T00:00:00`).getTime();
+                                    const dueMs = new Date(`${nextDue}T00:00:00`).getTime();
+                                    if (!Number.isNaN(invMs) && !Number.isNaN(dueMs)) {
+                                      const diffDays = Math.max(
+                                        0,
+                                        Math.round((dueMs - invMs) / (1000 * 60 * 60 * 24))
+                                      );
+                                      setPaymentTermsDays(String(diffDays));
+                                    }
+                                  }
+                                }}
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const days = Math.max(0, Math.floor(Number(paymentTermsDays) || 30));
+                            setPaymentTermsDays(String(days));
+                            if (invoiceDate) {
+                              setDueDate(
+                                days === 0
+                                  ? invoiceDate
+                                  : addIntervalToIsoDate(invoiceDate, days, "Days")
+                              );
+                            }
+                            setShowDueDate(true);
+                          }}
+                          className="w-full py-2.5 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add Due Date
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {/* Dynamic Invoice Custom Fields from Quick Settings */}
+                  {hasInvoiceExtraFields && (
+                    <div className="pt-2 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {invoiceDetails.suggestedFields.poNumber && (
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            PO Number
+                          </Label>
+                          <Input
+                            value={poNumber}
+                            onChange={(e) => setPoNumber(e.target.value)}
+                            placeholder="Enter PO Number"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      )}
+                      {invoiceDetails.suggestedFields.ewayBillNumber && (
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            E-way Bill Number
+                          </Label>
+                          <Input
+                            value={ewayBillNumber}
+                            onChange={(e) => setEwayBillNumber(e.target.value)}
+                            placeholder="Enter E-way Bill No."
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      )}
+                      {invoiceDetails.suggestedFields.vehicleNumber && (
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            Vehicle Number
+                          </Label>
+                          <Input
+                            value={vehicleNumber}
+                            onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                            placeholder="Enter Vehicle No."
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      )}
+                      {enabledInvoiceCustomFields.map((cf) => (
+                        <div key={cf.id} className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground font-normal">
+                            {cf.name}
+                          </Label>
+                          <Input
+                            value={invoiceCustomValues[cf.id] || ""}
+                            onChange={(e) =>
+                              setInvoiceCustomValues((prev) => ({
+                                ...prev,
+                                [cf.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={`Enter ${cf.name}`}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Item Table Section */}
+              <div className="border-b border-border overflow-x-auto">
+                <table className="w-full text-xs border-collapse min-w-[720px]">
+                  <thead>
+                    <tr className="bg-muted/40 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                      <th className="px-3 py-2.5 text-left w-12 border-r border-border/60">NO</th>
+                      <th className="px-3 py-2.5 text-left border-r border-border/60">ITEMS</th>
+                      {itemTableDetails.fixedColumns.hsn && (
+                        <th className="px-3 py-2.5 text-left w-28 border-r border-border/60">
+                          HSN
+                        </th>
+                      )}
+                      <th className="px-3 py-2.5 text-right w-24 border-r border-border/60">QTY</th>
+                      <th className="px-3 py-2.5 text-right w-32 border-r border-border/60">
+                        PRICE/ITEM (₹)
+                      </th>
+                      {itemTableDetails.fixedColumns.discount && (
+                        <th className="px-3 py-2.5 text-right w-28 border-r border-border/60">
+                          DISCOUNT
+                        </th>
+                      )}
+                      {itemTableDetails.fixedColumns.tax && (
+                        <th className="px-3 py-2.5 text-right w-24 border-r border-border/60">
+                          TAX
+                        </th>
+                      )}
+                      {enabledCustomColumns.map((col) => (
+                        <th
+                          key={col.id}
+                          className="px-3 py-2.5 text-left w-28 border-r border-border/60"
+                        >
+                          {col.name}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2.5 text-right w-32 border-r border-border/60">
+                        AMOUNT (₹)
+                      </th>
+                      <th className="px-2 py-2 text-center w-12">
+                        <button
+                          type="button"
+                          title="Item Table Quick Settings"
+                          onClick={() => openQuickSettings("item_table")}
+                          className="h-7 w-7 rounded-md border border-border inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background transition-colors"
+                        >
+                          <Settings className="w-3.5 h-3.5" />
+                        </button>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceLines.map((line, idx) => {
+                      const calcLine = invoiceCalc.recalculatedItems[idx];
+                      return (
+                        <tr key={line.id} className="border-b border-border hover:bg-muted/15">
+                          <td className="px-3 py-2 text-muted-foreground font-mono border-r border-border/60">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3 py-2 border-r border-border/60">
+                            <p className="font-medium text-foreground">{line.productName}</p>
+                          </td>
+                          {itemTableDetails.fixedColumns.hsn && (
+                            <td className="px-2 py-1.5 border-r border-border/60">
+                              <Input
+                                value={line.hsn}
+                                onChange={(e) =>
+                                  setInvoiceLines((prev) =>
+                                    prev.map((l) =>
+                                      l.id === line.id ? { ...l, hsn: e.target.value } : l
+                                    )
+                                  )
+                                }
+                                className="h-7 text-xs font-mono"
+                              />
+                            </td>
+                          )}
+                          <td className="px-2 py-1.5 border-r border-border/60">
+                            <Input
+                              type="number"
+                              min={1}
+                              value={line.quantity}
+                              onChange={(e) =>
+                                setInvoiceLines((prev) =>
+                                  prev.map((l) =>
+                                    l.id === line.id
+                                      ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
+                                      : l
+                                  )
+                                )
+                              }
+                              className="h-7 text-xs font-mono text-right"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-border/60">
+                            <Input
+                              type="number"
+                              min={0}
+                              value={line.rate}
+                              onChange={(e) =>
+                                setInvoiceLines((prev) =>
+                                  prev.map((l) =>
+                                    l.id === line.id
+                                      ? { ...l, rate: Math.max(0, Number(e.target.value) || 0) }
+                                      : l
+                                  )
+                                )
+                              }
+                              className="h-7 text-xs font-mono text-right"
+                            />
+                          </td>
+                          {itemTableDetails.fixedColumns.discount && (
+                            <td className="px-2 py-1.5 border-r border-border/60">
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={line.discountPercent}
+                                onChange={(e) =>
+                                  setInvoiceLines((prev) =>
+                                    prev.map((l) =>
+                                      l.id === line.id
+                                        ? {
+                                            ...l,
+                                            discountPercent: Math.min(
+                                              100,
+                                              Math.max(0, Number(e.target.value) || 0)
+                                            ),
+                                          }
+                                        : l
+                                    )
+                                  )
+                                }
+                                placeholder="%"
+                                className="h-7 text-xs font-mono text-right"
+                              />
+                            </td>
+                          )}
+                          {itemTableDetails.fixedColumns.tax && (
+                            <td className="px-2 py-1.5 border-r border-border/60">
+                              <Input
+                                type="number"
+                                min={0}
+                                value={line.taxRate}
+                                onChange={(e) =>
+                                  setInvoiceLines((prev) =>
+                                    prev.map((l) =>
+                                      l.id === line.id
+                                        ? { ...l, taxRate: Math.max(0, Number(e.target.value) || 0) }
+                                        : l
+                                    )
+                                  )
+                                }
+                                placeholder="%"
+                                className="h-7 text-xs font-mono text-right"
+                              />
+                            </td>
+                          )}
+                          {enabledCustomColumns.map((col) => (
+                            <td key={col.id} className="px-2 py-1.5 border-r border-border/60">
+                              <Input
+                                value={line.customValues[col.id] || ""}
+                                onChange={(e) =>
+                                  setInvoiceLines((prev) =>
+                                    prev.map((l) =>
+                                      l.id === line.id
+                                        ? {
+                                            ...l,
+                                            customValues: {
+                                              ...l.customValues,
+                                              [col.id]: e.target.value,
+                                            },
+                                          }
+                                        : l
+                                    )
+                                  )
+                                }
+                                className="h-7 text-xs"
+                              />
+                            </td>
+                          ))}
+                          <td className="px-3 py-2 text-right font-mono font-semibold border-r border-border/60">
+                            {formatINR(calcLine?.lineTotal || 0)}
+                          </td>
+                          <td className="px-2 py-1.5 text-center">
+                            <button
+                              type="button"
+                              title="Remove Item"
+                              onClick={() =>
+                                setInvoiceLines((prev) => prev.filter((l) => l.id !== line.id))
+                              }
+                              className="p-1 text-destructive hover:bg-destructive/10 rounded"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="border-b border-border">
+                      <td
+                        colSpan={
+                          5 +
+                          (itemTableDetails.fixedColumns.hsn ? 1 : 0) +
+                          (itemTableDetails.fixedColumns.discount ? 1 : 0) +
+                          (itemTableDetails.fixedColumns.tax ? 1 : 0) +
+                          enabledCustomColumns.length
+                        }
+                        className="p-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddItemsMode("browse");
+                              setAddItemsOpen(true);
+                            }}
+                            className="flex-1 py-2.5 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Add Item
+                          </button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-9 text-xs gap-1.5 shrink-0"
+                            onClick={() => {
+                              setAddItemsMode("scan");
+                              setAddItemsOpen(true);
+                            }}
+                          >
+                            <ScanBarcode className="w-4 h-4" />
+                            Scan Barcode
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr className="bg-muted/20 font-semibold">
+                      <td
+                        colSpan={2 + (itemTableDetails.fixedColumns.hsn ? 1 : 0)}
+                        className="px-3 py-2.5 text-right border-r border-border/60"
+                      >
+                        Subtotal
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono border-r border-border/60">
+                        {invoiceCalc.totals.totalQty}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60" />
+                      {itemTableDetails.fixedColumns.discount && (
+                        <td className="px-3 py-2.5 text-right font-mono border-r border-border/60">
+                          {formatINR(invoiceCalc.totals.itemDiscounts)}
+                        </td>
+                      )}
+                      {itemTableDetails.fixedColumns.tax && (
+                        <td className="px-3 py-2.5 text-right font-mono border-r border-border/60">
+                          {formatINR(invoiceCalc.totals.taxTotal)}
+                        </td>
+                      )}
+                      {enabledCustomColumns.map((col) => (
+                        <td key={col.id} className="px-3 py-2.5 border-r border-border/60" />
+                      ))}
+                      <td className="px-3 py-2.5 text-right font-mono border-r border-border/60">
+                        {formatINR(invoiceCalc.totals.grandTotal)}
+                      </td>
+                      <td className="px-2 py-2.5" />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Bottom 2-Column Split */}
+              <div className="grid grid-cols-1 lg:grid-cols-12">
+                {/* Bottom Left: Notes, Terms, Bank, Payment QR */}
+                <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-border divide-y divide-border text-xs">
+                  <div className="p-4">
+                    {showNotes ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <Label className="text-xs text-muted-foreground">Notes</Label>
+                          <button
+                            type="button"
+                            className="text-muted-foreground hover:text-foreground"
+                            onClick={() => setShowNotes(false)}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <textarea
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          rows={2}
+                          placeholder="Add notes..."
+                          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowNotes(true)}
+                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                      >
+                        <FilePlus2 className="w-4 h-4" />
+                        Add Notes
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4">
+                    {showTerms ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-muted-foreground font-medium">
+                            Terms &amp; Conditions
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowTerms(false)}
+                            className="text-muted-foreground hover:text-foreground"
+                            title="Hide Terms & Conditions"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <textarea
+                          value={terms}
+                          onChange={(e) => setTerms(e.target.value)}
+                          rows={3}
+                          placeholder="Enter your terms and conditions"
+                          className="w-full rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-ring"
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowTerms(true)}
+                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                      >
+                        <FilePlus2 className="w-4 h-4" />
+                        Add Terms &amp; Conditions
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4">
+                    {selectedBankAccount ? (
+                      <div className="rounded-md border border-border bg-muted/20 p-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                            <Building2 className="w-4 h-4 text-primary shrink-0" />
+                            <span>{selectedBankAccount.accountName}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setAddBankOpen(true)}
+                              className="text-xs font-medium text-primary hover:underline"
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBankAccount(null)}
+                              aria-label="Remove bank account"
+                              className="text-muted-foreground hover:text-foreground"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {(selectedBankAccount.bankName || selectedBankAccount.branchName) && (
+                          <p className="text-xs text-muted-foreground">
+                            {[selectedBankAccount.bankName, selectedBankAccount.branchName]
+                              .filter(Boolean)
+                              .join(", ")}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+                          {selectedBankAccount.accountHolderName && (
+                            <span>Holder: {selectedBankAccount.accountHolderName}</span>
+                          )}
+                          {selectedBankAccount.accountNumber && (
+                            <span>A/c: {selectedBankAccount.accountNumber}</span>
+                          )}
+                          {selectedBankAccount.ifscCode && (
+                            <span>IFSC: {selectedBankAccount.ifscCode}</span>
+                          )}
+                          {selectedBankAccount.upiId && (
+                            <span>UPI: {selectedBankAccount.upiId}</span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAddBankOpen(true)}
+                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                      >
+                        <Building2 className="w-4 h-4" />
+                        Add Bank Account
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4">
+                    {selectedQrAccount ? (
+                      <div className="rounded-md border border-border bg-muted/20 p-3 flex items-center gap-3">
+                        {qrCodeDataUrl ? (
+                          <img
+                            src={qrCodeDataUrl}
+                            alt="UPI Payment QR"
+                            className="w-16 h-16 rounded bg-white p-1 border border-border/60 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded bg-white border border-border/60 flex items-center justify-center shrink-0">
+                            <QrCode className="w-6 h-6 text-muted-foreground" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground truncate">
+                              {selectedQrAccount.accountName}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setPaymentQrOpen(true)}
+                                className="text-xs font-medium text-primary hover:underline"
+                              >
+                                Change
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedQrAccount(null)}
+                                aria-label="Remove Payment QR"
+                                className="text-muted-foreground hover:text-foreground"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {selectedQrPayload.vpa && (
+                            <p className="text-xs text-muted-foreground truncate">
+                              UPI: {selectedQrPayload.vpa}
+                            </p>
+                          )}
+                          <p className="text-xs font-medium text-foreground">
+                            QR Amount: {formatINR(invoiceCalc.totals.grandTotal)}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentQrOpen(true)}
+                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        Add Payment QR
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bottom Right: Charges, Discount, Totals, Payment, Signature */}
+                <div className="lg:col-span-5 divide-y divide-border text-xs">
+                  <div className="p-4 space-y-2.5">
+                    {additionalCharges.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChargeValidationError(null);
+                          setAdditionalCharges([
+                            {
+                              id: `chg-${Date.now()}`,
+                              name: "",
+                              amount: "0",
+                              taxRate: "none",
+                            },
+                          ]);
+                        }}
+                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                      >
+                        <PlusCircle className="w-4 h-4" />
+                        Add Additional Charges
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        {additionalCharges.map((charge) => (
+                          <div key={charge.id} className="flex items-center gap-2">
+                            <Input
+                              value={charge.name}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val.trim()) setChargeValidationError(null);
+                                setAdditionalCharges((prev) =>
+                                  prev.map((c) =>
+                                    c.id === charge.id ? { ...c, name: val } : c
+                                  )
+                                );
+                              }}
+                              placeholder="Enter charge"
+                              className="h-8 text-xs flex-1 min-w-0"
+                            />
+                            <div className="flex items-center w-24 shrink-0">
+                              <span className="h-8 px-2 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                                ₹
+                              </span>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={charge.amount}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setAdditionalCharges((prev) =>
+                                    prev.map((c) =>
+                                      c.id === charge.id ? { ...c, amount: val } : c
+                                    )
+                                  );
+                                }}
+                                className="h-8 rounded-l-none text-xs font-mono"
+                              />
+                            </div>
+                            <Select
+                              value={charge.taxRate}
+                              onValueChange={(val) =>
+                                setAdditionalCharges((prev) =>
+                                  prev.map((c) =>
+                                    c.id === charge.id ? { ...c, taxRate: val } : c
+                                  )
+                                )
+                              }
+                            >
+                              <SelectTrigger className="h-8 w-[142px] text-xs shrink-0">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">No Tax Applicable</SelectItem>
+                                <SelectItem value="0">GST @ 0%</SelectItem>
+                                <SelectItem value="5">GST @ 5%</SelectItem>
+                                <SelectItem value="12">GST @ 12%</SelectItem>
+                                <SelectItem value="18">GST @ 18%</SelectItem>
+                                <SelectItem value="28">GST @ 28%</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <button
+                              type="button"
+                              aria-label="Remove additional charge"
+                              onClick={() => {
+                                setChargeValidationError(null);
+                                setAdditionalCharges((prev) =>
+                                  prev.filter((c) => c.id !== charge.id)
+                                );
+                              }}
+                              className="text-muted-foreground hover:text-foreground shrink-0"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+
+                        {chargeValidationError && (
+                          <p className="text-[11px] font-medium text-destructive">
+                            {chargeValidationError}
+                          </p>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const hasEmptyChargeName = additionalCharges.some(
+                              (c) => !c.name.trim()
+                            );
+                            if (hasEmptyChargeName) {
+                              const msg =
+                                "Please name the current additional charge before adding another";
+                              setChargeValidationError(msg);
+                              toast.error(msg);
+                              return;
+                            }
+                            setChargeValidationError(null);
+                            setAdditionalCharges((prev) => [
+                              ...prev,
+                              {
+                                id: `chg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                name: "",
+                                amount: "0",
+                                taxRate: "none",
+                              },
+                            ]);
+                          }}
+                          className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                        >
+                          <PlusCircle className="w-4 h-4" />
+                          Add Another Charge
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium">Taxable Amount</span>
+                      <span className="font-mono font-semibold">
+                        {formatINR(invoiceCalc.totals.taxableTotal + additionalChargesSummary.base)}
+                      </span>
+                    </div>
+                    {showDiscount ? (
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={discountTiming}
+                          onValueChange={(val) =>
+                            setDiscountTiming(val as "before_tax" | "after_tax")
+                          }
+                        >
+                          <SelectTrigger className="h-8 flex-1 min-w-0 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="before_tax">Before Tax</SelectItem>
+                            <SelectItem value="after_tax">After Tax</SelectItem>
+                          </SelectContent>
+                        </Select>
+
+                        <div className="flex items-center w-24 shrink-0">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={discountPercentInput}
+                            onChange={(e) => {
+                              const pctStr = e.target.value;
+                              const pct = Math.max(0, Number(pctStr) || 0);
+                              setDiscountMode("percent");
+                              setDiscountPercentInput(pctStr);
+                              setDiscountAmountInput(
+                                discountBaseAmount > 0
+                                  ? String(Number(((discountBaseAmount * pct) / 100).toFixed(2)))
+                                  : "0"
+                              );
+                            }}
+                            className="h-8 rounded-r-none text-xs font-mono"
+                          />
+                          <span className="h-8 px-2 rounded-r-md border border-l-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                            %
+                          </span>
+                        </div>
+
+                        <div className="flex items-center w-28 shrink-0">
+                          <span className="h-8 px-2 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                            ₹
+                          </span>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={discountAmountInput}
+                            onChange={(e) => {
+                              const amtStr = e.target.value;
+                              const amt = Math.max(0, Number(amtStr) || 0);
+                              setDiscountMode("flat");
+                              setDiscountAmountInput(amtStr);
+                              setDiscountPercentInput(
+                                discountBaseAmount > 0
+                                  ? String(Number(((amt / discountBaseAmount) * 100).toFixed(2)))
+                                  : "0"
+                              );
+                            }}
+                            className="h-8 rounded-l-none text-xs font-mono"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          aria-label="Remove discount"
+                          onClick={() => {
+                            setShowDiscount(false);
+                            setDiscountMode("flat");
+                            setDiscountPercentInput("0");
+                            setDiscountAmountInput("0");
+                          }}
+                          className="text-muted-foreground hover:text-foreground shrink-0"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowDiscount(true)}
+                        className="text-primary font-semibold flex items-center gap-1.5 hover:underline"
+                      >
+                        <Percent className="w-4 h-4" />
+                        Add Discount
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-3 min-h-[32px]">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={autoRoundOff}
+                          onCheckedChange={(checked) => setAutoRoundOff(Boolean(checked))}
+                        />
+                        <span>Auto Round Off</span>
+                      </label>
+                      {!autoRoundOff ? (
+                        <div className="flex items-center w-48">
+                          <Select
+                            value={roundOffSign}
+                            onValueChange={(v) => setRoundOffSign(v as "add" | "reduce")}
+                          >
+                            <SelectTrigger className="h-8 w-24 rounded-r-none border-r-0 bg-muted/40 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="add">+ Add</SelectItem>
+                              <SelectItem value="reduce">- Reduce</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={manualRoundOff}
+                            onChange={(e) => setManualRoundOff(e.target.value)}
+                            className="h-8 rounded-l-none text-xs font-mono flex-1 min-w-0"
+                          />
+                        </div>
+                      ) : invoiceCalc.totals.roundOff !== 0 ? (
+                        <span className="text-xs font-mono text-muted-foreground">
+                          {invoiceCalc.totals.roundOff > 0 ? "+" : "-"}
+                          {formatINR(Math.abs(invoiceCalc.totals.roundOff))}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-bold">Total Amount:</span>
+                      <div className="flex items-center w-48">
+                        <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                          ₹
+                        </span>
+                        <Input
+                          value={
+                            invoiceCalc.totals.grandTotal > 0
+                              ? String(invoiceCalc.totals.grandTotal)
+                              : ""
+                          }
+                          placeholder="Enter payment amount"
+                          className="h-9 rounded-l-none text-xs font-mono font-semibold"
+                          readOnly
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium">Total Amount Received</span>
+                      <span className="font-mono font-semibold">
+                        {formatINR(effectivePaidAmount)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center">
+                      <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                        ₹
+                      </span>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={
+                          !hasSplitPayments && markFullyPaid
+                            ? String(invoiceCalc.totals.grandTotal)
+                            : amountReceived
+                        }
+                        disabled={!hasSplitPayments && markFullyPaid}
+                        onChange={(e) => setAmountReceived(e.target.value)}
+                        className="h-9 rounded-none text-xs font-mono"
+                      />
+                      <Select value={paymentMode} onValueChange={setPaymentMode}>
+                        <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PAYMENT_MODES.map((mode) => (
+                            <SelectItem key={mode} value={mode}>
+                              {mode}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {splitPayments.map((split) => (
+                      <div key={split.id} className="flex items-center gap-2">
+                        <div className="flex items-center flex-1 min-w-0">
+                          <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
+                            ₹
+                          </span>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={split.amount}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSplitPayments((prev) =>
+                                prev.map((row) =>
+                                  row.id === split.id ? { ...row, amount: val } : row
+                                )
+                              );
+                            }}
+                            className="h-9 rounded-none text-xs font-mono"
+                          />
+                          <Select
+                            value={split.mode}
+                            onValueChange={(mode) =>
+                              setSplitPayments((prev) =>
+                                prev.map((row) =>
+                                  row.id === split.id ? { ...row, mode } : row
+                                )
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {PAYMENT_MODES.map((mode) => (
+                                <SelectItem key={mode} value={mode}>
+                                  {mode}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Remove split payment"
+                          onClick={() =>
+                            setSplitPayments((prev) =>
+                              prev.filter((row) => row.id !== split.id)
+                            )
+                          }
+                          className="text-muted-foreground hover:text-foreground shrink-0"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+
+                    <div className="flex items-center justify-between">
+                      <label
+                        className={cn(
+                          "flex items-center gap-2",
+                          hasSplitPayments
+                            ? "text-muted-foreground cursor-not-allowed opacity-70"
+                            : "cursor-pointer"
+                        )}
+                      >
+                        <Checkbox
+                          checked={!hasSplitPayments && markFullyPaid}
+                          disabled={hasSplitPayments}
+                          onCheckedChange={(checked) => setMarkFullyPaid(Boolean(checked))}
+                        />
+                        <span>Mark as fully paid</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMarkFullyPaid(false);
+                          setSplitPayments((prev) => [
+                            ...prev,
+                            {
+                              id: `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                              amount: "0",
+                              mode: "Cash",
+                            },
+                          ]);
+                        }}
+                        className="text-primary font-semibold hover:underline"
+                      >
+                        + Split Payment
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-4 flex items-center justify-between text-emerald-600 font-semibold">
+                    <span>Balance Amount</span>
+                    <span className="font-mono">{formatINR(balanceAmount)}</span>
+                  </div>
+
+                  <div className="p-4 flex justify-end">
+                    {savedSignature?.dataUrl ? (
+                      <div className="w-52 rounded-lg border border-border bg-muted/20 p-2.5 space-y-2 text-center">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-muted-foreground font-medium">Signature</span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSignatureOpen(true)}
+                              className="text-primary font-medium hover:underline"
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Remove signature"
+                              onClick={() => saveInvoiceSignature.mutate({ dataUrl: null })}
+                              className="text-muted-foreground hover:text-foreground"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="h-16 bg-white rounded border border-border/60 flex items-center justify-center p-1">
+                          <img
+                            src={savedSignature.dataUrl}
+                            alt="Authorised Signature"
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
+                        <p className="text-[11px] font-medium text-muted-foreground">
+                          Authorised Signatory
+                        </p>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSignatureOpen(true)}
+                        className="w-44 h-16 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1"
+                      >
+                        + Add Signature
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Floating Help Button */}
+      <button
+        type="button"
+        title="Keyboard Shortcuts & Help"
+        onClick={() => setShortcutsOpen(true)}
+        className="fixed bottom-4 right-4 z-20 w-9 h-9 rounded-full bg-slate-800 text-white shadow-lg flex items-center justify-center hover:bg-slate-700 transition-colors"
+      >
+        <HelpCircle className="w-4 h-4" />
+      </button>
+
+      {/* Quick Settings Modal */}
+      <QuickSettingsModal
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        initialTab={settingsTab}
+        settings={quickSettings}
+        onSave={handleSaveQuickSettings}
+        saving={updateQuickSettings.isPending}
+      />
+
+      {/* Create New Party Modal */}
+      <CreateNewPartyModal
+        open={createPartyOpen}
+        onOpenChange={setCreatePartyOpen}
+        orgId={orgId}
+        customFieldDefs={quickSettings.partyDetails.customFields}
+        onOpenPartySettings={() => {
+          setPartySettingsOpen(true);
+        }}
+        onCreated={(created, extras) => {
+          setParties((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          setSelectedParty(created);
+          if (extras?.customValues) {
+            setPartyCustomValues(extras.customValues);
+          }
+        }}
+      />
+
+      {/* Party Settings Modal */}
+      <PartySettingsModal
+        open={partySettingsOpen}
+        onOpenChange={setPartySettingsOpen}
+        initialTab="custom_fields"
+        businessName={org?.name || "Himgiri Biller"}
+        settings={quickSettings}
+        onSave={handleSaveQuickSettings}
+        saving={updateQuickSettings.isPending}
+      />
+
+      {/* Add Items to Bill Modal */}
+      <AddItemsToBillModal
+        open={addItemsOpen}
+        onOpenChange={setAddItemsOpen}
+        initialMode={addItemsMode}
+        orgId={orgId}
+        products={products}
+        onProductCreated={(created) =>
+          setProducts((prev) => [created, ...prev.filter((p) => p.id !== created.id)])
+        }
+        showPurchasePrice={itemTableDetails.showPurchasePrice}
+        restrictOutOfStock={itemTableDetails.restrictOutOfStock}
+        customerStepRate={Number(selectedParty?.step_rate || 0)}
+        itemCustomFields={itemTableDetails.itemCustomFields || []}
+        onOpenItemSettings={() => setItemSettingsOpen(true)}
+        onAddToBill={handleAddBillItems}
+      />
+
+      {/* Item Settings Modal */}
+      <ItemSettingsModal
+        open={itemSettingsOpen}
+        onOpenChange={setItemSettingsOpen}
+        initialTab="custom_field"
+        settings={quickSettings}
+        onOpenInvoiceSettings={() => {
+          setItemSettingsOpen(false);
+          setAddItemsOpen(false);
+          openQuickSettings("item_table");
+        }}
+        onSave={handleSaveQuickSettings}
+        saving={updateQuickSettings.isPending}
+      />
+
+      {/* Keyboard Shortcuts Drawer */}
+      <KeyboardShortcutsDrawer
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        context={shortcutContext}
+      />
+
+      {/* Add Bank Account Modal */}
+      <AddBankAccountModal
+        open={addBankOpen}
+        onOpenChange={setAddBankOpen}
+        orgId={orgId}
+        selectedAccountId={selectedBankAccount?.id || null}
+        onSelectAccount={setSelectedBankAccount}
+      />
+
+      {/* Select Payment QR Code Modal */}
+      <SelectPaymentQrModal
+        open={paymentQrOpen}
+        onOpenChange={setPaymentQrOpen}
+        orgId={orgId}
+        orgName={org?.name}
+        invoiceNo={invoiceNumber}
+        totalAmount={invoiceCalc.totals.grandTotal}
+        selectedQrAccountId={selectedQrAccount?.id || null}
+        fallbackBankAccountId={selectedBankAccount?.id || null}
+        onSaveQrAccount={setSelectedQrAccount}
+        onOpenAddBankAccount={() => setAddBankOpen(true)}
+      />
+
+      {/* Signature Upload Modal */}
+      <SignatureModal
+        open={signatureOpen}
+        onOpenChange={setSignatureOpen}
+        orgId={orgId}
+      />
+    </div>
+  );
+}

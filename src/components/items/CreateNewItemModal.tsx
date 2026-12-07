@@ -1,0 +1,1847 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { productsService, type ProductRecord } from "@/services/productsService";
+import { isSupabaseConfigured } from "@/integrations/supabase/client";
+import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
+import { searchHSNCodes, searchSACCodes } from "@/utils/hsnLookup";
+import { UnsavedChangesDialog } from "@/components/common/UnsavedChangesDialog";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import {
+  Barcode,
+  ChevronDown,
+  ExternalLink,
+  FileText,
+  IndianRupee,
+  Info,
+  PackagePlus,
+  Pause,
+  Plus,
+  Search,
+  TableProperties,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
+
+type ItemSectionTab =
+  | "basic"
+  | "stock"
+  | "pricing"
+  | "other"
+  | "party_prices"
+  | "custom";
+
+interface MeasuringUnitOption {
+  code: string;
+  label: string;
+}
+
+const MEASURING_UNITS: MeasuringUnitOption[] = [
+  { code: "PCS", label: "Pieces(PCS)" },
+  { code: "BOX", label: "Box(BOX)" },
+  { code: "PKT", label: "Packet(PKT)" },
+  { code: "KG", label: "Kilogram(KG)" },
+  { code: "GM", label: "Gram(GM)" },
+  { code: "LTR", label: "Litre(LTR)" },
+  { code: "ML", label: "Millilitre(ML)" },
+  { code: "MTR", label: "Metre(MTR)" },
+  { code: "CM", label: "Centimetre(CM)" },
+  { code: "FT", label: "Feet(FT)" },
+  { code: "IN", label: "Inch(IN)" },
+  { code: "SQFT", label: "Square Feet(SQFT)" },
+  { code: "SQM", label: "Square Metre(SQM)" },
+  { code: "CBM", label: "Cubic Metre(CBM)" },
+  { code: "DOZ", label: "Dozen(DOZ)" },
+  { code: "PRS", label: "Pair(PRS)" },
+  { code: "SET", label: "Set(SET)" },
+  { code: "BDL", label: "Bundle(BDL)" },
+  { code: "CTN", label: "Carton(CTN)" },
+  { code: "CRT", label: "Crate(CRT)" },
+  { code: "BAG", label: "Bag(BAG)" },
+  { code: "BTL", label: "Bottle(BTL)" },
+  { code: "CAN", label: "Can(CAN)" },
+  { code: "ROL", label: "Roll(ROL)" },
+  { code: "SHT", label: "Sheet(SHT)" },
+  { code: "STP", label: "Strip(STP)" },
+  { code: "PAC", label: "Pack(PAC)" },
+  { code: "UNT", label: "Unit(UNT)" },
+  { code: "NOS", label: "Numbers(NOS)" },
+  { code: "QTL", label: "Quintal(QTL)" },
+  { code: "TON", label: "Tonne(TON)" },
+  { code: "HRS", label: "Hours(HRS)" },
+  { code: "DAY", label: "Days(DAY)" },
+  { code: "MON", label: "Months(MON)" },
+  { code: "YRS", label: "Years(YRS)" },
+];
+
+interface GstRateOption {
+  id: string;
+  label: string;
+  rate: number;
+}
+
+const GST_RATE_OPTIONS: GstRateOption[] = [
+  { id: "none", label: "None", rate: 0 },
+  { id: "exempted", label: "Exempted", rate: 0 },
+  { id: "gst_0", label: "GST @ 0%", rate: 0 },
+  { id: "gst_0.1", label: "GST @ 0.1%", rate: 0.1 },
+  { id: "gst_0.25", label: "GST @ 0.25%", rate: 0.25 },
+  { id: "gst_1.5", label: "GST @ 1.5%", rate: 1.5 },
+  { id: "gst_3", label: "GST @ 3%", rate: 3 },
+  { id: "gst_5", label: "GST @ 5%", rate: 5 },
+  { id: "gst_6", label: "GST @ 6%", rate: 6 },
+  { id: "gst_8.9", label: "GST @ 8.9%", rate: 8.9 },
+  { id: "gst_12", label: "GST @ 12%", rate: 12 },
+  { id: "gst_13.8", label: "GST @ 13.8%", rate: 13.8 },
+  { id: "gst_18", label: "GST @ 18%", rate: 18 },
+  { id: "gst_14_cess_12", label: "GST @ 14% + cess @ 12%", rate: 26 },
+  { id: "gst_28", label: "GST @ 28%", rate: 28 },
+  { id: "gst_28_cess_5", label: "GST @ 28% + Cess @ 5%", rate: 33 },
+  { id: "gst_40", label: "GST @ 40%", rate: 40 },
+  { id: "gst_28_cess_36", label: "GST @ 28% + Cess @ 36%", rate: 64 },
+  { id: "gst_28_cess_60", label: "GST @ 28% + Cess @ 60%", rate: 88 },
+];
+
+const LOCAL_ITEM_CATEGORIES_KEY = "himgiri_biller_item_categories";
+
+const PRODUCT_ADVANCE_TABS: Array<{
+  id: ItemSectionTab;
+  label: string;
+  icon: typeof PackagePlus;
+}> = [
+  { id: "stock", label: "Stock Details", icon: PackagePlus },
+  { id: "pricing", label: "Pricing Details", icon: IndianRupee },
+  { id: "party_prices", label: "Party Wise Prices", icon: Users },
+  { id: "custom", label: "Custom Fields", icon: TableProperties },
+];
+
+const SERVICE_ADVANCE_TABS: Array<{
+  id: ItemSectionTab;
+  label: string;
+  icon: typeof PackagePlus;
+}> = [
+  { id: "other", label: "Other Details", icon: Pause },
+  { id: "party_prices", label: "Party Wise Prices", icon: Users },
+  { id: "custom", label: "Custom Fields", icon: TableProperties },
+];
+
+function loadSavedItemCategories(seed: string[]): string[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ITEM_CATEGORIES_KEY);
+    const saved = raw ? (JSON.parse(raw) as string[]) : [];
+    const merged = new Set([...seed, ...(Array.isArray(saved) ? saved : [])]);
+    return Array.from(merged).filter(Boolean).sort();
+  } catch {
+    return Array.from(new Set(seed)).filter(Boolean).sort();
+  }
+}
+
+interface CreateNewItemModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  orgId?: string | null;
+  existingCategories?: string[];
+  customFieldDefs?: PartyCustomFieldDef[];
+  onOpenItemSettings?: () => void;
+  onCreated?: (product: ProductRecord) => void;
+}
+
+export function CreateNewItemModal({
+  open,
+  onOpenChange,
+  orgId,
+  existingCategories = [],
+  customFieldDefs = [],
+  onOpenItemSettings,
+  onCreated,
+}: CreateNewItemModalProps) {
+  const [activeTab, setActiveTab] = useState<ItemSectionTab>("basic");
+  const [saving, setSaving] = useState(false);
+
+  // Basic Details
+  const [itemType, setItemType] = useState<"product" | "service">("product");
+  const [categories, setCategories] = useState<string[]>(() =>
+    loadSavedItemCategories(existingCategories)
+  );
+  const [category, setCategory] = useState("");
+  const [categorySearch, setCategorySearch] = useState("");
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const categoryBoxRef = useRef<HTMLDivElement>(null);
+
+  const [itemName, setItemName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
+  const [salesPrice, setSalesPrice] = useState("");
+  const [salesTaxMode, setSalesTaxMode] = useState<"with_tax" | "without_tax">("with_tax");
+  const [gstOptionId, setGstOptionId] = useState("none");
+  const [gstSearch, setGstSearch] = useState("");
+  const [gstDropdownOpen, setGstDropdownOpen] = useState(false);
+  const gstBoxRef = useRef<HTMLDivElement>(null);
+
+  const [unitCode, setUnitCode] = useState("PCS");
+  const [unitSearch, setUnitSearch] = useState("");
+  const [unitDropdownOpen, setUnitDropdownOpen] = useState(false);
+  const [openingStock, setOpeningStock] = useState("");
+
+  // Stock Details
+  const [itemCode, setItemCode] = useState("");
+  const [barcodeGenerated, setBarcodeGenerated] = useState(false);
+  const [viewBarcodeOpen, setViewBarcodeOpen] = useState(false);
+  const [hsnCode, setHsnCode] = useState("");
+  const [findHsnOpen, setFindHsnOpen] = useState(false);
+  const [hsnQuery, setHsnQuery] = useState("");
+
+  const [showAltUnit, setShowAltUnit] = useState(false);
+  const [secondaryUnitCode, setSecondaryUnitCode] = useState("");
+  const [secondaryUnitSearch, setSecondaryUnitSearch] = useState("");
+  const [secondaryUnitDropdownOpen, setSecondaryUnitDropdownOpen] = useState(false);
+  const [conversionRate, setConversionRate] = useState("");
+
+  const [asOfDate, setAsOfDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [showLowStockWarning, setShowLowStockWarning] = useState(false);
+  const [lowStockQty, setLowStockQty] = useState("");
+  const [description, setDescription] = useState("");
+  const [uploadedFiles, setUploadedFiles] = useState<Array<{ name: string; previewUrl: string }>>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Service-specific fields
+  const [serviceCode, setServiceCode] = useState("");
+  const [sacCode, setSacCode] = useState("");
+  const [findSacOpen, setFindSacOpen] = useState(false);
+  const [sacQuery, setSacQuery] = useState("");
+
+  // Pricing Details
+  const [purchasePrice, setPurchasePrice] = useState("");
+  const [purchaseTaxMode, setPurchaseTaxMode] = useState<"with_tax" | "without_tax">("with_tax");
+  const [salesDiscountPercent, setSalesDiscountPercent] = useState("");
+
+  // Custom Fields
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+
+  // Leave confirmation
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [pendingOpenItemSettings, setPendingOpenItemSettings] = useState(false);
+
+  const resetForm = () => {
+    setActiveTab("basic");
+    setItemType("product");
+    setCategories(loadSavedItemCategories(existingCategories));
+    setCategory("");
+    setCategorySearch("");
+    setCategoryDropdownOpen(false);
+    setItemName("");
+    setNameTouched(false);
+    setSalesPrice("");
+    setSalesTaxMode("with_tax");
+    setGstOptionId("none");
+    setGstSearch("");
+    setGstDropdownOpen(false);
+    setUnitCode("PCS");
+    setUnitSearch("");
+    setUnitDropdownOpen(false);
+    setOpeningStock("");
+    setItemCode("");
+    setBarcodeGenerated(false);
+    setViewBarcodeOpen(false);
+    setHsnCode("");
+    setFindHsnOpen(false);
+    setHsnQuery("");
+    setShowAltUnit(false);
+    setSecondaryUnitCode("");
+    setSecondaryUnitSearch("");
+    setSecondaryUnitDropdownOpen(false);
+    setConversionRate("");
+    setAsOfDate(new Date().toISOString().split("T")[0]);
+    setShowLowStockWarning(false);
+    setLowStockQty("");
+    setDescription("");
+    setUploadedFiles([]);
+    setServiceCode("");
+    setSacCode("");
+    setFindSacOpen(false);
+    setSacQuery("");
+    setPurchasePrice("");
+    setPurchaseTaxMode("with_tax");
+    setSalesDiscountPercent("");
+    setCustomValues({});
+    setLeaveConfirmOpen(false);
+    setPendingOpenItemSettings(false);
+  };
+
+  useEffect(() => {
+    if (open) {
+      resetForm();
+    }
+  }, [open]);
+
+  // Close inline dropdowns on outside click
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (categoryBoxRef.current && !categoryBoxRef.current.contains(e.target as Node)) {
+        setCategoryDropdownOpen(false);
+      }
+      if (gstBoxRef.current && !gstBoxRef.current.contains(e.target as Node)) {
+        setGstDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, []);
+
+  const selectedUnit =
+    MEASURING_UNITS.find((u) => u.code === unitCode) || MEASURING_UNITS[0];
+  const selectedSecondaryUnit = MEASURING_UNITS.find(
+    (u) => u.code === secondaryUnitCode
+  );
+  const selectedGstOption =
+    GST_RATE_OPTIONS.find((g) => g.id === gstOptionId) || GST_RATE_OPTIONS[0];
+
+  const filteredCategories = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    return q
+      ? categories.filter((c) => c.toLowerCase().includes(q))
+      : categories;
+  }, [categories, categorySearch]);
+
+  const filteredGstOptions = useMemo(() => {
+    const q = gstSearch.trim().toLowerCase();
+    return q
+      ? GST_RATE_OPTIONS.filter((g) => g.label.toLowerCase().includes(q))
+      : GST_RATE_OPTIONS;
+  }, [gstSearch]);
+
+  const filteredUnits = useMemo(() => {
+    const q = unitSearch.trim().toLowerCase();
+    return q
+      ? MEASURING_UNITS.filter(
+          (u) =>
+            u.label.toLowerCase().includes(q) || u.code.toLowerCase().includes(q)
+        )
+      : MEASURING_UNITS;
+  }, [unitSearch]);
+
+  const filteredSecondaryUnits = useMemo(() => {
+    const q = secondaryUnitSearch.trim().toLowerCase();
+    const list = MEASURING_UNITS.filter((u) => u.code !== unitCode);
+    return q
+      ? list.filter(
+          (u) =>
+            u.label.toLowerCase().includes(q) || u.code.toLowerCase().includes(q)
+        )
+      : list;
+  }, [secondaryUnitSearch, unitCode]);
+
+  const hsnResults = useMemo(() => searchHSNCodes(hsnQuery), [hsnQuery]);
+  const sacResults = useMemo(() => searchSACCodes(sacQuery), [sacQuery]);
+
+  const advanceTabs =
+    itemType === "service" ? SERVICE_ADVANCE_TABS : PRODUCT_ADVANCE_TABS;
+
+  const isItemDirty = useMemo(() => {
+    const hasCustom = Object.values(customValues).some((v) => v.trim().length > 0);
+    return Boolean(
+      itemType !== "product" ||
+        category ||
+        itemName.trim() ||
+        salesPrice.trim() ||
+        gstOptionId !== "none" ||
+        unitCode !== "PCS" ||
+        openingStock.trim() ||
+        serviceCode.trim() ||
+        sacCode.trim() ||
+        itemCode.trim() ||
+        hsnCode.trim() ||
+        showAltUnit ||
+        showLowStockWarning ||
+        description.trim() ||
+        uploadedFiles.length > 0 ||
+        purchasePrice.trim() ||
+        salesDiscountPercent.trim() ||
+        hasCustom
+    );
+  }, [
+    itemType,
+    category,
+    itemName,
+    salesPrice,
+    gstOptionId,
+    unitCode,
+    openingStock,
+    serviceCode,
+    sacCode,
+    itemCode,
+    hsnCode,
+    showAltUnit,
+    showLowStockWarning,
+    description,
+    uploadedFiles.length,
+    purchasePrice,
+    salesDiscountPercent,
+    customValues,
+  ]);
+
+  const conversionRateMissing =
+    itemType === "product" &&
+    showAltUnit &&
+    Boolean(secondaryUnitCode) &&
+    !conversionRate.trim();
+
+  const canSave = itemName.trim().length > 0 && !conversionRateMissing && !saving;
+
+  const requestClose = () => {
+    setPendingOpenItemSettings(false);
+    setLeaveConfirmOpen(true);
+  };
+
+  const handleClickItemSettings = () => {
+    if (isItemDirty) {
+      setPendingOpenItemSettings(true);
+      setLeaveConfirmOpen(true);
+    } else {
+      onOpenChange(false);
+      onOpenItemSettings?.();
+    }
+  };
+
+  const handleGenerateBarcode = () => {
+    if (barcodeGenerated && itemCode.trim()) {
+      setViewBarcodeOpen(true);
+      return;
+    }
+    const generated = `915${Math.floor(10000000 + Math.random() * 90000000)}`;
+    setItemCode(generated);
+    setBarcodeGenerated(true);
+    toast.success(`Generated barcode ${generated}`);
+  };
+
+  const handleFilesAdded = (files: FileList | null) => {
+    if (!files) return;
+    const valid: Array<{ name: string; previewUrl: string }> = [];
+    Array.from(files).forEach((file) => {
+      if (uploadedFiles.length + valid.length >= 5) return;
+      if (!["image/png", "image/jpeg", "image/jpg"].includes(file.type)) {
+        toast.error(`${file.name}: Only PNG or JPEG images are supported.`);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`${file.name}: File size must not exceed 5 MB.`);
+        return;
+      }
+      valid.push({ name: file.name, previewUrl: URL.createObjectURL(file) });
+    });
+    if (valid.length > 0) {
+      setUploadedFiles((prev) => [...prev, ...valid].slice(0, 5));
+    }
+  };
+
+  const handleCreateCategory = () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    if (!categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      const next = [...categories, trimmed].sort();
+      setCategories(next);
+      try {
+        localStorage.setItem(LOCAL_ITEM_CATEGORIES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
+    setCategory(trimmed);
+    setCategorySearch("");
+    setNewCategoryName("");
+    setCreateCategoryOpen(false);
+    setCategoryDropdownOpen(false);
+    toast.success(`Category "${trimmed}" added`);
+  };
+
+  const handleSaveItem = async () => {
+    setNameTouched(true);
+    if (!itemName.trim()) {
+      setActiveTab("basic");
+      toast.error(
+        itemType === "service"
+          ? "Please enter the service name."
+          : "Please enter the item name."
+      );
+      return;
+    }
+    if (conversionRateMissing) {
+      setActiveTab("stock");
+      toast.error("Please enter the conversion rate.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const gstRate = selectedGstOption.rate;
+      const numericSales = Number(salesPrice || 0);
+      const numericPurchase = itemType === "service" ? 0 : Number(purchasePrice || 0);
+      const numericOpening = itemType === "service" ? 0 : Number(openingStock || 0);
+      const numericLowStock = showLowStockWarning ? Number(lowStockQty || 5) : 5;
+      const resolvedSku =
+        itemType === "service" ? serviceCode.trim() : itemCode.trim();
+      const resolvedHsn =
+        itemType === "service" ? sacCode.trim() : hsnCode.trim();
+
+      let created: ProductRecord;
+      if (orgId && isSupabaseConfigured) {
+        created = await productsService.create(orgId, {
+          name: itemName.trim(),
+          sku: resolvedSku || undefined,
+          barcode: itemType === "product" && barcodeGenerated ? itemCode.trim() : "",
+          hsn_code: resolvedHsn || undefined,
+          category: category.trim() || (itemType === "service" ? "Services" : "General"),
+          unit: selectedUnit.code,
+          alt_unit:
+            itemType === "product" && showAltUnit && secondaryUnitCode
+              ? secondaryUnitCode
+              : null,
+          alt_unit_conversion:
+            itemType === "product" && showAltUnit && conversionRate
+              ? Number(conversionRate)
+              : null,
+          selling_price: numericSales,
+          purchase_price: numericPurchase,
+          gst_rate: gstRate,
+          stock_quantity: numericOpening,
+          low_stock_alert: numericLowStock,
+        });
+      } else {
+        created = {
+          id: `local-prod-${Date.now()}`,
+          org_id: orgId || "local",
+          name: itemName.trim(),
+          sku: resolvedSku || `ITM-${Date.now().toString(36).toUpperCase()}`,
+          barcode: itemType === "product" && barcodeGenerated ? itemCode.trim() : "",
+          hsn_code: resolvedHsn || (itemType === "service" ? "9987" : "7616"),
+          category: category.trim() || (itemType === "service" ? "Services" : "General"),
+          material: "",
+          unit: selectedUnit.code,
+          alt_unit:
+            itemType === "product" && showAltUnit && secondaryUnitCode
+              ? secondaryUnitCode
+              : null,
+          alt_unit_conversion:
+            itemType === "product" && showAltUnit && conversionRate
+              ? Number(conversionRate)
+              : null,
+          purchase_price: numericPurchase,
+          selling_price: numericSales,
+          mrp: numericSales,
+          gst_rate: gstRate,
+          stock_quantity: numericOpening,
+          low_stock_alert: numericLowStock,
+          is_active: true,
+        };
+      }
+
+      toast.success(`Item "${created.name}" created`);
+      onCreated?.(created);
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create item");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+          else onOpenChange(true);
+        }}
+      >
+        <DialogContent
+          className="max-w-3xl p-0 gap-0 overflow-hidden"
+          onEscapeKeyDown={(e) => {
+            if (findHsnOpen || findSacOpen) {
+              e.preventDefault();
+              setFindHsnOpen(false);
+              setFindSacOpen(false);
+              return;
+            }
+            e.preventDefault();
+            requestClose();
+          }}
+          onPointerDownOutside={(e) => {
+            if (findHsnOpen || findSacOpen) {
+              e.preventDefault();
+              return;
+            }
+            e.preventDefault();
+            requestClose();
+          }}
+        >
+          <DialogHeader className="px-5 py-4 border-b border-border">
+            <DialogTitle className="text-base font-bold">Create New Item</DialogTitle>
+          </DialogHeader>
+
+          <div className="flex flex-col sm:flex-row min-h-[440px] max-h-[68vh]">
+            {/* Left Sidebar */}
+            <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-border p-3 bg-muted/20 space-y-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab("basic")}
+                className={cn(
+                  "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors text-left",
+                  activeTab === "basic"
+                    ? "bg-primary/10 text-primary font-semibold"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                <span>
+                  Basic Details <span className="text-destructive">*</span>
+                </span>
+              </button>
+
+              <div className="hidden sm:block border-t border-border pt-3 space-y-1">
+                <p className="px-3 pb-1 text-[11px] font-semibold text-foreground">
+                  Advance Details
+                </p>
+                {advanceTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={cn(
+                        "w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap text-left",
+                        active
+                          ? "bg-primary/10 text-primary font-semibold"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <nav className="flex sm:hidden gap-1 overflow-x-auto no-scrollbar pt-1 border-t border-border">
+                {advanceTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={cn(
+                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap",
+                        active
+                          ? "bg-primary/10 text-primary font-semibold"
+                          : "text-muted-foreground hover:bg-muted"
+                      )}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </aside>
+
+            {/* Right Form Content */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-background">
+              {activeTab === "basic" && (
+                <div className="rounded-xl border border-border p-4 space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Item Type */}
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">
+                        Item Type <span className="text-destructive">*</span>
+                      </Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            { value: "product", label: "Product" },
+                            { value: "service", label: "Service" },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = itemType === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setItemType(opt.value);
+                                if (opt.value === "service" && (activeTab === "stock" || activeTab === "pricing")) {
+                                  setActiveTab("basic");
+                                } else if (opt.value === "product" && activeTab === "other") {
+                                  setActiveTab("basic");
+                                }
+                              }}
+                              className={cn(
+                                "h-9 px-3 rounded-lg border text-xs font-medium flex items-center justify-between transition-colors",
+                                selected
+                                  ? "border-primary bg-primary/5 text-primary"
+                                  : "border-input bg-background text-foreground hover:bg-muted/30"
+                              )}
+                            >
+                              <span>{opt.label}</span>
+                              <span
+                                className={cn(
+                                  "w-3.5 h-3.5 rounded-full border flex items-center justify-center",
+                                  selected ? "border-primary" : "border-muted-foreground/40"
+                                )}
+                              >
+                                {selected && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Category */}
+                    <div className="space-y-1.5" ref={categoryBoxRef}>
+                      <Label className="text-[11px] font-medium">Category</Label>
+                      <div className="relative">
+                        <Input
+                          value={categoryDropdownOpen ? categorySearch : category}
+                          onFocus={() => {
+                            setCategorySearch("");
+                            setCategoryDropdownOpen(true);
+                          }}
+                          onChange={(e) => {
+                            setCategorySearch(e.target.value);
+                            if (!categoryDropdownOpen) setCategoryDropdownOpen(true);
+                          }}
+                          placeholder="Search Categories"
+                          className="h-9 pr-8 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCategoryDropdownOpen((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          <ChevronDown className="w-4 h-4" />
+                        </button>
+
+                        {categoryDropdownOpen && (
+                          <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
+                            {filteredCategories.length > 0 && (
+                              <div className="max-h-36 overflow-y-auto divide-y divide-border/40">
+                                {filteredCategories.map((cat) => (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    onClick={() => {
+                                      setCategory(cat);
+                                      setCategorySearch("");
+                                      setCategoryDropdownOpen(false);
+                                    }}
+                                    className={cn(
+                                      "w-full px-3 py-2 text-xs text-left hover:bg-primary/5 transition-colors",
+                                      category === cat && "bg-primary/10 text-primary font-medium"
+                                    )}
+                                  >
+                                    {cat}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <div className="p-2 border-t border-border bg-background">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewCategoryName("");
+                                  setCreateCategoryOpen(true);
+                                }}
+                                className="w-full py-2 rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold hover:bg-primary/5 transition-colors flex items-center justify-center gap-1.5"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Add Category
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Item Name / Service Name */}
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium">
+                      {itemType === "service" ? "Service Name" : "Item Name"}{" "}
+                      <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      autoFocus
+                      value={itemName}
+                      onBlur={() => setNameTouched(true)}
+                      onChange={(e) => setItemName(e.target.value)}
+                      placeholder={
+                        itemType === "service" ? "ex: Mobile service" : "ex: Maggie 20gm"
+                      }
+                      className={cn(
+                        "h-9 text-xs",
+                        nameTouched && !itemName.trim() && "border-destructive"
+                      )}
+                    />
+                    {nameTouched && !itemName.trim() && (
+                      <p className="text-[11px] text-destructive">
+                        {itemType === "service"
+                          ? "Please enter the service name"
+                          : "Please enter the item name"}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Sales Price & GST Tax Rate */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">Sales Price</Label>
+                      <div className="flex items-center">
+                        <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                          ₹
+                        </span>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={salesPrice}
+                          onChange={(e) => setSalesPrice(e.target.value)}
+                          placeholder="ex: ₹200"
+                          className="h-9 rounded-none text-xs font-mono"
+                        />
+                        <Select
+                          value={salesTaxMode}
+                          onValueChange={(v) =>
+                            setSalesTaxMode(v as "with_tax" | "without_tax")
+                          }
+                        >
+                          <SelectTrigger className="h-9 w-28 rounded-l-none border-l-0 text-xs shrink-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="with_tax">With Tax</SelectItem>
+                            <SelectItem value="without_tax">Without Tax</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    {/* GST Tax Rate (%) */}
+                    <div className="space-y-1.5" ref={gstBoxRef}>
+                      <Label className="text-[11px] font-medium">GST Tax Rate(%)</Label>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          value={gstDropdownOpen ? gstSearch : selectedGstOption.label}
+                          onFocus={() => {
+                            setGstSearch("");
+                            setGstDropdownOpen(true);
+                          }}
+                          onChange={(e) => {
+                            setGstSearch(e.target.value);
+                            if (!gstDropdownOpen) setGstDropdownOpen(true);
+                          }}
+                          className="h-9 pl-8 pr-8 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setGstDropdownOpen((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                        >
+                          <ChevronDown className="w-4 h-4" />
+                        </button>
+
+                        {gstDropdownOpen && (
+                          <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-border bg-popover shadow-lg max-h-56 overflow-y-auto divide-y divide-border/40">
+                            {filteredGstOptions.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setGstOptionId(opt.id);
+                                  setGstSearch("");
+                                  setGstDropdownOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full px-3 py-2 text-xs text-left hover:bg-primary/5 transition-colors",
+                                  gstOptionId === opt.id &&
+                                    "bg-primary/10 text-primary font-semibold"
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Measuring Unit & Opening Stock */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <SearchableUnitField
+                      label="Measuring Unit"
+                      value={selectedUnit}
+                      search={unitSearch}
+                      onSearchChange={setUnitSearch}
+                      dropdownOpen={unitDropdownOpen}
+                      onDropdownOpenChange={setUnitDropdownOpen}
+                      options={filteredUnits}
+                      onSelect={(code) => {
+                        setUnitCode(code);
+                        if (secondaryUnitCode === code) setSecondaryUnitCode("");
+                      }}
+                    />
+
+                    {itemType === "product" ? (
+                      <div className="space-y-1.5">
+                        <Label className="text-[11px] font-medium">Opening Stock</Label>
+                        <div className="flex items-center">
+                          <Input
+                            type="number"
+                            min={0}
+                            value={openingStock}
+                            onChange={(e) => setOpeningStock(e.target.value)}
+                            placeholder={`ex: 150 ${selectedUnit.code}`}
+                            className="h-9 rounded-r-none text-xs font-mono"
+                          />
+                          <span className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-muted/30 flex items-center text-xs text-muted-foreground shrink-0 font-mono">
+                            {selectedUnit.code}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <Label className="text-[11px] font-medium">Service Code</Label>
+                        <Input
+                          value={serviceCode}
+                          onChange={(e) => setServiceCode(e.target.value)}
+                          placeholder="Enter Service Code"
+                          className="h-9 text-xs font-mono"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "stock" && (
+                <div className="rounded-xl border border-border p-4 space-y-4">
+                  {/* Item Code + Generate Barcode & HSN Code + Find HSN Code */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">Item Code</Label>
+                      <div className="flex items-center">
+                        <Input
+                          value={itemCode}
+                          onChange={(e) => {
+                            setItemCode(e.target.value);
+                            if (!e.target.value.trim()) setBarcodeGenerated(false);
+                          }}
+                          placeholder="ex: ITM12549"
+                          className="h-9 rounded-r-none text-xs font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleGenerateBarcode}
+                          className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors shrink-0"
+                        >
+                          {barcodeGenerated && itemCode.trim()
+                            ? "View Barcode"
+                            : "Generate Barcode"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">HSN code</Label>
+                      <Input
+                        value={hsnCode}
+                        onChange={(e) => setHsnCode(e.target.value)}
+                        placeholder="ex: 4010"
+                        className="h-9 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHsnQuery(hsnCode || itemName || "");
+                          setFindHsnOpen(true);
+                        }}
+                        className="text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        Find HSN Code
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Measuring Unit */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <SearchableUnitField
+                      label="Measuring Unit"
+                      value={selectedUnit}
+                      search={unitSearch}
+                      onSearchChange={setUnitSearch}
+                      dropdownOpen={unitDropdownOpen}
+                      onDropdownOpenChange={setUnitDropdownOpen}
+                      options={filteredUnits}
+                      onSelect={(code) => {
+                        setUnitCode(code);
+                        if (secondaryUnitCode === code) setSecondaryUnitCode("");
+                      }}
+                    />
+                  </div>
+
+                  {/* Alternative Unit */}
+                  {!showAltUnit ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAltUnit(true)}
+                      className="text-xs font-semibold text-primary flex items-center gap-1 hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Alternative Unit
+                    </button>
+                  ) : (
+                    <div className="rounded-lg border border-border bg-muted/20 p-3.5 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <SearchableUnitField
+                          label="Secondary Unit"
+                          placeholder="Select Secondary Unit"
+                          value={selectedSecondaryUnit}
+                          search={secondaryUnitSearch}
+                          onSearchChange={setSecondaryUnitSearch}
+                          dropdownOpen={secondaryUnitDropdownOpen}
+                          onDropdownOpenChange={setSecondaryUnitDropdownOpen}
+                          options={filteredSecondaryUnits}
+                          onSelect={(code) => setSecondaryUnitCode(code)}
+                        />
+
+                        <div className="space-y-1.5">
+                          <Label className="text-[11px] font-medium">
+                            Conversion Rate <span className="text-destructive">*</span>
+                          </Label>
+                          <div
+                            className={cn(
+                              "flex items-center rounded-md border overflow-hidden bg-background",
+                              conversionRateMissing
+                                ? "border-destructive"
+                                : "border-input"
+                            )}
+                          >
+                            <span className="h-9 px-2.5 bg-muted/30 border-r border-input flex items-center text-xs text-muted-foreground font-mono shrink-0">
+                              1 {selectedUnit.code} =
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={conversionRate}
+                              onChange={(e) => setConversionRate(e.target.value)}
+                              placeholder="Enter Conversion Rate"
+                              className="h-9 border-0 rounded-none text-xs font-mono focus-visible:ring-0"
+                            />
+                            <span className="h-9 px-2.5 bg-muted/30 border-l border-input flex items-center text-xs text-muted-foreground font-mono shrink-0">
+                              {selectedSecondaryUnit?.code || "Unit"}
+                            </span>
+                          </div>
+                          {conversionRateMissing && (
+                            <p className="text-[11px] text-destructive">
+                              Please enter the conversion rate
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAltUnit(false);
+                          setSecondaryUnitCode("");
+                          setConversionRate("");
+                        }}
+                        className="text-xs font-semibold text-primary flex items-center gap-1 hover:underline"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Remove Alternative Unit
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Opening Stock & As of Date */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">Opening Stock</Label>
+                      <div className="flex items-center">
+                        <Input
+                          type="number"
+                          min={0}
+                          value={openingStock}
+                          onChange={(e) => setOpeningStock(e.target.value)}
+                          placeholder={`ex: 150 ${selectedUnit.code}`}
+                          className="h-9 rounded-r-none text-xs font-mono"
+                        />
+                        <span className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-muted/30 flex items-center text-xs text-muted-foreground shrink-0 font-mono">
+                          {selectedUnit.code}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">As of Date</Label>
+                      <Input
+                        type="date"
+                        value={asOfDate}
+                        onChange={(e) => setAsOfDate(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Low stock quantity warning */}
+                  {!showLowStockWarning ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowLowStockWarning(true)}
+                      className="text-xs font-semibold text-primary flex items-center gap-1.5 hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Enable Low stock quantity warning</span>
+                      <Info className="w-3.5 h-3.5 text-muted-foreground" />
+                    </button>
+                  ) : (
+                    <div className="rounded-lg border border-border bg-muted/20 p-3.5 space-y-2.5">
+                      <div className="space-y-1.5 max-w-xs">
+                        <Label className="text-[11px] font-medium">
+                          Low Stock Quantity
+                        </Label>
+                        <div className="flex items-center">
+                          <Input
+                            type="number"
+                            min={0}
+                            value={lowStockQty}
+                            onChange={(e) => setLowStockQty(e.target.value)}
+                            placeholder="Enter Low Stock Quantity"
+                            className="h-9 rounded-r-none text-xs font-mono"
+                          />
+                          <span className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-muted/30 flex items-center text-xs text-muted-foreground shrink-0 font-mono">
+                            {selectedUnit.code}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowLowStockWarning(false);
+                          setLowStockQty("");
+                        }}
+                        className="text-xs font-semibold text-primary flex items-center gap-1.5 hover:underline"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Remove Low stock quantity warning</span>
+                        <Info className="w-3.5 h-3.5 text-muted-foreground" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Description */}
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium">Description</Label>
+                    <textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      rows={2}
+                      placeholder="Enter Description"
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+
+                  {/* Image Dropzone */}
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleFilesAdded(e.dataTransfer.files);
+                    }}
+                    className="rounded-lg border border-dashed border-border p-4 flex flex-col sm:flex-row items-center justify-between gap-3 bg-muted/10"
+                  >
+                    <div className="flex items-center gap-3 text-xs">
+                      <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground shrink-0">
+                        <Upload className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-foreground">
+                          Please select or drag and drop 5 files.
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Maximum of 5 images in PNG or JPEG, file size no more than 5 MB
+                        </p>
+                      </div>
+                    </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept="image/png,image/jpeg"
+                      className="hidden"
+                      onChange={(e) => handleFilesAdded(e.target.files)}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-8 text-xs bg-primary/10 text-primary hover:bg-primary/20 shrink-0"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Select File
+                    </Button>
+                  </div>
+
+                  {uploadedFiles.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {uploadedFiles.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="relative w-16 h-16 rounded-lg border border-border overflow-hidden"
+                        >
+                          <img
+                            src={f.previewUrl}
+                            alt={f.name}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setUploadedFiles((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 text-white flex items-center justify-center"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === "pricing" && (
+                <div className="rounded-xl border border-border p-4 space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">Sales Price</Label>
+                      <div className="flex items-center">
+                        <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                          ₹
+                        </span>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={salesPrice}
+                          onChange={(e) => setSalesPrice(e.target.value)}
+                          placeholder="ex: ₹200"
+                          className="h-9 rounded-none text-xs font-mono"
+                        />
+                        <Select
+                          value={salesTaxMode}
+                          onValueChange={(v) =>
+                            setSalesTaxMode(v as "with_tax" | "without_tax")
+                          }
+                        >
+                          <SelectTrigger className="h-9 w-28 rounded-l-none border-l-0 text-xs shrink-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="with_tax">With Tax</SelectItem>
+                            <SelectItem value="without_tax">Without Tax</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium">Purchase Price</Label>
+                      <div className="flex items-center">
+                        <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                          ₹
+                        </span>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={purchasePrice}
+                          onChange={(e) => setPurchasePrice(e.target.value)}
+                          placeholder="ex: ₹200"
+                          className="h-9 rounded-none text-xs font-mono"
+                        />
+                        <Select
+                          value={purchaseTaxMode}
+                          onValueChange={(v) =>
+                            setPurchaseTaxMode(v as "with_tax" | "without_tax")
+                          }
+                        >
+                          <SelectTrigger className="h-9 w-28 rounded-l-none border-l-0 text-xs shrink-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="with_tax">With Tax</SelectItem>
+                            <SelectItem value="without_tax">Without Tax</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5" ref={gstBoxRef}>
+                      <Label className="text-[11px] font-medium">GST Tax Rate(%)</Label>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          value={gstDropdownOpen ? gstSearch : selectedGstOption.label}
+                          onFocus={() => {
+                            setGstSearch("");
+                            setGstDropdownOpen(true);
+                          }}
+                          onChange={(e) => {
+                            setGstSearch(e.target.value);
+                            if (!gstDropdownOpen) setGstDropdownOpen(true);
+                          }}
+                          className="h-9 pl-8 pr-8 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setGstDropdownOpen((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                        >
+                          <ChevronDown className="w-4 h-4" />
+                        </button>
+
+                        {gstDropdownOpen && (
+                          <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-border bg-popover shadow-lg max-h-56 overflow-y-auto divide-y divide-border/40">
+                            {filteredGstOptions.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setGstOptionId(opt.id);
+                                  setGstSearch("");
+                                  setGstDropdownOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full px-3 py-2 text-xs text-left hover:bg-primary/5 transition-colors",
+                                  gstOptionId === opt.id &&
+                                    "bg-primary/10 text-primary font-semibold"
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-medium flex items-center gap-1">
+                        <span>Discount on Sales Price</span>
+                        <Info className="w-3.5 h-3.5 text-muted-foreground" />
+                      </Label>
+                      <div className="flex items-center">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={salesDiscountPercent}
+                          onChange={(e) => setSalesDiscountPercent(e.target.value)}
+                          placeholder="ex: 12"
+                          className="h-9 rounded-r-none text-xs font-mono"
+                        />
+                        <span className="h-9 px-3 rounded-r-md border border-l-0 border-input bg-muted/30 flex items-center text-xs text-muted-foreground">
+                          %
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "other" && (
+                <div className="rounded-xl border border-border p-4 space-y-4">
+                  <div className="space-y-1.5 max-w-xs">
+                    <Label className="text-[11px] font-medium">SAC code</Label>
+                    <Input
+                      value={sacCode}
+                      onChange={(e) => setSacCode(e.target.value)}
+                      placeholder="Enter SAC code"
+                      className="h-9 text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSacQuery(sacCode || itemName || "");
+                        setFindSacOpen(true);
+                      }}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Find SAC Code
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium">Description</Label>
+                    <textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      rows={3}
+                      placeholder="Enter Description"
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "party_prices" && (
+                <div className="h-full min-h-[340px] rounded-xl border border-border flex items-center justify-center p-6">
+                  <div className="rounded-xl bg-muted/40 px-8 py-7 text-center max-w-sm space-y-3">
+                    <div className="w-12 h-12 mx-auto rounded-xl bg-background border border-border flex items-center justify-center text-primary shadow-2xs">
+                      <IndianRupee className="w-6 h-6" />
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      To enable Party Wise Prices and set custom prices for parties, please
+                      save the item first
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "custom" && (
+                <div className="rounded-xl border border-border p-4 space-y-4 min-h-[340px] flex flex-col">
+                  <div className="rounded-lg bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/20 px-3.5 py-2.5 flex items-center gap-2 text-xs">
+                    <Info className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span>To add/manage item custom fields go to</span>
+                    <button
+                      type="button"
+                      onClick={handleClickItemSettings}
+                      className="text-primary font-semibold inline-flex items-center gap-1 hover:underline"
+                    >
+                      Item Settings
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {customFieldDefs.filter((f) => f.name.trim()).length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center py-10 space-y-2">
+                      <div className="w-12 h-12 rounded-xl bg-muted/40 flex items-center justify-center text-primary">
+                        <TableProperties className="w-6 h-6" />
+                      </div>
+                      <p className="text-xs text-muted-foreground max-w-[200px]">
+                        You don&apos;t have any custom fields created yet
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {customFieldDefs
+                        .filter((f) => f.name.trim())
+                        .map((cf) => (
+                          <div key={cf.id} className="space-y-1.5">
+                            <Label className="text-[11px] font-medium">{cf.name}</Label>
+                            <Input
+                              value={customValues[cf.id] || ""}
+                              onChange={(e) =>
+                                setCustomValues((prev) => ({
+                                  ...prev,
+                                  [cf.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={`Enter ${cf.name}`}
+                              className="h-9 text-xs"
+                            />
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="px-5 py-3 border-t border-border bg-muted/10 flex-row items-center justify-between gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={requestClose}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!canSave}
+              onClick={handleSaveItem}
+            >
+              {saving ? "Saving..." : "Save Item"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Nested Modal: Create New Category */}
+      <Dialog open={createCategoryOpen} onOpenChange={setCreateCategoryOpen}>
+        <DialogContent className="max-w-sm p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-5 py-4 border-b border-border">
+            <DialogTitle className="text-sm font-bold">Create New Category</DialogTitle>
+          </DialogHeader>
+          <div className="p-5 space-y-2">
+            <Label className="text-xs font-medium text-muted-foreground">Category Name</Label>
+            <Input
+              autoFocus
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleCreateCategory();
+                }
+              }}
+              placeholder="Ex: VIP Parties"
+              className="h-10 text-xs"
+            />
+          </div>
+          <DialogFooter className="px-5 py-3 border-t border-border flex-row justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCreateCategoryOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!newCategoryName.trim()}
+              onClick={handleCreateCategory}
+            >
+              Add
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Nested Modal: View Barcode */}
+      <Dialog open={viewBarcodeOpen} onOpenChange={setViewBarcodeOpen}>
+        <DialogContent className="max-w-xs p-5 text-center space-y-3">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">Generated Barcode</DialogTitle>
+          </DialogHeader>
+          <div className="p-4 rounded-xl border border-border bg-white text-slate-900 space-y-2">
+            <div className="flex items-center justify-center gap-0.5 h-12">
+              {itemCode
+                .split("")
+                .concat(["1", "4", "2"])
+                .map((ch, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-block bg-slate-900 h-full"
+                    style={{
+                      width: `${(ch.charCodeAt(0) % 3) + 1}px`,
+                      marginRight: `${(idx % 2) + 1}px`,
+                    }}
+                  />
+                ))}
+            </div>
+            <p className="font-mono text-sm font-bold tracking-widest">{itemCode}</p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setViewBarcodeOpen(false)}
+          >
+            Close
+          </Button>
+        </DialogContent>
+      </Dialog>
+
+      {/* Side Panel: Find HSN Code */}
+      {findHsnOpen && (
+        <aside className="fixed inset-y-0 right-0 z-[80] w-80 sm:w-96 bg-background border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-150">
+          <div className="px-4 py-3.5 border-b border-border flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Barcode className="w-4 h-4 text-primary" />
+              <h3 className="text-sm font-bold">Find HSN Code</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFindHsnOpen(false)}
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-3 border-b border-border">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                autoFocus
+                value={hsnQuery}
+                onChange={(e) => setHsnQuery(e.target.value)}
+                placeholder="Search by HSN Code or Item Name"
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-border/60">
+            {hsnResults.length === 0 ? (
+              <p className="p-6 text-xs text-center text-muted-foreground">
+                No matching HSN codes found.
+              </p>
+            ) : (
+              hsnResults.map((rec) => (
+                <button
+                  key={rec.code}
+                  type="button"
+                  onClick={() => {
+                    setHsnCode(rec.code);
+                    if (gstOptionId === "none") {
+                      const match = GST_RATE_OPTIONS.find((g) => g.rate === rec.gstRate);
+                      if (match) setGstOptionId(match.id);
+                    }
+                    setFindHsnOpen(false);
+                    toast.success(`Selected HSN ${rec.code} (${rec.gstRate}% GST)`);
+                  }}
+                  className="w-full px-4 py-3 text-left hover:bg-primary/5 transition-colors space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-primary">
+                      {rec.code}
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      GST {rec.gstRate}%
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-foreground leading-snug">{rec.description}</p>
+                  <p className="text-[10px] text-muted-foreground">{rec.category}</p>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Side Panel: Find SAC Code */}
+      {findSacOpen && (
+        <aside className="fixed inset-y-0 right-0 z-[80] w-80 sm:w-96 bg-background border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-150">
+          <div className="px-4 py-3.5 border-b border-border flex items-center justify-between">
+            <h3 className="text-sm font-bold">SAC Code</h3>
+            <button
+              type="button"
+              onClick={() => setFindSacOpen(false)}
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-3 border-b border-border">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                autoFocus
+                value={sacQuery}
+                onChange={(e) => setSacQuery(e.target.value)}
+                placeholder="Search by SAC Code or Service Name"
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-border/60">
+            {!sacQuery.trim() ? (
+              <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 space-y-3">
+                <div className="w-14 h-14 rounded-xl bg-muted/40 flex items-center justify-center text-muted-foreground">
+                  <FileText className="w-7 h-7" />
+                </div>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Search by SAC Code or Service Name
+                </p>
+              </div>
+            ) : sacResults.length === 0 ? (
+              <p className="p-6 text-xs text-center text-muted-foreground">
+                No matching SAC codes found.
+              </p>
+            ) : (
+              sacResults.map((rec) => (
+                <button
+                  key={rec.code}
+                  type="button"
+                  onClick={() => {
+                    setSacCode(rec.code);
+                    if (gstOptionId === "none") {
+                      const match = GST_RATE_OPTIONS.find((g) => g.rate === rec.gstRate);
+                      if (match) setGstOptionId(match.id);
+                    }
+                    setFindSacOpen(false);
+                    toast.success(`Selected SAC ${rec.code} (${rec.gstRate}% GST)`);
+                  }}
+                  className="w-full px-4 py-3 text-left hover:bg-primary/5 transition-colors space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-primary">
+                      {rec.code}
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      GST {rec.gstRate}%
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-foreground leading-snug">{rec.description}</p>
+                  <p className="text-[10px] text-muted-foreground">{rec.category}</p>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Unsaved Changes Warning Dialog */}
+      <UnsavedChangesDialog
+        open={leaveConfirmOpen}
+        variant="warning"
+        title="Are you sure you want to leave this page?"
+        subtitle="All unsaved changes will be lost and cannot be recovered!"
+        leaveLabel="Leave"
+        stayLabel="Stay on Page"
+        enableSpaceLeave={false}
+        onLeave={() => {
+          const shouldOpenSettings = pendingOpenItemSettings;
+          setLeaveConfirmOpen(false);
+          setPendingOpenItemSettings(false);
+          onOpenChange(false);
+          if (shouldOpenSettings) {
+            onOpenItemSettings?.();
+          }
+        }}
+        onStay={() => {
+          setPendingOpenItemSettings(false);
+          setLeaveConfirmOpen(false);
+        }}
+      />
+    </>
+  );
+}
+
+function SearchableUnitField({
+  label,
+  placeholder,
+  value,
+  search,
+  onSearchChange,
+  dropdownOpen,
+  onDropdownOpenChange,
+  options,
+  onSelect,
+}: {
+  label: string;
+  placeholder?: string;
+  value?: MeasuringUnitOption;
+  search: string;
+  onSearchChange: (v: string) => void;
+  dropdownOpen: boolean;
+  onDropdownOpenChange: (open: boolean) => void;
+  options: MeasuringUnitOption[];
+  onSelect: (code: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        onDropdownOpenChange(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [dropdownOpen, onDropdownOpenChange]);
+
+  return (
+    <div className="space-y-1.5" ref={ref}>
+      <Label className="text-[11px] font-medium">{label}</Label>
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Input
+          value={dropdownOpen ? search : value?.label || ""}
+          placeholder={placeholder || "Select Unit"}
+          onFocus={() => {
+            onSearchChange("");
+            onDropdownOpenChange(true);
+          }}
+          onChange={(e) => {
+            onSearchChange(e.target.value);
+            if (!dropdownOpen) onDropdownOpenChange(true);
+          }}
+          className="h-9 pl-8 pr-8 text-xs"
+        />
+        <button
+          type="button"
+          onClick={() => onDropdownOpenChange(!dropdownOpen)}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+        >
+          <ChevronDown className="w-4 h-4" />
+        </button>
+
+        {dropdownOpen && (
+          <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-border bg-popover shadow-lg max-h-52 overflow-y-auto divide-y divide-border/40">
+            {options.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-center text-muted-foreground">
+                No matching unit
+              </p>
+            ) : (
+              options.map((u) => (
+                <button
+                  key={u.code}
+                  type="button"
+                  onClick={() => {
+                    onSelect(u.code);
+                    onSearchChange("");
+                    onDropdownOpenChange(false);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2 text-xs text-left hover:bg-primary/5 transition-colors",
+                    value?.code === u.code && "bg-primary/10 text-primary font-semibold"
+                  )}
+                >
+                  {u.label}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

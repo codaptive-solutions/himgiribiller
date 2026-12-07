@@ -131,12 +131,261 @@ export function useWatermarkSettings(orgId?: string | null) {
   });
 }
 
+export interface InvoiceCustomFieldDef {
+  id: string;
+  name: string;
+  enabled: boolean;
+}
+
+export interface PartyCustomFieldDef {
+  id: string;
+  name: string;
+}
+
+export type StockValueCalculationMode =
+  | "purchase_with_tax"
+  | "purchase_without_tax"
+  | "sales_with_tax"
+  | "sales_without_tax";
+
+export interface ItemBasicSettingsValue {
+  stockValueCalculation: StockValueCalculationMode;
+  enableBatching: boolean;
+  alertBeforeExpiry: boolean;
+  expiryAlertDays: number;
+  expiryAlertUnit: "30 Days" | "60 Days" | "90 Days";
+  enableSerialNumber: boolean;
+  serialFieldName: string;
+  enableMrp: boolean;
+  showDiscountOnMrpPreview: boolean;
+  enableWholesalePrice: boolean;
+  enablePartyWiseItemPrice: boolean;
+}
+
+export interface InvoiceQuickSettingsValue {
+  invoiceDetails: {
+    enablePrefixSequence: boolean;
+    invoicePrefix: string;
+    sequenceNumber: number;
+    industryType: string;
+    suggestedFields: {
+      poNumber: boolean;
+      ewayBillNumber: boolean;
+      vehicleNumber: boolean;
+    };
+    customFields: InvoiceCustomFieldDef[];
+  };
+  partyDetails: {
+    customFields: PartyCustomFieldDef[];
+    smartGreetings?: {
+      invoiceMilestonesEnabled: boolean;
+      invoiceMilestoneTemplate: string;
+      birthdayWishesEnabled: boolean;
+      birthdayWishTemplate: string;
+    };
+  };
+  itemTableDetails: {
+    showPurchasePrice: boolean;
+    showItemImage: boolean;
+    showPriceHistory: boolean;
+    restrictOutOfStock: boolean;
+    fixedColumns: {
+      hsn: boolean;
+      discount: boolean;
+      tax: boolean;
+    };
+    customColumns: InvoiceCustomFieldDef[];
+    itemCustomFields?: PartyCustomFieldDef[];
+    itemBasicSettings?: ItemBasicSettingsValue;
+  };
+}
+
+export const DEFAULT_INVOICE_QUICK_SETTINGS: InvoiceQuickSettingsValue = {
+  invoiceDetails: {
+    enablePrefixSequence: false,
+    invoicePrefix: "",
+    sequenceNumber: 1,
+    industryType: "",
+    suggestedFields: {
+      poNumber: false,
+      ewayBillNumber: false,
+      vehicleNumber: false,
+    },
+    customFields: [],
+  },
+  partyDetails: {
+    customFields: [],
+    smartGreetings: {
+      invoiceMilestonesEnabled: false,
+      invoiceMilestoneTemplate:
+        "Hey , {{MilestoneMessage}} with {{YourBusinessName}} — thank you, {{PartyName}}! 🎉 {ViewInvoiceLink}",
+      birthdayWishesEnabled: false,
+      birthdayWishTemplate:
+        "Happy Birthday, {{Party Name}}! 🎂 Wishing you success & smiles.",
+    },
+  },
+  itemTableDetails: {
+    showPurchasePrice: true,
+    showItemImage: false,
+    showPriceHistory: false,
+    restrictOutOfStock: false,
+    fixedColumns: {
+      hsn: true,
+      discount: true,
+      tax: true,
+    },
+    customColumns: [],
+    itemCustomFields: [],
+    itemBasicSettings: {
+      stockValueCalculation: "purchase_with_tax",
+      enableBatching: false,
+      alertBeforeExpiry: true,
+      expiryAlertDays: 30,
+      expiryAlertUnit: "30 Days",
+      enableSerialNumber: false,
+      serialFieldName: "IMEI/Serial No",
+      enableMrp: false,
+      showDiscountOnMrpPreview: true,
+      enableWholesalePrice: false,
+      enablePartyWiseItemPrice: false,
+    },
+  },
+};
+
 export function useUpdateWatermarkSettings(orgId?: string | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (value: WatermarkSettingsValue) => upsertStoreSetting(orgId, "watermark", value),
     onSuccess: (data) => {
       qc.setQueryData(["store-setting", orgId || "local", "watermark"], data);
+      qc.invalidateQueries({ queryKey: ["store-setting"] });
+    },
+  });
+}
+
+export function useInvoiceQuickSettings(orgId?: string | null) {
+  return useQuery({
+    queryKey: ["store-setting", orgId || "local", "invoice_quick_settings"],
+    queryFn: async () => {
+      const raw = await fetchStoreSetting(
+        orgId,
+        "invoice_quick_settings",
+        DEFAULT_INVOICE_QUICK_SETTINGS
+      );
+      return {
+        invoiceDetails: {
+          ...DEFAULT_INVOICE_QUICK_SETTINGS.invoiceDetails,
+          ...raw.invoiceDetails,
+          suggestedFields: {
+            ...DEFAULT_INVOICE_QUICK_SETTINGS.invoiceDetails.suggestedFields,
+            ...(raw.invoiceDetails?.suggestedFields || {}),
+          },
+          customFields: Array.isArray(raw.invoiceDetails?.customFields)
+            ? raw.invoiceDetails.customFields
+            : [],
+        },
+        partyDetails: {
+          ...DEFAULT_INVOICE_QUICK_SETTINGS.partyDetails,
+          ...raw.partyDetails,
+          customFields: Array.isArray(raw.partyDetails?.customFields)
+            ? raw.partyDetails.customFields
+            : [],
+          smartGreetings: {
+            ...DEFAULT_INVOICE_QUICK_SETTINGS.partyDetails.smartGreetings!,
+            ...(raw.partyDetails?.smartGreetings || {}),
+          },
+        },
+        itemTableDetails: {
+          ...DEFAULT_INVOICE_QUICK_SETTINGS.itemTableDetails,
+          ...raw.itemTableDetails,
+          fixedColumns: {
+            ...DEFAULT_INVOICE_QUICK_SETTINGS.itemTableDetails.fixedColumns,
+            ...(raw.itemTableDetails?.fixedColumns || {}),
+          },
+          customColumns: Array.isArray(raw.itemTableDetails?.customColumns)
+            ? raw.itemTableDetails.customColumns
+            : [],
+          itemCustomFields: Array.isArray(raw.itemTableDetails?.itemCustomFields)
+            ? raw.itemTableDetails.itemCustomFields
+            : [],
+          itemBasicSettings: {
+            ...DEFAULT_INVOICE_QUICK_SETTINGS.itemTableDetails.itemBasicSettings!,
+            ...(raw.itemTableDetails?.itemBasicSettings || {}),
+          },
+        },
+      };
+    },
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdateInvoiceQuickSettings(orgId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (value: InvoiceQuickSettingsValue) =>
+      upsertStoreSetting(orgId, "invoice_quick_settings", value),
+    onSuccess: (data) => {
+      qc.setQueryData(["store-setting", orgId || "local", "invoice_quick_settings"], data);
+      qc.invalidateQueries({ queryKey: ["store-setting"] });
+    },
+  });
+}
+
+export interface BankAccountRecord {
+  id: string;
+  accountName: string;
+  openingBalance: string;
+  asOfDate: string;
+  hasBankDetails: boolean;
+  accountNumber?: string;
+  ifscCode?: string;
+  bankName?: string;
+  branchName?: string;
+  accountHolderName?: string;
+  upiId?: string;
+}
+
+export function useBankAccounts(orgId?: string | null) {
+  return useQuery({
+    queryKey: ["store-setting", orgId || "local", "bank_accounts"],
+    queryFn: () => fetchStoreSetting<BankAccountRecord[]>(orgId, "bank_accounts", []),
+  });
+}
+
+export function useSaveBankAccounts(orgId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (accounts: BankAccountRecord[]) =>
+      upsertStoreSetting(orgId, "bank_accounts", accounts),
+    onSuccess: (data) => {
+      qc.setQueryData(["store-setting", orgId || "local", "bank_accounts"], data);
+      qc.invalidateQueries({ queryKey: ["store-setting"] });
+    },
+  });
+}
+
+export interface InvoiceSignatureValue {
+  dataUrl: string | null;
+  fileName?: string;
+}
+
+export function useInvoiceSignature(orgId?: string | null) {
+  return useQuery({
+    queryKey: ["store-setting", orgId || "local", "invoice_signature"],
+    queryFn: () =>
+      fetchStoreSetting<InvoiceSignatureValue>(orgId, "invoice_signature", {
+        dataUrl: null,
+      }),
+  });
+}
+
+export function useSaveInvoiceSignature(orgId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (value: InvoiceSignatureValue) =>
+      upsertStoreSetting(orgId, "invoice_signature", value),
+    onSuccess: (data) => {
+      qc.setQueryData(["store-setting", orgId || "local", "invoice_signature"], data);
       qc.invalidateQueries({ queryKey: ["store-setting"] });
     },
   });

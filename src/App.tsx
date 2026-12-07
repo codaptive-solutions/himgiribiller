@@ -14,6 +14,7 @@ import Auth from "@/pages/Auth";
 import Onboarding from "@/pages/Onboarding";
 import Dashboard from "@/pages/Dashboard";
 import Sales from "@/pages/Sales";
+import CreateSalesInvoice from "@/pages/CreateSalesInvoice";
 import Purchases from "@/pages/Purchases";
 import NetworkHub from "@/pages/NetworkHub";
 import LiveOrders from "@/pages/LiveOrders";
@@ -69,6 +70,14 @@ export default function App() {
                         <BillerShell>
                           <Sales />
                         </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/sales/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice />
                       </ProtectedRoute>
                     }
                   />

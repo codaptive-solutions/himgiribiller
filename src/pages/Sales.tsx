@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
 import type { BusinessDocument, DocumentType } from "@/types/documents";
@@ -27,6 +28,7 @@ const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
 ];
 
 export default function Sales() {
+  const navigate = useNavigate();
   const { org, orgId } = useOrganization();
   const [activeTab, setActiveTab] = useState<DocumentType>("sales_invoice");
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
@@ -109,9 +111,18 @@ export default function Sales() {
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Excel
           </Button>
-          <Button size="sm" onClick={() => setEditorOpen(true)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              if (activeTab === "sales_invoice") {
+                navigate("/sales/create");
+              } else {
+                setEditorOpen(true);
+              }
+            }}
+          >
             <FilePlus2 className="w-3.5 h-3.5" />
-            Create Document
+            {activeTab === "sales_invoice" ? "Create Sales Invoice" : "Create Document"}
           </Button>
         </div>
       </div>

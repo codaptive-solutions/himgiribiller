@@ -8,6 +8,19 @@ export default defineConfig({
     host: "::",
     port: 8080,
     hmr: { overlay: false },
+    proxy: {
+      "/api/tally-gst": {
+        target: "https://tallysolutions.com",
+        changeOrigin: true,
+        rewrite: () => "/wp-content/themes/tally/api/gstin-serach-api.php",
+        headers: {
+          Referer: "https://tallysolutions.com/business-tools-templates/gstin-verification-search/",
+          Origin: "https://tallysolutions.com",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        },
+      },
+    },
   },
   plugins: [
     react(),
