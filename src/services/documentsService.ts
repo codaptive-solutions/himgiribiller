@@ -7,6 +7,7 @@ import type {
 } from "@/types/documents";
 import { productsService } from "@/services/productsService";
 import { partiesService } from "@/services/partiesService";
+import { inwardRequestsService } from "@/services/inwardRequestsService";
 import { enqueueOfflineAction } from "@/utils/offlineQueue";
 import { pushStockDeltasToStockflow } from "@/lib/stockflowInventorySync";
 import {
@@ -231,8 +232,14 @@ export const documentsService = {
 
   async saveDocument(
     doc: Omit<BusinessDocument, "id"> & { id?: string },
-    userId?: string
-  ): Promise<BusinessDocument> {
+    userId?: string,
+    options?: {
+      createInwardRequest?: boolean;
+      skipInwardRequest?: boolean;
+      isPrimarySeller?: boolean;
+      catalogProducts?: Awaited<ReturnType<typeof productsService.list>>;
+    }
+  ): Promise<BusinessDocument & { inwardRequestNumber?: string }> {
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
     if (isOffline || !isSupabaseConfigured) {
       await enqueueOfflineAction("SAVE_DOCUMENT", doc.organizationId, doc);
@@ -334,6 +341,11 @@ export const documentsService = {
         console.error("[documentsService] Failed inserting document_items:", itemsErr.message);
       }
 
+      const shouldDeferToInward =
+        doc.docType === "purchase_invoice" &&
+        options?.createInwardRequest === true &&
+        !options?.skipInwardRequest;
+
       // Stock impact for Sales / Purchases / Returns
       const stockMultiplier =
         doc.docType === "sales_invoice" || doc.docType === "purchase_return"
@@ -342,8 +354,32 @@ export const documentsService = {
           ? 1
           : 0;
 
-      if (stockMultiplier !== 0) {
-        for (const it of doc.items) {
+      if (shouldDeferToInward) {
+        const catalog =
+          options?.catalogProducts ||
+          (await productsService.list(doc.organizationId).catch(() => []));
+        const createdInward = await inwardRequestsService
+          .createFromPurchaseDocument(
+            {
+              ...doc,
+              id: savedRow.id,
+              documentNumber,
+              created_at: savedRow.created_at,
+            },
+            catalog,
+            Boolean(options?.isPrimarySeller),
+            userId
+          )
+          .catch((err) => {
+            console.warn("[documentsService] Inward request creation notice:", err);
+            return null;
+          });
+        if (createdInward) {
+          (savedRow as any).__inwardRequestNumber = createdInward.request_number;
+        }
+      } else if (stockMultiplier !== 0) {
+        const physicalItems = doc.items.filter((it) => it.itemKind !== "service");
+        for (const it of physicalItems) {
           if (it.productId && it.quantity > 0) {
             await productsService.adjustStock(
               doc.organizationId,
@@ -352,11 +388,11 @@ export const documentsService = {
             );
           }
         }
-        // Best-effort two-way sync to Stockflow finished ladders for primary seller
+        // Best-effort two-way sync to Stockflow tracked items for primary seller
         void pushStockDeltasToStockflow(
           doc.organizationId,
           doc.docType,
-          doc.items,
+          physicalItems,
           documentNumber
         );
       }
@@ -384,11 +420,12 @@ export const documentsService = {
       );
     }
 
-    const result: BusinessDocument = {
+    const result: BusinessDocument & { inwardRequestNumber?: string } = {
       ...doc,
       id: savedRow.id,
       documentNumber,
       created_at: savedRow.created_at,
+      inwardRequestNumber: (savedRow as any).__inwardRequestNumber,
     };
 
     notifyDocumentChange(doc.organizationId, doc.docType, "save");

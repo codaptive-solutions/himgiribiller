@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FilePlus2, Receipt, Trash2 } from "lucide-react";
+import { ClipboardCheck, FilePlus2, Receipt, Trash2 } from "lucide-react";
 
 export default function Purchases() {
   const navigate = useNavigate();
@@ -63,10 +63,16 @@ export default function Purchases() {
             Includes bills auto-inwarded from the B2B Network and manual supplier invoices.
           </p>
         </div>
-        <Button size="sm" onClick={() => navigate("/purchases/create")}>
-          <FilePlus2 className="w-3.5 h-3.5" />
-          Create Purchase Invoice
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => navigate("/inward-requests")}>
+            <ClipboardCheck className="w-3.5 h-3.5 text-primary" />
+            Inward Requests
+          </Button>
+          <Button size="sm" onClick={() => navigate("/purchases/create")}>
+            <FilePlus2 className="w-3.5 h-3.5" />
+            Create Purchase Invoice
+          </Button>
+        </div>
       </div>
 
       <Card>

@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useNetworkInvoices } from "@/hooks/useNetworkInvoices";
 import { useStockflowInventorySync } from "@/hooks/useStockflowInventorySync";
+import { inwardRequestsService } from "@/services/inwardRequestsService";
 import { NetworkInboxDrawer } from "@/components/network/NetworkInboxDrawer";
 import { NetworkInvoiceReviewModal } from "@/components/network/NetworkInvoiceReviewModal";
 import { getOfflineQueueCount } from "@/utils/offlineQueue";
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 import {
   Bell,
   Building2,
+  ClipboardCheck,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -50,6 +52,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
   } = useNetworkInvoices();
 
   const [offlineCount, setOfflineCount] = useState(0);
+  const [pendingInwardCount, setPendingInwardCount] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true
@@ -81,6 +84,22 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     };
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!org?.id) {
+      setPendingInwardCount(0);
+      return;
+    }
+    const loadPendingInward = () => {
+      inwardRequestsService
+        .list(org.id)
+        .then((rows) => setPendingInwardCount(rows.filter((r) => r.status === "pending").length))
+        .catch(() => {});
+    };
+    loadPendingInward();
+    window.addEventListener("himgiri_inward_changed", loadPendingInward);
+    return () => window.removeEventListener("himgiri_inward_changed", loadPendingInward);
+  }, [org?.id]);
+
   const navItems = [
     { to: "/", label: "Dashboard", shortLabel: "Home", icon: LayoutDashboard },
     { to: "/sales", label: "Sales & GST", shortLabel: "Sales", icon: FileText },
@@ -89,7 +108,8 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     ...(isPrimarySeller
       ? [{ to: "/live-orders", label: "Live Store Orders", shortLabel: "Orders", icon: Radio }]
       : []),
-    { to: "/items", label: "Ladder Catalog", shortLabel: "Catalog", icon: Package },
+    { to: "/items", label: "Catalog & Stock", shortLabel: "Catalog", icon: Package },
+    { to: "/inward-requests", label: "Inward Requests", shortLabel: "Inward", icon: ClipboardCheck, badge: pendingInwardCount },
     { to: "/parties", label: "Parties & Khata", shortLabel: "Parties", icon: Users },
     { to: "/eway-bill", label: "e-Way Bills", shortLabel: "E-Way", icon: Truck },
     { to: "/settings", label: "Branding & Keys", shortLabel: "Settings", icon: Settings },

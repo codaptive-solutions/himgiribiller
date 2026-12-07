@@ -4,7 +4,12 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
-import { productsService, type ProductRecord } from "@/services/productsService";
+import {
+  productsService,
+  resolveProductItemKind,
+  type ProductItemKind,
+  type ProductRecord,
+} from "@/services/productsService";
 import type { DocumentLineItem, DocumentStatus } from "@/types/documents";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
@@ -104,6 +109,8 @@ const PAYMENT_MODES = [
 interface DraftInvoiceLine {
   id: string;
   productId?: string;
+  itemKind?: ProductItemKind;
+  trackInStockflow?: boolean;
   productName: string;
   hsn: string;
   quantity: number;
@@ -256,8 +263,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const isSales = mode === "sales";
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { org, orgId } = useOrganization();
+  const { org, orgId, isPrimarySeller } = useOrganization();
   const [savingAction, setSavingAction] = useState<null | "save" | "save_and_new">(null);
+  const [requireInwardRequest, setRequireInwardRequest] = useState(true);
   const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
   const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
   const { data: savedSignature } = useInvoiceSignature(orgId);
@@ -773,6 +781,10 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
           next.push({
             id: `line-${entry.product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             productId: entry.product.id,
+            itemKind: resolveProductItemKind(entry.product),
+            trackInStockflow: Boolean(
+              entry.product.track_in_stockflow || entry.product.stockflow_item_id
+            ),
             productName: entry.product.name,
             hsn:
               entry.product.hsn_code ||
@@ -891,6 +903,10 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         sku: matchedProduct?.sku || "",
         barcode: matchedProduct?.barcode || "",
         hsn: line.hsn,
+        itemKind: line.itemKind || resolveProductItemKind(matchedProduct),
+        trackInStockflow:
+          line.trackInStockflow ??
+          Boolean(matchedProduct?.track_in_stockflow || matchedProduct?.stockflow_item_id),
         quantity: line.quantity,
         unit: line.unit,
         rate: line.rate,
@@ -985,10 +1001,22 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               : undefined,
           created_at: new Date().toISOString(),
         },
-        user?.id
+        user?.id,
+        {
+          createInwardRequest: isPurchase && requireInwardRequest,
+          skipInwardRequest: isPurchase && !requireInwardRequest,
+          isPrimarySeller,
+          catalogProducts: products,
+        }
       );
 
-      toast.success(`${modeConfig.label} #${saved.documentNumber} saved`);
+      if (saved.inwardRequestNumber) {
+        toast.success(
+          `${modeConfig.label} #${saved.documentNumber} saved • Inward Request #${saved.inwardRequestNumber} created for QC`
+        );
+      } else {
+        toast.success(`${modeConfig.label} #${saved.documentNumber} saved`);
+      }
 
       if (action === "save_and_new") {
         await resetForNewInvoice(saved.documentNumber);
@@ -2691,6 +2719,24 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           </button>
                         )}
                       </div>
+
+                      {isPurchase && (
+                        <label className="flex items-start gap-2 pt-2 border-t border-border/60 cursor-pointer text-[11px] text-muted-foreground">
+                          <Checkbox
+                            checked={requireInwardRequest}
+                            onCheckedChange={(checked) =>
+                              setRequireInwardRequest(Boolean(checked))
+                            }
+                            className="mt-0.5"
+                          />
+                          <span>
+                            <strong className="text-foreground">
+                              Create Inward Request for QC Approval
+                            </strong>{" "}
+                            (recommended for components &amp; raw materials before updating warehouse stock)
+                          </span>
+                        </label>
+                      )}
                     </div>
                   )}
 

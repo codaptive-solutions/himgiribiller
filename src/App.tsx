@@ -19,6 +19,7 @@ import Purchases from "@/pages/Purchases";
 import NetworkHub from "@/pages/NetworkHub";
 import LiveOrders from "@/pages/LiveOrders";
 import Items from "@/pages/Items";
+import InwardRequests from "@/pages/InwardRequests";
 import Parties from "@/pages/Parties";
 import CustomerLedger from "@/pages/CustomerLedger";
 import EwayBillHub from "@/pages/EwayBillHub";
@@ -149,6 +150,16 @@ export default function App() {
                       <ProtectedRoute>
                         <BillerShell>
                           <Items />
+                        </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/inward-requests"
+                    element={
+                      <ProtectedRoute>
+                        <BillerShell>
+                          <InwardRequests />
                         </BillerShell>
                       </ProtectedRoute>
                     }

@@ -1,6 +1,44 @@
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { inferLadderHsn } from "@/utils/bundlePricing";
 
+export type ProductItemKind =
+  | "finished"
+  | "assembly"
+  | "component"
+  | "raw_material"
+  | "general"
+  | "service";
+
+export const PRODUCT_ITEM_KIND_LABELS: Record<ProductItemKind, string> = {
+  finished: "Finished Ladder",
+  assembly: "Ladder Assembly",
+  component: "Component",
+  raw_material: "Raw Material",
+  general: "Non-Ladder / General",
+  service: "Service",
+};
+
+export function resolveProductItemKind(
+  product?: Partial<Pick<ProductRecord, "item_kind" | "category" | "steps" | "stockflow_item_id">> | null
+): ProductItemKind {
+  if (product?.item_kind) return product.item_kind;
+  const cat = (product?.category || "").trim().toLowerCase();
+  if (cat === "services" || cat === "service") return "service";
+  if (cat.includes("component") || cat.includes("spare") || cat.includes("fitting")) return "component";
+  if (cat.includes("raw")) return "raw_material";
+  if (product?.steps != null || product?.stockflow_item_id) return "finished";
+  if (cat.includes("ladder")) return "finished";
+  return "general";
+}
+
+export function isLadderItemKind(kind?: ProductItemKind | null): boolean {
+  return kind === "finished" || kind === "assembly";
+}
+
+export function isComponentOrRawKind(kind?: ProductItemKind | null): boolean {
+  return kind === "component" || kind === "raw_material";
+}
+
 export interface ProductRecord {
   id: string;
   org_id: string;
@@ -9,6 +47,8 @@ export interface ProductRecord {
   barcode: string;
   hsn_code: string;
   category: string;
+  item_kind?: ProductItemKind;
+  track_in_stockflow?: boolean;
   material: string;
   steps?: number | null;
   unit: string;
@@ -79,13 +119,16 @@ export const productsService = {
     orgId: string,
     input: Partial<ProductRecord> & { name: string }
   ): Promise<ProductRecord> {
+    const resolvedKind = input.item_kind || resolveProductItemKind(input);
     const payload = {
       org_id: orgId,
       name: input.name.trim(),
       sku: input.sku || `HL-${Date.now().toString(36).toUpperCase()}`,
       barcode: input.barcode || "",
       hsn_code: input.hsn_code || inferLadderHsn(input.name, input.material),
-      category: input.category || "Ladders",
+      category: input.category || (resolvedKind === "service" ? "Services" : isLadderItemKind(resolvedKind) ? "Ladders" : "General"),
+      item_kind: resolvedKind,
+      track_in_stockflow: Boolean(input.track_in_stockflow || input.stockflow_item_id),
       material: input.material || "",
       steps: input.steps ?? null,
       unit: (input.unit || "PCS").toUpperCase(),
@@ -95,8 +138,9 @@ export const productsService = {
       selling_price: Number(input.selling_price || 0),
       mrp: Number(input.mrp || input.selling_price || 0),
       gst_rate: Number(input.gst_rate ?? 18),
-      stock_quantity: Number(input.stock_quantity || 0),
+      stock_quantity: resolvedKind === "service" ? 0 : Number(input.stock_quantity || 0),
       low_stock_alert: Number(input.low_stock_alert ?? 5),
+      stockflow_item_id: input.stockflow_item_id ?? null,
       is_active: true,
     };
 

@@ -172,4 +172,92 @@ describe("Stockflow Finished Ladder Inventory Sync", () => {
       )
     ).toEqual({ sellingPrice: 4950, purchasePrice: 3800, mrp: 6999 });
   });
+
+  it("classifies synced components/raw materials without forcing ladder steps", () => {
+    const sfComponent: StockflowFinishedItem = {
+      id: "sf-comp-1",
+      sku: "CMP-RUB-SHOE",
+      name: "Non-Slip Rubber Shoe Cap",
+      kind: "component",
+      unit: "PCS",
+      available_stock: 500,
+      reserved_stock: 50,
+      min_stock: 100,
+      approved: true,
+    };
+
+    const payload = buildStockflowProductPayload("org-1", sfComponent);
+    expect(payload.item_kind).toBe("component");
+    expect(payload.track_in_stockflow).toBe(true);
+    expect(payload.steps).toBeNull();
+    expect(payload.category).toBe("Components & Parts");
+    expect(payload.stock_quantity).toBe(450);
+  });
+
+  it("skips services and untracked general items when building StockFlow deltas", () => {
+    const mixedLines = [
+      {
+        id: "l-1",
+        productId: "prod-1",
+        productName: "5-Step Ladder",
+        sku: "HM-ALU-5",
+        itemKind: "finished" as const,
+        trackInStockflow: true,
+        quantity: 2,
+        unit: "PCS",
+        rate: 1500,
+        discountPercent: 0,
+        discountAmount: 0,
+        taxRate: 18,
+        taxableAmount: 3000,
+        cgstAmount: 270,
+        sgstAmount: 270,
+        igstAmount: 0,
+        lineTotal: 3540,
+      },
+      {
+        id: "l-2",
+        productId: "prod-srv",
+        productName: "Freight Delivery Service",
+        sku: "SRV-FREIGHT",
+        itemKind: "service" as const,
+        trackInStockflow: false,
+        quantity: 1,
+        unit: "NOS",
+        rate: 500,
+        discountPercent: 0,
+        discountAmount: 0,
+        taxRate: 18,
+        taxableAmount: 500,
+        cgstAmount: 45,
+        sgstAmount: 45,
+        igstAmount: 0,
+        lineTotal: 590,
+      },
+      {
+        id: "l-3",
+        productId: "prod-gen",
+        productName: "Biller-Only Packing Tape",
+        sku: "GEN-TAPE",
+        itemKind: "general" as const,
+        trackInStockflow: false,
+        quantity: 5,
+        unit: "ROL",
+        rate: 40,
+        discountPercent: 0,
+        discountAmount: 0,
+        taxRate: 18,
+        taxableAmount: 200,
+        cgstAmount: 18,
+        sgstAmount: 18,
+        igstAmount: 0,
+        lineTotal: 236,
+      },
+    ];
+
+    const deltas = buildStockDeltasForDocument("sales_invoice", mixedLines, "INV-2026-099");
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0].sku).toBe("HM-ALU-5");
+    expect(deltas[0].delta).toBe(-2);
+  });
 });

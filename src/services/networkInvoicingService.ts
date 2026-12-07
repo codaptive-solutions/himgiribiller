@@ -736,7 +736,8 @@ export const networkInvoicingService = {
         terms: inv.terms,
         created_at: nowIso,
       },
-      userId
+      userId,
+      { skipInwardRequest: true }
     );
 
     notifyStockUpdated(recipientOrg.id);

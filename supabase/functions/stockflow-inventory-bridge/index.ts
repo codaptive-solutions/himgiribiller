@@ -8,6 +8,70 @@ const corsHeaders = {
 };
 
 const FINISHED_KINDS = new Set(["finished", "assembly"]);
+const SYNCABLE_KINDS = new Set(["finished", "assembly", "component", "raw_material"]);
+
+function normalizeStockflowKind(
+  kind?: string | null
+): "finished" | "assembly" | "component" | "raw_material" {
+  const clean = String(kind || "").trim().toLowerCase();
+  if (clean === "assembly") return "assembly";
+  if (clean === "component") return "component";
+  if (clean === "raw_material") return "raw_material";
+  return "finished";
+}
+
+function mapBillerKindToStockflowKind(
+  kind?: string | null
+): "finished" | "assembly" | "component" | "raw_material" {
+  const clean = String(kind || "").trim().toLowerCase();
+  if (clean === "finished" || clean === "assembly" || clean === "component" || clean === "raw_material") {
+    return clean;
+  }
+  return "component";
+}
+
+async function applyStockflowLedgerMutation(
+  stockflowClient: any,
+  sfItem: { id: string; available_stock?: number | null },
+  delta: number,
+  opts: { reason: string; reference?: string; source?: string }
+): Promise<{ ok: boolean; nextAvailable: number; error?: string }> {
+  const currentAvail = Number(sfItem.available_stock || 0);
+  const absQty = Math.abs(Number(delta.toFixed(2)));
+  if (absQty <= 0) return { ok: true, nextAvailable: currentAvail };
+
+  const txnType = delta > 0 ? "receive" : "issue";
+  const { error: rpcErr } = await stockflowClient.rpc("post_stock_transaction", {
+    _item_id: sfItem.id,
+    _quantity: absQty,
+    _type: txnType,
+    _reason: opts.reason,
+    _reference: opts.reference || null,
+    _source: opts.source || "himgiribiller",
+  });
+
+  if (rpcErr) {
+    // Fallback only if post_stock_transaction is unavailable or rejects negative issue
+    const nextAvail = Math.max(0, Number((currentAvail + delta).toFixed(2)));
+    const { error: fallbackErr } = await stockflowClient
+      .from("items")
+      .update({ available_stock: nextAvail, updated_at: new Date().toISOString() })
+      .eq("id", sfItem.id);
+    if (fallbackErr) {
+      return { ok: false, nextAvailable: currentAvail, error: rpcErr.message || fallbackErr.message };
+    }
+    return { ok: true, nextAvailable: nextAvail };
+  }
+
+  const { data: refreshed } = await stockflowClient
+    .from("items")
+    .select("available_stock")
+    .eq("id", sfItem.id)
+    .maybeSingle();
+
+  const nextAvail = Number(refreshed?.available_stock ?? Math.max(0, currentAvail + delta));
+  return { ok: true, nextAvailable: nextAvail };
+}
 
 function json(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -281,14 +345,23 @@ async function upsertSingleStockflowItem(
   resolvedPricing?: { sellingPrice: number; purchasePrice: number; mrp: number }
 ): Promise<"created" | "updated"> {
   const existing = findMatchingProduct(sfItem, existingProducts);
+  const itemKind = normalizeStockflowKind(sfItem.kind);
+  const isLadder = FINISHED_KINDS.has(itemKind);
   const sellableStock = computeSellableStock(sfItem.available_stock, sfItem.reserved_stock);
   const reservedStock = Math.max(0, Number(sfItem.reserved_stock || 0));
   const minStock = Math.max(0, Number(sfItem.min_stock || 0));
-  const material = existing?.material || inferMaterial(sfItem.name, sfItem.model, sfItem.variant);
-  const steps = existing?.steps ?? inferSteps(sfItem.name, sfItem.variant);
+  const material = isLadder
+    ? existing?.material || inferMaterial(sfItem.name, sfItem.model, sfItem.variant)
+    : existing?.material || "";
+  const steps = isLadder ? existing?.steps ?? inferSteps(sfItem.name, sfItem.variant) : null;
   const resolvedSell = resolvedPricing?.sellingPrice || 0;
   const resolvedBuy = resolvedPricing?.purchasePrice || 0;
   const resolvedMrp = resolvedPricing?.mrp || 0;
+  const defaultCategory = isLadder
+    ? "Step Ladders"
+    : itemKind === "raw_material"
+    ? "Raw Materials"
+    : "Components & Parts";
 
   if (existing) {
     const nextSellingPrice =
@@ -304,7 +377,9 @@ async function upsertSingleStockflowItem(
         name: sfItem.name,
         sku: sfItem.sku || existing.sku || "",
         unit: existing.unit || normalizeUnit(sfItem.unit),
-        category: categoryName || existing.category || "Step Ladders",
+        category: categoryName || existing.category || defaultCategory,
+        item_kind: itemKind,
+        track_in_stockflow: true,
         material,
         steps,
         purchase_price: nextPurchasePrice,
@@ -331,7 +406,9 @@ async function upsertSingleStockflowItem(
     sku: sfItem.sku || "",
     barcode: "",
     hsn_code: inferHsn(sfItem.name, material),
-    category: categoryName || "Step Ladders",
+    category: categoryName || defaultCategory,
+    item_kind: itemKind,
+    track_in_stockflow: true,
     material,
     steps,
     unit: normalizeUnit(sfItem.unit),
@@ -390,7 +467,7 @@ serve(async (req) => {
       const targetId = rec?.id || oldRec?.id;
       if (!targetId) return json({ error: "Missing Stockflow item record id" }, 400);
 
-      if (eventType === "DELETE" || !rec || !FINISHED_KINDS.has(String(rec.kind || "").toLowerCase())) {
+      if (eventType === "DELETE" || !rec || !SYNCABLE_KINDS.has(String(rec.kind || "").toLowerCase())) {
         await billerAdmin
           .from("products")
           .update({
@@ -417,7 +494,9 @@ serve(async (req) => {
             })
           : undefined
       );
-      const pricing = resolvePricingForItem(rec, martProducts, mappings);
+      const pricing = FINISHED_KINDS.has(String(rec.kind || "").toLowerCase())
+        ? resolvePricingForItem(rec, martProducts, mappings)
+        : extractPricingFromSpecs(rec.specifications, rec.description);
 
       const mode = await upsertSingleStockflowItem(
         billerAdmin,
@@ -472,7 +551,12 @@ serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    if (action === "pull_finished_ladders") {
+    if (action === "pull_finished_ladders" || action === "pull_all_inventory") {
+      const targetKinds =
+        action === "pull_finished_ladders" && parsedBody.onlyLadders === true
+          ? ["finished", "assembly"]
+          : ["finished", "assembly", "component", "raw_material"];
+
       const [
         { data: sfItems, error: sfErr },
         { data: sfCategories },
@@ -484,7 +568,7 @@ serve(async (req) => {
           .select(
             "id, sku, name, kind, unit, available_stock, reserved_stock, min_stock, approved, category_id, model, variant, specifications, description"
           )
-          .in("kind", ["finished", "assembly"])
+          .in("kind", targetKinds)
           .eq("approved", true)
           .order("name", { ascending: true }),
         stockflowClient.from("categories").select("id, name"),
@@ -505,11 +589,9 @@ serve(async (req) => {
 
       for (const item of (sfItems || []) as StockflowItemRow[]) {
         const categoryName = item.category_id ? categoryMap.get(item.category_id) || null : null;
-        const pricing = resolvePricingForItem(
-          item,
-          pricingCtx.martProducts,
-          pricingCtx.mappings
-        );
+        const pricing = FINISHED_KINDS.has(String(item.kind || "").toLowerCase())
+          ? resolvePricingForItem(item, pricingCtx.martProducts, pricingCtx.mappings)
+          : extractPricingFromSpecs(item.specifications, item.description);
         const mode = await upsertSingleStockflowItem(
           billerAdmin,
           primaryOrgId,
@@ -533,6 +615,138 @@ serve(async (req) => {
       });
     }
 
+    if (action === "approve_inward_to_stockflow") {
+      const requestNumber = String(parsedBody.requestNumber || "INW");
+      const supplierName = String(parsedBody.supplierName || "").trim();
+      const reference = String(parsedBody.reference || requestNumber);
+      const rawItems = Array.isArray(parsedBody.items) ? parsedBody.items : [];
+
+      if (rawItems.length === 0) {
+        return json({ ok: true, results: [], syncedAt: nowIso });
+      }
+
+      const { data: orgProducts } = await billerAdmin
+        .from("products")
+        .select("id, sku, name, unit, item_kind, stockflow_item_id")
+        .eq("org_id", primaryOrgId);
+
+      const byProductId = new Map<string, any>((orgProducts || []).map((p: any) => [p.id, p]));
+      const results: Array<{
+        productId?: string;
+        stockflowItemId: string;
+        sku: string;
+        nextAvailable: number;
+      }> = [];
+
+      for (const it of rawItems) {
+        const approvedQty = Number(it?.approvedQty || 0);
+        if (!Number.isFinite(approvedQty) || approvedQty <= 0) continue;
+
+        const linkedProduct = it.productId ? byProductId.get(it.productId) : null;
+        const targetSfId = it.stockflowItemId || linkedProduct?.stockflow_item_id || null;
+        const targetSku = String(it.sku || linkedProduct?.sku || "").trim();
+        const itemName = String(it.productName || linkedProduct?.name || "").trim();
+
+        let sfItem: any = null;
+        if (targetSfId) {
+          const { data } = await stockflowClient
+            .from("items")
+            .select("id, sku, name, available_stock, reserved_stock")
+            .eq("id", targetSfId)
+            .maybeSingle();
+          sfItem = data;
+        }
+        if (!sfItem && targetSku) {
+          const { data } = await stockflowClient
+            .from("items")
+            .select("id, sku, name, available_stock, reserved_stock")
+            .eq("sku", targetSku)
+            .maybeSingle();
+          sfItem = data;
+        }
+
+        // Create item in StockFlow if it was a newly created Biller component / non-ladder item
+        if (!sfItem && itemName) {
+          const nextSku = targetSku || `BL-${Date.now().toString(36).toUpperCase()}`;
+          const { data: insertedSf, error: insErr } = await stockflowClient
+            .from("items")
+            .insert({
+              sku: nextSku,
+              name: itemName,
+              kind: mapBillerKindToStockflowKind(it.itemKind || linkedProduct?.item_kind),
+              unit: normalizeUnit(it.unit || linkedProduct?.unit || "PCS"),
+              available_stock: 0,
+              reserved_stock: 0,
+              min_stock: 5,
+              approved: true,
+              specifications: it.unitPrice ? JSON.stringify({ purchase_price: Number(it.unitPrice) }) : null,
+            })
+            .select("id, sku, name, available_stock, reserved_stock")
+            .single();
+
+          if (!insErr && insertedSf) {
+            sfItem = insertedSf;
+          }
+        }
+
+        if (!sfItem) continue;
+
+        const mutation = await applyStockflowLedgerMutation(stockflowClient, sfItem, approvedQty, {
+          reason: `Inward Approved #${requestNumber}${supplierName ? ` (${supplierName})` : ""}`,
+          reference,
+          source: "himgiribiller_inward",
+        });
+
+        if (!mutation.ok) {
+          console.warn("[stockflow-inventory-bridge] Inward mutation warning:", mutation.error);
+          continue;
+        }
+
+        await stockflowClient.from("audit_log").insert({
+          action: "biller_inward_approved",
+          entity: "items",
+          entity_id: sfItem.id,
+          details: {
+            source: "himgiribiller",
+            request_id: parsedBody.requestId || null,
+            request_number: requestNumber,
+            supplier_name: supplierName,
+            approved_qty: approvedQty,
+            damaged_qty: Number(it.damagedQty || 0),
+            next_available: mutation.nextAvailable,
+            sku: sfItem.sku,
+            reference,
+            actor_user_id: userRes.user.id,
+          },
+        });
+
+        const updatedSellable = computeSellableStock(mutation.nextAvailable, sfItem.reserved_stock);
+        if (linkedProduct?.id) {
+          await billerAdmin
+            .from("products")
+            .update({
+              stockflow_item_id: sfItem.id,
+              track_in_stockflow: true,
+              stockflow_reserved_stock: Number(sfItem.reserved_stock || 0),
+              stock_quantity: updatedSellable,
+              stockflow_synced_at: nowIso,
+              updated_at: nowIso,
+            })
+            .eq("id", linkedProduct.id)
+            .eq("org_id", primaryOrgId);
+        }
+
+        results.push({
+          productId: linkedProduct?.id,
+          stockflowItemId: sfItem.id,
+          sku: sfItem.sku,
+          nextAvailable: mutation.nextAvailable,
+        });
+      }
+
+      return json({ ok: true, results, syncedAt: nowIso });
+    }
+
     if (action === "push_stock_delta") {
       const rawAdjustments = Array.isArray(parsedBody.adjustments) ? parsedBody.adjustments : [];
       if (rawAdjustments.length === 0) {
@@ -541,7 +755,7 @@ serve(async (req) => {
 
       const { data: orgProducts } = await billerAdmin
         .from("products")
-        .select("id, sku, name, stockflow_item_id")
+        .select("id, sku, name, item_kind, track_in_stockflow, stockflow_item_id")
         .eq("org_id", primaryOrgId);
 
       const byProductId = new Map<string, any>((orgProducts || []).map((p: any) => [p.id, p]));
@@ -560,6 +774,10 @@ serve(async (req) => {
         const linkedProduct =
           (adj.productId ? byProductId.get(adj.productId) : null) ||
           (adj.sku ? bySku.get(String(adj.sku).trim().toLowerCase()) : null);
+
+        if (linkedProduct && (linkedProduct.item_kind === "service" || (!linkedProduct.stockflow_item_id && linkedProduct.track_in_stockflow === false))) {
+          continue;
+        }
 
         const targetSfId = adj.stockflowItemId || linkedProduct?.stockflow_item_id || null;
         const targetSku = adj.sku || linkedProduct?.sku || null;
@@ -580,15 +798,14 @@ serve(async (req) => {
         if (sfReadErr || !sfItem) continue;
 
         const currentAvail = Number(sfItem.available_stock || 0);
-        const nextAvail = Math.max(0, Number((currentAvail + delta).toFixed(2)));
+        const mutation = await applyStockflowLedgerMutation(stockflowClient, sfItem, delta, {
+          reason: adj.reason || "invoice_stock_update",
+          reference: adj.reference || undefined,
+          source: "himgiribiller",
+        });
 
-        const { error: sfUpdErr } = await stockflowClient
-          .from("items")
-          .update({ available_stock: nextAvail, updated_at: nowIso })
-          .eq("id", sfItem.id);
-
-        if (sfUpdErr) {
-          console.warn("[stockflow-inventory-bridge] Failed updating Stockflow item:", sfUpdErr.message);
+        if (!mutation.ok) {
+          console.warn("[stockflow-inventory-bridge] Failed updating Stockflow item:", mutation.error);
           continue;
         }
 
@@ -600,7 +817,7 @@ serve(async (req) => {
             source: "himgiribiller",
             delta,
             previous_available: currentAvail,
-            next_available: nextAvail,
+            next_available: mutation.nextAvailable,
             sku: sfItem.sku,
             reason: adj.reason || "invoice_stock_update",
             reference: adj.reference || null,
@@ -608,12 +825,13 @@ serve(async (req) => {
           },
         });
 
-        const updatedSellable = computeSellableStock(nextAvail, sfItem.reserved_stock);
+        const updatedSellable = computeSellableStock(mutation.nextAvailable, sfItem.reserved_stock);
         if (linkedProduct?.id) {
           await billerAdmin
             .from("products")
             .update({
               stockflow_item_id: sfItem.id,
+              track_in_stockflow: true,
               stockflow_reserved_stock: Number(sfItem.reserved_stock || 0),
               stock_quantity: updatedSellable,
               stockflow_synced_at: nowIso,
@@ -626,7 +844,7 @@ serve(async (req) => {
         results.push({
           stockflowItemId: sfItem.id,
           sku: sfItem.sku,
-          nextAvailable: nextAvail,
+          nextAvailable: mutation.nextAvailable,
         });
       }
 

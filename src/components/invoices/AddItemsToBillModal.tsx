@@ -16,7 +16,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { type ProductRecord } from "@/services/productsService";
+import {
+  PRODUCT_ITEM_KIND_LABELS,
+  isComponentOrRawKind,
+  isLadderItemKind,
+  resolveProductItemKind,
+  type ProductRecord,
+} from "@/services/productsService";
 import { CreateNewItemModal } from "@/components/items/CreateNewItemModal";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
 import { resolveLadderUnitRate, resolveStepsCount } from "@/utils/stepPricing";
@@ -48,6 +54,8 @@ interface AddItemsToBillModalProps {
   onAddToBill: (items: SelectedBillItem[]) => void;
 }
 
+type ItemKindFilter = "recommended" | "components" | "general" | "ladders" | "services" | "all";
+
 export function AddItemsToBillModal({
   open,
   onOpenChange,
@@ -65,6 +73,7 @@ export function AddItemsToBillModal({
 }: AddItemsToBillModalProps) {
   const [search, setSearch] = useState("");
   const [scanMode, setScanMode] = useState(initialMode === "scan");
+  const [kindFilter, setKindFilter] = useState<ItemKindFilter>("recommended");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -77,6 +86,7 @@ export function AddItemsToBillModal({
     if (open) {
       setSearch("");
       setScanMode(initialMode === "scan");
+      setKindFilter("recommended");
       setCategoryFilter("all");
       setShowSelectedOnly(false);
       setQuantities({});
@@ -94,13 +104,14 @@ export function AddItemsToBillModal({
   }, [products]);
 
   const getEffectiveUnitPrice = (p: ProductRecord) => {
+    const itemKind = resolveProductItemKind(p);
     if (priceMode === "purchase") {
       return {
         rate: Number(p.purchase_price || p.selling_price || 0),
         pricingMode: "manual" as const,
       };
     }
-    if (customerStepRate > 0) {
+    if (customerStepRate > 0 && isLadderItemKind(itemKind)) {
       const steps = resolveStepsCount(p.name, p.steps);
       return resolveLadderUnitRate({
         steps,
@@ -118,6 +129,26 @@ export function AddItemsToBillModal({
     }
     return products.filter((p) => {
       if (showSelectedOnly && (quantities[p.id] || 0) <= 0) return false;
+
+      const kind = resolveProductItemKind(p);
+      if (kindFilter === "recommended") {
+        if (priceMode === "purchase") {
+          // Purchase bills default to Components, Raw Materials & Non-Ladder General items
+          if (isLadderItemKind(kind) || kind === "service") return false;
+        } else {
+          // Sales / Quotation / Challan / Proforma default to Finished Ladders, General items & Services
+          if (isComponentOrRawKind(kind)) return false;
+        }
+      } else if (kindFilter === "components") {
+        if (!isComponentOrRawKind(kind)) return false;
+      } else if (kindFilter === "general") {
+        if (kind !== "general") return false;
+      } else if (kindFilter === "ladders") {
+        if (!isLadderItemKind(kind)) return false;
+      } else if (kindFilter === "services") {
+        if (kind !== "service") return false;
+      }
+
       if (categoryFilter !== "all" && (p.category || "") !== categoryFilter) return false;
       if (!q) return true;
       return (
@@ -128,7 +159,7 @@ export function AddItemsToBillModal({
         (p.category || "").toLowerCase().includes(q)
       );
     });
-  }, [products, search, scanMode, categoryFilter, showSelectedOnly, quantities]);
+  }, [products, search, scanMode, kindFilter, priceMode, categoryFilter, showSelectedOnly, quantities]);
 
   useEffect(() => {
     if (highlightedIdx >= visibleProducts.length) {
@@ -250,57 +281,93 @@ export function AddItemsToBillModal({
           </DialogHeader>
 
           {/* Search & Filters Row */}
-          <div className="px-5 py-3.5 border-b border-border flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <Input
-                ref={searchInputRef}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by Item/ Serial no./ HSN code/ SKU/ Custom Field / Category"
-                className="h-9 pl-9 pr-9 text-xs border-primary/50 focus-visible:ring-primary/30"
-              />
-              <button
-                type="button"
-                title={scanMode ? "Barcode Scan Mode Active" : "Switch to Barcode Scan Mode"}
-                onClick={() => {
-                  setScanMode((prev) => !prev);
-                  searchInputRef.current?.focus();
-                }}
-                className={cn(
-                  "absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors",
-                  scanMode
-                    ? "text-primary"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <ScanBarcode className="w-4 h-4" />
-              </button>
+          <div className="px-5 py-3.5 border-b border-border space-y-2.5">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  ref={searchInputRef}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by Item/ Serial no./ HSN code/ SKU/ Custom Field / Category"
+                  className="h-9 pl-9 pr-9 text-xs border-primary/50 focus-visible:ring-primary/30"
+                />
+                <button
+                  type="button"
+                  title={scanMode ? "Barcode Scan Mode Active" : "Switch to Barcode Scan Mode"}
+                  onClick={() => {
+                    setScanMode((prev) => !prev);
+                    searchInputRef.current?.focus();
+                  }}
+                  className={cn(
+                    "absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors",
+                    scanMode
+                      ? "text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <ScanBarcode className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger className="h-9 w-40 text-xs">
+                    <SelectValue placeholder="Select Category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Select Category</SelectItem>
+                    {categories.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {cat}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9 text-xs px-4 shrink-0"
+                  onClick={() => setCreateItemOpen(true)}
+                >
+                  Create New Item
+                </Button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="h-9 w-40 text-xs">
-                  <SelectValue placeholder="Select Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Select Category</SelectItem>
-                  {categories.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {cat}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Button
-                type="button"
-                size="sm"
-                className="h-9 text-xs px-4 shrink-0"
-                onClick={() => setCreateItemOpen(true)}
-              >
-                Create New Item
-              </Button>
+            {/* Item Type Quick Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {(
+                [
+                  {
+                    id: "recommended",
+                    label:
+                      priceMode === "purchase"
+                        ? "Purchase Items (Components & General)"
+                        : "Billable Items (Ladders, General & Services)",
+                  },
+                  { id: "components", label: "Components & Raw" },
+                  { id: "general", label: "Non-Ladder / General" },
+                  { id: "ladders", label: "Finished Ladders" },
+                  { id: "services", label: "Services" },
+                  { id: "all", label: "All Items" },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setKindFilter(pill.id)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full border font-medium transition-colors",
+                    kindFilter === pill.id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:bg-muted/40"
+                  )}
+                >
+                  {pill.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -350,8 +417,11 @@ export function AddItemsToBillModal({
                             )}
                           >
                             <td className="px-3 py-2.5">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-medium text-foreground">{p.name}</span>
+                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                  {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
+                                </Badge>
                                 {resolved.pricingMode === "step_rate" && (
                                   <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                                     Step Rate
@@ -500,6 +570,7 @@ export function AddItemsToBillModal({
         open={createItemOpen}
         onOpenChange={setCreateItemOpen}
         orgId={orgId}
+        defaultItemKind={priceMode === "purchase" ? "component" : "general"}
         existingCategories={categories}
         customFieldDefs={itemCustomFields}
         onOpenItemSettings={onOpenItemSettings}

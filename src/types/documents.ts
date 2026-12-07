@@ -33,6 +33,8 @@ export interface DocumentLineItem {
   barcode?: string;
   sku?: string;
   hsn?: string;
+  itemKind?: "finished" | "assembly" | "component" | "raw_material" | "general" | "service";
+  trackInStockflow?: boolean;
   steps?: number | null;
   stepRate?: number | null;
   pricingMode?: "manual" | "step_rate";

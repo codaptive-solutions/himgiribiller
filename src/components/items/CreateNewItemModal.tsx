@@ -17,7 +17,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { productsService, type ProductRecord } from "@/services/productsService";
+import {
+  productsService,
+  PRODUCT_ITEM_KIND_LABELS,
+  resolveProductItemKind,
+  isLadderItemKind,
+  type ProductItemKind,
+  type ProductRecord,
+} from "@/services/productsService";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
 import { searchHSNCodes, searchSACCodes } from "@/utils/hsnLookup";
@@ -160,6 +167,7 @@ interface CreateNewItemModalProps {
   onOpenChange: (open: boolean) => void;
   orgId?: string | null;
   itemToEdit?: ProductRecord | null;
+  defaultItemKind?: ProductItemKind;
   existingCategories?: string[];
   customFieldDefs?: PartyCustomFieldDef[];
   onOpenItemSettings?: () => void;
@@ -171,6 +179,7 @@ export function CreateNewItemModal({
   onOpenChange,
   orgId,
   itemToEdit = null,
+  defaultItemKind,
   existingCategories = [],
   customFieldDefs = [],
   onOpenItemSettings,
@@ -180,7 +189,15 @@ export function CreateNewItemModal({
   const [saving, setSaving] = useState(false);
 
   // Basic Details
-  const [itemType, setItemType] = useState<"product" | "service">("product");
+  const [itemType, setItemType] = useState<"product" | "service">(
+    defaultItemKind === "service" ? "service" : "product"
+  );
+  const [productKind, setProductKind] = useState<Exclude<ProductItemKind, "service">>(
+    defaultItemKind && defaultItemKind !== "service" ? defaultItemKind : "general"
+  );
+  const [trackInStockflow, setTrackInStockflow] = useState<boolean>(
+    defaultItemKind ? defaultItemKind !== "general" && defaultItemKind !== "service" : false
+  );
   const [categories, setCategories] = useState<string[]>(() =>
     loadSavedItemCategories(existingCategories)
   );
@@ -246,7 +263,10 @@ export function CreateNewItemModal({
 
   const resetForm = () => {
     setActiveTab("basic");
-    setItemType("product");
+    const initKind = defaultItemKind || "general";
+    setItemType(initKind === "service" ? "service" : "product");
+    setProductKind(initKind !== "service" ? initKind : "general");
+    setTrackInStockflow(initKind !== "general" && initKind !== "service");
     setCategories(loadSavedItemCategories(existingCategories));
     setCategory("");
     setCategorySearch("");
@@ -302,6 +322,14 @@ export function CreateNewItemModal({
             (u) => u.code.toUpperCase() === (itemToEdit.unit || "PCS").toUpperCase()
           ) || MEASURING_UNITS[0];
 
+        const resolvedKind = resolveProductItemKind(itemToEdit);
+        setItemType(resolvedKind === "service" ? "service" : "product");
+        if (resolvedKind !== "service") {
+          setProductKind(resolvedKind);
+        }
+        setTrackInStockflow(
+          Boolean(itemToEdit.track_in_stockflow || itemToEdit.stockflow_item_id)
+        );
         setCategory(itemToEdit.category || "");
         setItemName(itemToEdit.name || "");
         setSalesPrice(
@@ -578,6 +606,19 @@ export function CreateNewItemModal({
       const resolvedHsn =
         itemType === "service" ? sacCode.trim() : hsnCode.trim();
 
+      const resolvedItemKind: ProductItemKind =
+        itemType === "service" ? "service" : productKind;
+      const defaultCat =
+        itemType === "service"
+          ? "Services"
+          : productKind === "component"
+          ? "Components & Parts"
+          : productKind === "raw_material"
+          ? "Raw Materials"
+          : isLadderItemKind(productKind)
+          ? "Step Ladders"
+          : "General";
+
       let created: ProductRecord;
       if (itemToEdit) {
         const patch: Partial<ProductRecord> = {
@@ -588,7 +629,9 @@ export function CreateNewItemModal({
               ? itemCode.trim()
               : itemToEdit.barcode,
           hsn_code: resolvedHsn || itemToEdit.hsn_code,
-          category: category.trim() || itemToEdit.category || "General",
+          category: category.trim() || itemToEdit.category || defaultCat,
+          item_kind: resolvedItemKind,
+          track_in_stockflow: itemType === "service" ? false : trackInStockflow,
           unit: selectedUnit.code,
           alt_unit:
             itemType === "product" && showAltUnit && secondaryUnitCode
@@ -620,7 +663,9 @@ export function CreateNewItemModal({
           sku: resolvedSku || undefined,
           barcode: itemType === "product" && barcodeGenerated ? itemCode.trim() : "",
           hsn_code: resolvedHsn || undefined,
-          category: category.trim() || (itemType === "service" ? "Services" : "General"),
+          category: category.trim() || defaultCat,
+          item_kind: resolvedItemKind,
+          track_in_stockflow: itemType === "service" ? false : trackInStockflow,
           unit: selectedUnit.code,
           alt_unit:
             itemType === "product" && showAltUnit && secondaryUnitCode
@@ -644,7 +689,9 @@ export function CreateNewItemModal({
           sku: resolvedSku || `ITM-${Date.now().toString(36).toUpperCase()}`,
           barcode: itemType === "product" && barcodeGenerated ? itemCode.trim() : "",
           hsn_code: resolvedHsn || (itemType === "service" ? "9987" : "7616"),
-          category: category.trim() || (itemType === "service" ? "Services" : "General"),
+          category: category.trim() || defaultCat,
+          item_kind: resolvedItemKind,
+          track_in_stockflow: itemType === "service" ? false : trackInStockflow,
           material: "",
           unit: selectedUnit.code,
           alt_unit:
@@ -900,6 +947,49 @@ export function CreateNewItemModal({
                       </div>
                     </div>
                   </div>
+
+                  {/* Product Classification (Ladder vs Component vs Non-Ladder General) */}
+                  {itemType === "product" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-muted/30 border border-border/80">
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-medium">
+                          Inventory Classification
+                        </Label>
+                        <Select
+                          value={productKind}
+                          onValueChange={(v) => {
+                            const next = v as Exclude<ProductItemKind, "service">;
+                            setProductKind(next);
+                            if (next !== "general") {
+                              setTrackInStockflow(true);
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-8 text-xs bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(
+                              ["finished", "assembly", "component", "raw_material", "general"] as const
+                            ).map((k) => (
+                              <SelectItem key={k} value={k}>
+                                {PRODUCT_ITEM_KIND_LABELS[k]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <label className="flex items-center gap-2 pt-4 cursor-pointer text-xs">
+                        <input
+                          type="checkbox"
+                          checked={trackInStockflow}
+                          onChange={(e) => setTrackInStockflow(e.target.checked)}
+                          className="rounded border-input accent-primary h-4 w-4"
+                        />
+                        <span>Sync stock changes with StockFlow warehouse</span>
+                      </label>
+                    </div>
+                  )}
 
                   {/* Item Name / Service Name */}
                   <div className="space-y-1.5">

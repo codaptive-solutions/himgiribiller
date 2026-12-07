@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useOrganization } from "@/hooks/useOrganization";
+import { useAuth } from "@/contexts/AuthContext";
 import { useStockflowInventorySync } from "@/hooks/useStockflowInventorySync";
-import { productsService, type ProductRecord } from "@/services/productsService";
+import {
+  productsService,
+  PRODUCT_ITEM_KIND_LABELS,
+  resolveProductItemKind,
+  isLadderItemKind,
+  isComponentOrRawKind,
+  type ProductRecord,
+} from "@/services/productsService";
 import {
   DEFAULT_INVOICE_QUICK_SETTINGS,
   useInvoiceQuickSettings,
@@ -10,16 +18,19 @@ import {
 } from "@/hooks/useStoreSettings";
 import { CreateNewItemModal } from "@/components/items/CreateNewItemModal";
 import { ItemSettingsModal } from "@/components/items/ItemSettingsModal";
+import { CreateInwardRequestModal } from "@/components/inward/CreateInwardRequestModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ClipboardPlus, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 export default function Items() {
-  const { orgId } = useOrganization();
+  const { orgId, isPrimarySeller } = useOrganization();
+  const { user } = useAuth();
   const {
     syncing: syncingStockflow,
     lastSyncedAt,
@@ -32,6 +43,8 @@ export default function Items() {
   const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [kindTab, setKindTab] = useState<"all" | "ladders" | "components" | "general" | "services">("all");
+  const [inwardModalOpen, setInwardModalOpen] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
   const [itemSettingsOpen, setItemSettingsOpen] = useState(false);
@@ -53,6 +66,17 @@ export default function Items() {
     () => Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort(),
     [products]
   );
+
+  const visibleProducts = useMemo(() => {
+    return products.filter((p) => {
+      const k = resolveProductItemKind(p);
+      if (kindTab === "ladders") return isLadderItemKind(k);
+      if (kindTab === "components") return isComponentOrRawKind(k);
+      if (kindTab === "general") return k === "general";
+      if (kindTab === "services") return k === "service";
+      return true;
+    });
+  }, [products, kindTab]);
 
   const openCreateModal = () => {
     setEditingProduct(null);
@@ -101,7 +125,7 @@ export default function Items() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-black">Himgiri Ladder Catalog &amp; Stock</h1>
+            <h1 className="text-xl font-black">Catalog &amp; Inventory Stock</h1>
             {canSyncStockflow && (
               <Badge
                 variant={isRealtimeConnected ? "default" : "outline"}
@@ -113,7 +137,7 @@ export default function Items() {
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            Manage Iron &amp; Aluminium step ladder SKUs, HSN codes, GST rates &amp; live Stockflow factory stock
+            Manage Ladders, Components &amp; Raw Materials, Non-Ladder General Items, and Services
             {lastSyncedAt
               ? ` • Synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
               : "."}
@@ -131,6 +155,10 @@ export default function Items() {
               {syncingStockflow ? "Syncing..." : "Sync Stockflow"}
             </Button>
           )}
+          <Button variant="outline" size="sm" onClick={() => setInwardModalOpen(true)}>
+            <ClipboardPlus className="w-3.5 h-3.5 text-primary" />
+            Inward Request
+          </Button>
           {products.length === 0 && (
             <Button variant="outline" size="sm" onClick={handleSeed}>
               <Sparkles className="w-3.5 h-3.5 text-primary" />
@@ -144,22 +172,43 @@ export default function Items() {
         </div>
       </div>
 
+      <Tabs value={kindTab} onValueChange={(v) => setKindTab(v as typeof kindTab)}>
+        <TabsList className="flex-wrap h-auto">
+          <TabsTrigger value="all">All ({products.length})</TabsTrigger>
+          <TabsTrigger value="ladders">
+            Ladders ({products.filter((p) => isLadderItemKind(resolveProductItemKind(p))).length})
+          </TabsTrigger>
+          <TabsTrigger value="components">
+            Components &amp; Raw ({products.filter((p) => isComponentOrRawKind(resolveProductItemKind(p))).length})
+          </TabsTrigger>
+          <TabsTrigger value="general">
+            Non-Ladder ({products.filter((p) => resolveProductItemKind(p) === "general").length})
+          </TabsTrigger>
+          <TabsTrigger value="services">
+            Services ({products.filter((p) => resolveProductItemKind(p) === "service").length})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm">Catalog ({products.length} Items)</CardTitle>
+          <CardTitle className="text-sm">Catalog ({visibleProducts.length} Items)</CardTitle>
         </CardHeader>
         <CardContent>
           {/* Mobile Card List */}
           <div className="space-y-2.5 sm:hidden">
-            {products.map((p) => (
+            {visibleProducts.map((p) => (
               <div
                 key={p.id}
                 className="p-3 rounded-xl border border-border bg-muted/20 text-xs space-y-1.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <p className="font-bold text-sm truncate">{p.name}</p>
+                      <Badge variant="secondary" className="text-[9px] shrink-0">
+                        {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
+                      </Badge>
                       {p.stockflow_item_id && (
                         <Badge variant="outline" className="text-[9px] shrink-0">
                           Stockflow
@@ -231,11 +280,14 @@ export default function Items() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {products.map((p) => (
+                {visibleProducts.map((p) => (
                   <tr key={p.id}>
                     <td className="px-3 py-2.5 font-bold">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span>{p.name}</span>
+                        <Badge variant="secondary" className="text-[10px] font-medium">
+                          {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
+                        </Badge>
                         {p.stockflow_item_id && (
                           <Badge variant="outline" className="text-[10px] font-medium">
                             Stockflow
@@ -342,6 +394,16 @@ export default function Items() {
         description={`Are you sure you want to delete "${itemToDelete?.name || ""}" from the catalog? Existing invoices will retain their snapshot, and this action cannot be undone.`}
         deleting={deletingItem}
         onConfirm={handleConfirmDeleteItem}
+      />
+
+      <CreateInwardRequestModal
+        open={inwardModalOpen}
+        onOpenChange={setInwardModalOpen}
+        orgId={orgId}
+        userId={user?.id}
+        isPrimarySeller={isPrimarySeller}
+        defaultSourceType={kindTab === "general" ? "non_ladder_inward" : "manual_inward"}
+        onCreated={() => load()}
       />
     </div>
   );

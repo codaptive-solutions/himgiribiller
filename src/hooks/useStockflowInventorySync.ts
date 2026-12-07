@@ -126,7 +126,7 @@ export function useStockflowInventorySync(options?: { enableAutoPoll?: boolean }
 
           if (!silent) {
             toast.success(
-              `Synced ${result.syncedCount} finished ladders from Stockflow (${result.createdCount} new, ${result.updatedCount} updated)`
+              `Synced ${result.syncedCount} items from Stockflow (${result.createdCount} new, ${result.updatedCount} updated)`
             );
           }
           return result;

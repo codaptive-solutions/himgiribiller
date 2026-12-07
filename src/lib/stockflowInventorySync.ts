@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { inferLadderHsn } from "@/utils/bundlePricing";
-import type { ProductRecord } from "@/services/productsService";
+import type { ProductItemKind, ProductRecord } from "@/services/productsService";
+import { isLadderItemKind, resolveProductItemKind } from "@/services/productsService";
 import type { DocumentLineItem, DocumentType } from "@/types/documents";
 
 export interface StockflowFinishedItem {
@@ -169,22 +170,43 @@ export function matchBillerProduct(
   return undefined;
 }
 
+export function normalizeStockflowKind(kind?: string | null): ProductItemKind {
+  const clean = String(kind || "").trim().toLowerCase();
+  if (clean === "assembly") return "assembly";
+  if (clean === "component") return "component";
+  if (clean === "raw_material") return "raw_material";
+  return "finished";
+}
+
 export function buildStockflowProductPayload(
   orgId: string,
   sfItem: StockflowFinishedItem,
   existing?: ProductRecord
 ): Partial<ProductRecord> {
-  const material = existing?.material || inferLadderMaterial(sfItem.name, sfItem.model, sfItem.variant);
-  const steps = existing?.steps ?? inferLadderSteps(sfItem.name, sfItem.variant);
+  const itemKind = normalizeStockflowKind(sfItem.kind);
+  const isLadder = isLadderItemKind(itemKind);
+  const material = isLadder
+    ? existing?.material || inferLadderMaterial(sfItem.name, sfItem.model, sfItem.variant)
+    : existing?.material || "";
+  const steps = isLadder
+    ? existing?.steps ?? inferLadderSteps(sfItem.name, sfItem.variant)
+    : null;
   const sellableStock = computeSellableStock(sfItem.available_stock, sfItem.reserved_stock);
   const minStock = Math.max(0, Number(sfItem.min_stock || 0));
+  const defaultCategory = isLadder
+    ? "Step Ladders"
+    : itemKind === "raw_material"
+    ? "Raw Materials"
+    : "Components & Parts";
 
   return {
     org_id: orgId,
     name: sfItem.name,
     sku: sfItem.sku || existing?.sku || "",
     hsn_code: existing?.hsn_code || inferLadderHsn(sfItem.name, material),
-    category: sfItem.category || existing?.category || "Step Ladders",
+    category: sfItem.category || existing?.category || defaultCategory,
+    item_kind: itemKind,
+    track_in_stockflow: true,
     material,
     steps,
     unit: existing?.unit || String(sfItem.unit || "PCS").trim().toUpperCase() || "PCS",
@@ -215,7 +237,13 @@ export function buildStockDeltasForDocument(
   if (stockMultiplier === 0) return [];
 
   return items
-    .filter((it) => Number(it.quantity || 0) > 0 && Boolean(it.productId || it.sku))
+    .filter(
+      (it) =>
+        Number(it.quantity || 0) > 0 &&
+        it.itemKind !== "service" &&
+        it.trackInStockflow !== false &&
+        Boolean(it.productId || it.sku)
+    )
     .map((it) => ({
       productId: it.productId || undefined,
       sku: it.sku || undefined,
@@ -223,6 +251,71 @@ export function buildStockDeltasForDocument(
       reason: docType,
       reference: documentNumber || undefined,
     }));
+}
+
+export interface InwardStockflowApprovalItem {
+  productId?: string;
+  stockflowItemId?: string | null;
+  productName: string;
+  sku?: string;
+  unit?: string;
+  itemKind?: ProductItemKind;
+  approvedQty: number;
+  damagedQty?: number;
+  unitPrice?: number;
+}
+
+export async function approveInwardRequestInStockflow(params: {
+  orgId: string;
+  requestId: string;
+  requestNumber: string;
+  supplierName?: string;
+  reference?: string;
+  items: InwardStockflowApprovalItem[];
+}): Promise<{
+  ok: boolean;
+  results: Array<{ productId?: string; stockflowItemId: string; sku: string; nextAvailable: number }>;
+  error?: string;
+}> {
+  if (!isSupabaseConfigured || typeof navigator === "undefined" || !navigator.onLine) {
+    return { ok: false, results: [], error: "Offline or Supabase not configured" };
+  }
+
+  try {
+    const { data: orgRow } = await supabase
+      .from("organizations")
+      .select("is_primary_seller")
+      .eq("id", params.orgId)
+      .maybeSingle();
+
+    if (!orgRow?.is_primary_seller) {
+      return { ok: false, results: [], error: "Only primary seller orgs sync with StockFlow warehouse" };
+    }
+
+    const { data, error } = await supabase.functions.invoke("stockflow-inventory-bridge", {
+      body: {
+        action: "approve_inward_to_stockflow",
+        requestId: params.requestId,
+        requestNumber: params.requestNumber,
+        supplierName: params.supplierName || "",
+        reference: params.reference || params.requestNumber,
+        items: params.items.map((it) => ({
+          ...it,
+          itemKind: it.itemKind || resolveProductItemKind({}),
+        })),
+      },
+    });
+
+    if (error) return { ok: false, results: [], error: error.message };
+    if (data?.error) return { ok: false, results: [], error: data.error };
+    return { ok: true, results: Array.isArray(data?.results) ? data.results : [] };
+  } catch (err) {
+    return {
+      ok: false,
+      results: [],
+      error: err instanceof Error ? err.message : "Failed syncing inward request to StockFlow",
+    };
+  }
 }
 
 export async function pushStockDeltasToStockflow(
