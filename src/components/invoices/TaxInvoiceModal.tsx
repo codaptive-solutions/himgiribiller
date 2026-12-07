@@ -11,6 +11,7 @@ import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { formatINR } from "@/lib/utils";
 import Logo from "@/assets/logo.svg";
+import CredSmartLogo from "@/assets/credsmart-logo.png";
 import { toast } from "sonner";
 import { Download, Mail, MessageCircle, Printer, ShieldCheck, Truck } from "lucide-react";
 
@@ -38,13 +39,23 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
     org?.state_code && org?.state ? `${org.state_code}-${org.state}` : STORE_METADATA.placeOfSupply;
 
   const amountWords = numberToIndianRupees(doc.grandTotal);
+  const docLabel =
+    doc.docType === "purchase_invoice"
+      ? "Purchase Invoice"
+      : doc.docType === "quotation"
+      ? "Quotation / Estimate"
+      : doc.docType === "delivery_challan"
+      ? "Delivery Challan"
+      : doc.docType === "proforma_invoice"
+      ? "Proforma Invoice"
+      : "Sales Invoice";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="print-invoice-dialog max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 sm:px-5 py-3 border-b border-border bg-muted/40 print:hidden">
           <div className="pr-8">
-            <h2 className="text-sm font-black">GST Tax Invoice #{doc.documentNumber}</h2>
+            <h2 className="text-sm font-black">{docLabel} #{doc.documentNumber}</h2>
             <p className="text-[11px] text-muted-foreground truncate">
               Original for Recipient • {supplierLegal}
             </p>
@@ -114,6 +125,18 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
               <Printer className="w-3.5 h-3.5" />
               Print A4
             </Button>
+            {/* Powered By CREDSMART Footer */}
+            <div className="px-4 py-2.5 border-t border-slate-300 bg-white flex items-center justify-center">
+              <div className="inline-flex items-center gap-2 text-xs text-slate-600">
+                <span>Powered By</span>
+                <img
+                  src={CredSmartLogo}
+                  alt="CREDSMART"
+                  className="h-5 w-5 object-contain shrink-0"
+                />
+                <span className="font-bold tracking-wide text-slate-800">CREDSMART</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -136,7 +159,7 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
               <div className="sm:text-right print:text-right">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold uppercase">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  GST Tax Invoice
+                  {docLabel}
                 </span>
                 <p className="text-sm font-mono font-bold mt-1">{doc.documentNumber}</p>
                 <p className="text-xs text-slate-300">Date: {doc.docDate}</p>
@@ -267,6 +290,18 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                   <span>Grand Total</span>
                   <span>{formatINR(doc.grandTotal)}</span>
                 </div>
+              </div>
+            </div>
+            {/* Powered By CREDSMART Footer */}
+            <div className="px-4 py-2.5 border-t border-slate-300 bg-white flex items-center justify-center">
+              <div className="inline-flex items-center gap-2 text-xs text-slate-600">
+                <span>Powered By</span>
+                <img
+                  src={CredSmartLogo}
+                  alt="CREDSMART"
+                  className="h-5 w-5 object-contain shrink-0"
+                />
+                <span className="font-bold tracking-wide text-slate-800">CREDSMART</span>
               </div>
             </div>
           </div>

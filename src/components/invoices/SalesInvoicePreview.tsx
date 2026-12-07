@@ -3,6 +3,8 @@ import type { PartyRecord } from "@/services/partiesService";
 import type { BankAccountRecord } from "@/hooks/useStoreSettings";
 import { formatINR } from "@/lib/utils";
 import { numberToIndianRupees } from "@/utils/numberToWords";
+import HimgiriLogo from "@/assets/logo.svg";
+import CredSmartLogo from "@/assets/credsmart-logo.png";
 
 export interface PreviewInvoiceLine {
   id: string;
@@ -109,7 +111,6 @@ export function SalesInvoicePreview({
   const isDeliveryChallan = mode === "delivery_challan";
   const isProforma = mode === "proforma_invoice";
   const isNonPaymentDoc = isQuotation || isDeliveryChallan || isProforma;
-  const hasGst = Boolean(org?.gstin?.trim()) || taxTotal > 0 || additionalChargesTax > 0;
   const docTitle = isPurchase
     ? "PURCHASE INVOICE"
     : isQuotation
@@ -118,9 +119,7 @@ export function SalesInvoicePreview({
     ? "DELIVERY CHALLAN"
     : isProforma
     ? "PROFORMA INVOICE"
-    : hasGst
-    ? "TAX INVOICE"
-    : "BILL OF SUPPLY";
+    : "SALES INVOICE";
   const hasLineDiscounts = lines.some((l) => l.discountPercent > 0);
   const hasLineTax = lines.some((l) => l.taxRate > 0);
   const amountInWords =
@@ -134,54 +133,53 @@ export function SalesInvoicePreview({
   return (
     <div className="max-w-[900px] mx-auto bg-white text-slate-900 border border-slate-200 shadow-sm rounded-sm overflow-hidden">
       <div className="p-8 sm:p-10 space-y-6">
-        {/* Top Document Type & Copy Label */}
+        {/* Top Document Type & Seller Header with Himgiri Ladders Logo */}
         <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-              {docTitle}
-            </span>
-            <span className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide border border-slate-400 text-slate-600 rounded-sm">
-              ORIGINAL FOR RECIPIENT
-            </span>
-          </div>
-          {org?.logo_url ? (
-            <img
-              src={org.logo_url}
-              alt={org.name || "Business logo"}
-              className="h-8 w-auto object-contain"
-            />
-          ) : (
-            <span className="text-xs font-bold tracking-tight text-primary">
-              Himgiri Biller
-            </span>
-          )}
-        </div>
+          <div className="space-y-3 flex-1 min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+                {docTitle}
+              </span>
+              <span className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide border border-slate-400 text-slate-600 rounded-sm">
+                ORIGINAL FOR RECIPIENT
+              </span>
+            </div>
 
-        {/* Seller Details */}
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-slate-950 tracking-tight">
-            {org?.name || "Himgiri Biller"}
-          </h2>
-          {org?.address && (
-            <p className="text-xs text-slate-600">{org.address}</p>
-          )}
-          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-700">
-            {org?.phone && (
-              <span>
-                <span className="font-semibold">Mobile:</span> {org.phone}
-              </span>
-            )}
-            {org?.gstin && (
-              <span>
-                <span className="font-semibold">GSTIN:</span> {org.gstin}
-              </span>
-            )}
-            {org?.state && (
-              <span>
-                <span className="font-semibold">State:</span> {org.state}
-                {org.state_code ? ` (${org.state_code})` : ""}
-              </span>
-            )}
+            {/* Seller Details */}
+            <div className="space-y-1">
+              <h2 className="text-2xl font-bold text-slate-950 tracking-tight">
+                {org?.name || "Himgiri Ladders"}
+              </h2>
+              {org?.address && (
+                <p className="text-xs text-slate-600">{org.address}</p>
+              )}
+              <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-700">
+                {org?.phone && (
+                  <span>
+                    <span className="font-semibold">Mobile:</span> {org.phone}
+                  </span>
+                )}
+                {org?.gstin && (
+                  <span>
+                    <span className="font-semibold">GSTIN:</span> {org.gstin}
+                  </span>
+                )}
+                {org?.state && (
+                  <span>
+                    <span className="font-semibold">State:</span> {org.state}
+                    {org.state_code ? ` (${org.state_code})` : ""}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex flex-col items-end">
+            <img
+              src={org?.logo_url || HimgiriLogo}
+              alt={org?.name || "Himgiri Ladders"}
+              className="h-14 sm:h-16 w-auto object-contain"
+            />
           </div>
         </div>
 
@@ -512,13 +510,16 @@ export function SalesInvoicePreview({
           </div>
         </div>
 
-        {/* Clean App Attribution Footer */}
+        {/* Powered By CREDSMART Footer */}
         <div className="pt-6 border-t border-slate-200 flex items-center justify-center">
-          <div className="px-4 py-1.5 rounded border border-slate-200 bg-slate-50/70 text-[11px] text-slate-500">
-            Invoice generated by{" "}
-            <span className="font-semibold text-slate-700">
-              {org?.name || "Himgiri Biller"}
-            </span>
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded border border-slate-200 bg-slate-50/70 text-xs text-slate-600">
+            <span>Powered By</span>
+            <img
+              src={CredSmartLogo}
+              alt="CREDSMART"
+              className="h-5 w-5 object-contain shrink-0"
+            />
+            <span className="font-bold tracking-wide text-slate-800">CREDSMART</span>
           </div>
         </div>
       </div>
