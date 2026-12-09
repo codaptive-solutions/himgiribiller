@@ -275,13 +275,13 @@ export function AddItemsToBillModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-4xl p-0 gap-0 overflow-hidden">
-          <DialogHeader className="px-5 py-4 border-b border-border">
+        <DialogContent className="max-w-4xl max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-5 py-3.5 border-b border-border shrink-0">
             <DialogTitle className="text-base font-bold">Add Items to Bill</DialogTitle>
           </DialogHeader>
 
           {/* Search & Filters Row */}
-          <div className="px-5 py-3.5 border-b border-border space-y-2.5">
+          <div className="px-5 py-3 border-b border-border space-y-2 shrink-0">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -372,11 +372,11 @@ export function AddItemsToBillModal({
           </div>
 
           {/* Items Table */}
-          <div className="px-5 pt-3">
-            <div className="rounded-lg border border-border overflow-hidden">
-              <div className="max-h-[300px] overflow-y-auto">
+          <div className="px-5 pt-3 flex-1 min-h-0 flex flex-col">
+            <div className="rounded-lg border border-border overflow-hidden flex-1 min-h-0 flex flex-col">
+              <div className="flex-1 min-h-[140px] max-h-[300px] overflow-y-auto">
                 <table className="w-full text-xs border-collapse">
-                  <thead className="sticky top-0 z-10 bg-muted/60 border-b border-border text-[11px] font-semibold text-foreground">
+                  <thead className="sticky top-0 z-10 bg-muted border-b border-border text-[11px] font-semibold text-foreground">
                     <tr>
                       <th className="px-3 py-2.5 text-left">Item Name</th>
                       <th className="px-3 py-2.5 text-left">Item Code</th>
@@ -508,7 +508,7 @@ export function AddItemsToBillModal({
               </div>
 
               {/* Selected Summary Strip */}
-              <div className="px-3 py-2.5 border-t border-border bg-muted/20 flex items-center justify-between text-xs">
+              <div className="px-3 py-2 border-t border-border bg-muted/20 flex items-center justify-between text-xs shrink-0">
                 {scanMode ? (
                   <span className="text-muted-foreground font-medium">
                     {selectedCount} Item(s) Selected
@@ -532,7 +532,7 @@ export function AddItemsToBillModal({
             </div>
           </div>
 
-          <DialogFooter className="px-5 py-3.5 mt-2 border-t border-border bg-muted/10 flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <DialogFooter className="px-5 py-3 mt-2 border-t border-border bg-muted/10 flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
             <div className="hidden sm:flex items-center gap-2 text-[11px] text-muted-foreground">
               <span>Keyboard Shortcuts :</span>
               <span>Change Quantity</span>
