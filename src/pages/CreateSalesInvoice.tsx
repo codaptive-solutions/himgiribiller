@@ -624,7 +624,6 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const hasInvoiceExtraFields =
     invoiceDetails.suggestedFields.poNumber ||
     invoiceDetails.suggestedFields.ewayBillNumber ||
-    invoiceDetails.suggestedFields.vehicleNumber ||
     enabledInvoiceCustomFields.length > 0;
 
   const isInterState = isInterStateSupply(
@@ -1671,6 +1670,18 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                         </div>
                       )}
 
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-muted-foreground font-normal">
+                          Vehicle Number
+                        </Label>
+                        <Input
+                          value={vehicleNumber}
+                          onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                          placeholder="e.g. UP16AB1234"
+                          className="h-9 text-xs font-mono uppercase"
+                        />
+                      </div>
+
                       {modeConfig.hasDueDate && (showDueDate ? (
                         <div className="relative rounded-lg border border-dashed border-border p-3 pt-2.5">
                           <button
@@ -1786,19 +1797,6 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                             value={ewayBillNumber}
                             onChange={(e) => setEwayBillNumber(e.target.value)}
                             placeholder="Enter E-way Bill No."
-                            className="h-8 text-xs"
-                          />
-                        </div>
-                      )}
-                      {invoiceDetails.suggestedFields.vehicleNumber && (
-                        <div className="space-y-1">
-                          <Label className="text-[11px] text-muted-foreground font-normal">
-                            Vehicle Number
-                          </Label>
-                          <Input
-                            value={vehicleNumber}
-                            onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                            placeholder="Enter Vehicle No."
                             className="h-8 text-xs"
                           />
                         </div>

@@ -209,7 +209,7 @@ export const DEFAULT_INVOICE_QUICK_SETTINGS: InvoiceQuickSettingsValue = {
     suggestedFields: {
       poNumber: false,
       ewayBillNumber: false,
-      vehicleNumber: false,
+      vehicleNumber: true,
     },
     customFields: [],
   },

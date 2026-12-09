@@ -283,7 +283,6 @@ export function QuickSettingsModal({
                       [
                         { key: "poNumber", label: "PO Number" },
                         { key: "ewayBillNumber", label: "E-way Bill Number" },
-                        { key: "vehicleNumber", label: "Vehicle Number" },
                       ] as const
                     ).map((item) => (
                       <label

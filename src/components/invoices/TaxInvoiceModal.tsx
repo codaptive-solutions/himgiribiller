@@ -183,6 +183,23 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                 <p>
                   Place of Supply: <strong>{doc.placeOfSupply || STORE_METADATA.placeOfSupply}</strong>
                 </p>
+                {(doc.transportDetails?.vehicleNumber || doc.transportDetails?.ewayBillNo) && (
+                  <p>
+                    {doc.transportDetails?.vehicleNumber && (
+                      <>
+                        Vehicle No.:{" "}
+                        <strong className="font-mono">{doc.transportDetails.vehicleNumber}</strong>
+                      </>
+                    )}
+                    {doc.transportDetails?.vehicleNumber && doc.transportDetails?.ewayBillNo && " | "}
+                    {doc.transportDetails?.ewayBillNo && (
+                      <>
+                        e-Way Bill:{" "}
+                        <strong className="font-mono">{doc.transportDetails.ewayBillNo}</strong>
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
 
