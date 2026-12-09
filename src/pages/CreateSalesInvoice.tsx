@@ -10,7 +10,7 @@ import {
   type ProductItemKind,
   type ProductRecord,
 } from "@/services/productsService";
-import type { DocumentLineItem, DocumentStatus } from "@/types/documents";
+import type { BusinessDocument, DocumentLineItem, DocumentStatus } from "@/types/documents";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
 import {
@@ -37,6 +37,7 @@ import { AddBankAccountModal } from "@/components/invoices/AddBankAccountModal";
 import { SelectPaymentQrModal } from "@/components/invoices/SelectPaymentQrModal";
 import { SignatureModal } from "@/components/invoices/SignatureModal";
 import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
+import { SavedReceiptPreviewModal } from "@/components/invoices/SavedReceiptPreviewModal";
 import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
 import {
   QuickSettingsModal,
@@ -266,6 +267,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const { org, orgId, isPrimarySeller } = useOrganization();
   const [savingAction, setSavingAction] = useState<null | "save" | "save_and_new">(null);
   const [requireInwardRequest, setRequireInwardRequest] = useState(true);
+  const [savedReceiptDoc, setSavedReceiptDoc] = useState<BusinessDocument | null>(null);
   const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
   const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
   const { data: savedSignature } = useInvoiceSignature(orgId);
@@ -1035,7 +1037,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
             },
           });
         }
-        navigate(modeConfig.exitPath);
+        setSavedReceiptDoc(saved);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save invoice");
@@ -2937,6 +2939,50 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         open={signatureOpen}
         onOpenChange={setSignatureOpen}
         orgId={orgId}
+      />
+
+      {/* Saved Receipt Preview Modal */}
+      <SavedReceiptPreviewModal
+        open={Boolean(savedReceiptDoc)}
+        onClose={() => {
+          setSavedReceiptDoc(null);
+          navigate(modeConfig.exitPath);
+        }}
+        document={savedReceiptDoc}
+        mode={mode}
+        org={org}
+        party={selectedParty}
+        previewLines={invoiceLines.map((line, idx) => ({
+          id: line.id,
+          productName: line.productName,
+          hsn: line.hsn,
+          quantity: line.quantity,
+          unit: line.unit,
+          rate: line.rate,
+          discountPercent: line.discountPercent,
+          taxRate: line.taxRate,
+          lineTotal:
+            invoiceCalc.recalculatedItems[idx]?.lineTotal ??
+            Number((line.quantity * line.rate).toFixed(2)),
+        }))}
+        additionalCharges={additionalCharges}
+        additionalChargesBase={additionalChargesSummary.base}
+        additionalChargesTax={additionalChargesSummary.tax}
+        discountAmount={invoiceCalc.totals.overallDiscount}
+        isInterState={isInterState}
+        showDueDate={showDueDate}
+        dueDate={dueDate}
+        poNumber={poNumber}
+        ewayBillNumber={ewayBillNumber}
+        vehicleNumber={vehicleNumber}
+        showNotes={showNotes}
+        notes={notes}
+        showTerms={showTerms}
+        terms={terms}
+        bankAccount={selectedBankAccount}
+        qrCodeDataUrl={qrCodeDataUrl}
+        qrVpa={selectedQrPayload.vpa}
+        signatureDataUrl={savedSignature?.dataUrl || null}
       />
     </div>
   );

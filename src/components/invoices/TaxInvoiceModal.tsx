@@ -125,17 +125,6 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
               <Printer className="w-3.5 h-3.5" />
               Print A4
             </Button>
-            {/* Powered By CREDSMART Footer */}
-            <div className="px-4 py-2.5 border-t border-slate-300 bg-white flex items-center justify-center">
-              <div className="inline-flex flex-wrap items-center justify-center gap-2.5 text-xs text-slate-600">
-                <span className="font-medium">Powered By CREDSMART</span>
-                <img
-                  src={CredSmartLogo}
-                  alt="CREDSMART"
-                  className="h-9 w-auto object-contain shrink-0"
-                />
-              </div>
-            </div>
           </div>
         </div>
 

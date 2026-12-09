@@ -1,0 +1,206 @@
+import { useRef, useState } from "react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  SalesInvoicePreview,
+  type PreviewAdditionalCharge,
+  type PreviewInvoiceLine,
+} from "@/components/invoices/SalesInvoicePreview";
+import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
+import type { OrgData } from "@/hooks/useOrganization";
+import type { PartyRecord } from "@/services/partiesService";
+import type { BankAccountRecord } from "@/hooks/useStoreSettings";
+import type { BusinessDocument } from "@/types/documents";
+import { downloadInvoicePdf } from "@/utils/whatsappPdfShare";
+import { CheckCircle2, Download, Printer, Truck, X } from "lucide-react";
+
+interface SavedReceiptPreviewModalProps {
+  open: boolean;
+  onClose: () => void;
+  document: BusinessDocument | null;
+  mode: "sales" | "purchase" | "quotation" | "delivery_challan" | "proforma_invoice";
+  org: OrgData | null;
+  party: PartyRecord | null;
+  previewLines: PreviewInvoiceLine[];
+  additionalCharges: PreviewAdditionalCharge[];
+  additionalChargesBase: number;
+  additionalChargesTax: number;
+  discountAmount: number;
+  isInterState: boolean;
+  showDueDate: boolean;
+  dueDate?: string;
+  poNumber?: string;
+  ewayBillNumber?: string;
+  vehicleNumber?: string;
+  showNotes: boolean;
+  notes: string;
+  showTerms: boolean;
+  terms: string;
+  bankAccount: BankAccountRecord | null;
+  qrCodeDataUrl: string | null;
+  qrVpa: string | null;
+  signatureDataUrl: string | null;
+}
+
+export function SavedReceiptPreviewModal({
+  open,
+  onClose,
+  document: savedDoc,
+  mode,
+  org,
+  party,
+  previewLines,
+  additionalCharges,
+  additionalChargesBase,
+  additionalChargesTax,
+  discountAmount,
+  isInterState,
+  showDueDate,
+  dueDate,
+  poNumber,
+  ewayBillNumber,
+  vehicleNumber,
+  showNotes,
+  notes,
+  showTerms,
+  terms,
+  bankAccount,
+  qrCodeDataUrl,
+  qrVpa,
+  signatureDataUrl,
+}: SavedReceiptPreviewModalProps) {
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const [ewbModalOpen, setEwbModalOpen] = useState(false);
+
+  if (!savedDoc) return null;
+
+  const docLabel =
+    mode === "purchase"
+      ? "Purchase Invoice"
+      : mode === "quotation"
+      ? "Quotation / Estimate"
+      : mode === "delivery_challan"
+      ? "Delivery Challan"
+      : mode === "proforma_invoice"
+      ? "Proforma Invoice"
+      : "Sales Invoice";
+
+  return (
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+      >
+        <DialogContent className="print-invoice-dialog max-w-5xl max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden [&>button]:hidden">
+          {/* Action Toolbar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-5 py-3 border-b border-border bg-muted/40 print:hidden">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold truncate">
+                  {docLabel} #{savedDoc.documentNumber}
+                </h2>
+                <p className="text-[11px] text-muted-foreground truncate">
+                  Receipt saved • Preview, download PDF, print, or generate e-Way Bill
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-3 text-xs"
+                onClick={() => downloadInvoicePdf(savedDoc, receiptRef.current)}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Save PDF
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-3 text-xs"
+                onClick={() => window.print()}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-3 text-xs"
+                onClick={() => setEwbModalOpen(true)}
+              >
+                <Truck className="w-3.5 h-3.5 text-primary" />
+                Generate E-Way Bill
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 px-3 text-xs"
+                onClick={onClose}
+              >
+                <X className="w-3.5 h-3.5" />
+                Close
+              </Button>
+            </div>
+          </div>
+
+          {/* Receipt Preview Container */}
+          <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-muted/20 print:bg-white print:overflow-visible print:p-0">
+            <div ref={receiptRef}>
+              <SalesInvoicePreview
+                mode={mode}
+                org={org}
+                invoiceNumber={savedDoc.documentNumber}
+                originalInvoiceNumber={savedDoc.originalInvoiceNumber}
+                invoiceDate={savedDoc.docDate}
+                dueDate={dueDate}
+                showDueDate={showDueDate}
+                poNumber={poNumber}
+                ewayBillNumber={ewayBillNumber}
+                vehicleNumber={vehicleNumber}
+                party={party}
+                lines={previewLines}
+                subtotal={savedDoc.subtotal}
+                taxableTotal={savedDoc.taxableTotal}
+                cgstTotal={savedDoc.cgstTotal}
+                sgstTotal={savedDoc.sgstTotal}
+                igstTotal={savedDoc.igstTotal}
+                taxTotal={savedDoc.taxTotal}
+                isInterState={isInterState}
+                additionalCharges={additionalCharges}
+                additionalChargesBase={additionalChargesBase}
+                additionalChargesTax={additionalChargesTax}
+                discountAmount={discountAmount}
+                roundOff={savedDoc.roundOff}
+                grandTotal={savedDoc.grandTotal}
+                amountReceived={savedDoc.paidAmount}
+                balanceAmount={savedDoc.balanceDue}
+                showNotes={showNotes}
+                notes={notes}
+                showTerms={showTerms}
+                terms={terms}
+                bankAccount={bankAccount}
+                qrCodeDataUrl={qrCodeDataUrl}
+                qrVpa={qrVpa}
+                signatureDataUrl={signatureDataUrl}
+              />
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <EwayBillEditorModal
+        open={ewbModalOpen}
+        onOpenChange={setEwbModalOpen}
+        initialDocument={savedDoc}
+      />
+    </>
+  );
+}
