@@ -1,3 +1,5 @@
+import type { EwayTransMode, EwayVehicleType } from "@/types/ewayBill";
+
 export type SalesDocumentType =
   | "sales_invoice"
   | "quotation"
@@ -100,12 +102,13 @@ export interface BusinessDocument {
     transporterId?: string;
     lrNumber?: string;
     dispatchDate?: string;
-    transMode?: "1" | "2" | "3" | "4";
+    transMode?: EwayTransMode;
     distanceKm?: number;
-    vehicleType?: "R" | "O";
+    vehicleType?: EwayVehicleType;
     fromPincode?: string;
     toPincode?: string;
     ewayBillNo?: string;
+    consolidatedEwayBillNo?: string;
   };
   martOrderId?: string;
   created_at: string;

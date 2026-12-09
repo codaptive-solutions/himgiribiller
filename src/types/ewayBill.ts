@@ -12,7 +12,16 @@ export type EwaySubSupplyType =
 
 export type EwayDocType = "INV" | "CHL" | "CNT" | "BIL";
 
-export type EwayTransMode = "1" | "2" | "3" | "4";
+/**
+ * Official NIC e-Way Bill transport mode master codes:
+ * - "1": Road
+ * - "2": Rail
+ * - "3": Air
+ * - "4": Ship
+ * - "5": In Transit
+ * - "6": Metro Rail (Rule 138(2A) CGST Rules, effective Nov 1, 2026)
+ */
+export type EwayTransMode = "1" | "2" | "3" | "4" | "5" | "6";
 
 export type EwayVehicleType = "R" | "O";
 
@@ -51,6 +60,8 @@ export interface EwayBillRecord {
   id: string;
   organizationId: string;
   ewayBillNo: string;
+  /** Consolidated EWB number (10-digit legacy or 11-digit from Jan 1, 2027) */
+  consolidatedEwayBillNo?: string;
   isPortalVerified?: boolean;
   ewayBillDate: string;
   validUpto: string;

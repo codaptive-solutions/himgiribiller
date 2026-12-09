@@ -222,7 +222,7 @@ export function SalesInvoicePreview({
               {ewayBillNumber?.trim() && (
                 <span>
                   <span className="font-semibold text-slate-800">E-Way Bill:</span>{" "}
-                  {ewayBillNumber}
+                  <span className="font-mono text-slate-900 break-all">{ewayBillNumber}</span>
                 </span>
               )}
               {vehicleNumber?.trim() && (

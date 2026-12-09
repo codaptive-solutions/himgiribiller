@@ -3,6 +3,12 @@ import { STORE_METADATA } from "@/config/brand";
 import type { BusinessDocument, DocumentType } from "@/types/documents";
 import type { OrgData } from "@/hooks/useOrganization";
 import { buildEwayBillJsonPayload } from "@/utils/gstExport";
+import {
+  resolveEwayBillStatus,
+  validateOptionalConsolidatedEwbNumber,
+  validateOptionalEwbNumber,
+  validateTransportForMode,
+} from "@/utils/ewayBillValidation";
 import type {
   EwayBillRecord,
   EwayBillStatus,
@@ -95,16 +101,20 @@ export function buildDraftFromDocument(
   const vehicleType: EwayVehicleType = doc.transportDetails?.vehicleType || "R";
   const { expiryDate } = calculateEwayBillValidity(distanceKm, vehicleType);
   const vehicleNo = (doc.transportDetails?.vehicleNumber || "").replace(/\s+/g, "").toUpperCase();
+  const transMode: EwayTransMode = doc.transportDetails?.transMode || "1";
+  const transDocNo = doc.transportDetails?.lrNumber?.trim() || undefined;
   const ebn = (doc.transportDetails?.ewayBillNo || "").trim();
+  const cewb = (doc.transportDetails?.consolidatedEwayBillNo || "").trim() || undefined;
   const isInterState = doc.igstTotal > 0 || toStateCode !== fromStateCode;
 
   return {
     organizationId: doc.organizationId,
     ewayBillNo: ebn || `DRAFT-${doc.documentNumber.replace(/[^A-Za-z0-9]/g, "")}`,
+    consolidatedEwayBillNo: cewb,
     isPortalVerified: Boolean(ebn),
     ewayBillDate: new Date().toISOString(),
     validUpto: expiryDate.toISOString(),
-    status: vehicleNo ? "active" : "part_a_only",
+    status: resolveEwayBillStatus({ transMode, vehicleNo, transDocNo }),
     invoiceId: doc.id,
     docType: mapDocType(doc.docType),
     docNo: doc.documentNumber,
@@ -149,11 +159,11 @@ export function buildDraftFromDocument(
         cessRate: 0,
       };
     }),
-    transMode: doc.transportDetails?.transMode || "1",
+    transMode,
     transDistance: distanceKm,
     transporterId: doc.transportDetails?.transporterId,
     transporterName: doc.transportDetails?.transporterName,
-    transDocNo: doc.transportDetails?.lrNumber,
+    transDocNo,
     transDocDate: doc.transportDetails?.dispatchDate || doc.docDate,
     vehicleNo: vehicleNo || undefined,
     vehicleType,
@@ -220,6 +230,7 @@ export function buildNicJsonFromEwayRecords(records: EwayBillRecord[]) {
       fromPincode: r.fromPincode,
       toPincode: r.toPincode,
       ewayBillNo: r.isPortalVerified ? r.ewayBillNo : undefined,
+      consolidatedEwayBillNo: r.consolidatedEwayBillNo,
     },
     created_at: r.created_at,
   }));
@@ -279,6 +290,21 @@ export const ewayBillService = {
   },
 
   async saveEwayBill(record: EwayBillRecord): Promise<EwayBillRecord> {
+    if (record.isPortalVerified) {
+      const ebnErr = validateOptionalEwbNumber(record.ewayBillNo);
+      if (ebnErr) throw new Error(ebnErr);
+    }
+    const cewbErr = validateOptionalConsolidatedEwbNumber(record.consolidatedEwayBillNo);
+    if (cewbErr) throw new Error(cewbErr);
+
+    const modeErr = validateTransportForMode({
+      transMode: record.transMode,
+      transDocNo: record.transDocNo,
+      transDocDate: record.transDocDate || record.docDate,
+      contextLabel: record.docNo,
+    });
+    if (modeErr) throw new Error(modeErr);
+
     const orgId = record.organizationId;
     const current = this.getEwayBills(orgId);
     const index = current.findIndex((b) => b.id === record.id);
@@ -322,6 +348,7 @@ export const ewayBillService = {
             fromPincode: record.fromPincode,
             toPincode: record.toPincode,
             ewayBillNo: record.isPortalVerified ? record.ewayBillNo : undefined,
+            consolidatedEwayBillNo: record.consolidatedEwayBillNo,
           },
           updated_at: new Date().toISOString(),
         })
@@ -337,7 +364,8 @@ export const ewayBillService = {
     billId: string,
     params: {
       ewayBillNo?: string;
-      vehicleNo: string;
+      consolidatedEwayBillNo?: string;
+      vehicleNo?: string;
       fromPlace: string;
       fromState: string;
       transMode: EwayTransMode;
@@ -350,32 +378,61 @@ export const ewayBillService = {
     const bill = this.getEwayBills(orgId).find((b) => b.id === billId);
     if (!bill) throw new Error("e-Way Bill record not found");
 
-    const cleanVehicle = params.vehicleNo.replace(/\s+/g, "").toUpperCase();
     const cleanEbn = params.ewayBillNo?.trim();
+    const ebnErr = validateOptionalEwbNumber(cleanEbn);
+    if (ebnErr) throw new Error(ebnErr);
+
+    const cleanCewb = params.consolidatedEwayBillNo?.trim();
+    const cewbErr = validateOptionalConsolidatedEwbNumber(cleanCewb);
+    if (cewbErr) throw new Error(cewbErr);
+
+    const cleanVehicle = (params.vehicleNo || "").replace(/\s+/g, "").toUpperCase();
+    const nextTransDocNo =
+      params.transDocNo !== undefined ? params.transDocNo.trim() || undefined : bill.transDocNo;
+    const nextTransDocDate = params.transDocDate ?? bill.transDocDate ?? bill.docDate;
+
+    const modeErr = validateTransportForMode({
+      transMode: params.transMode,
+      transDocNo: nextTransDocNo,
+      transDocDate: nextTransDocDate,
+      contextLabel: bill.docNo,
+    });
+    if (modeErr) throw new Error(modeErr);
+
     const historyEntry: EwayVehicleHistory = {
-      vehicleNo: cleanVehicle,
+      vehicleNo: cleanVehicle || nextTransDocNo || "",
       fromPlace: params.fromPlace,
       fromState: params.fromState,
       transMode: params.transMode,
-      transDocNo: params.transDocNo,
-      transDocDate: params.transDocDate,
+      transDocNo: nextTransDocNo,
+      transDocDate: nextTransDocDate,
       reasonCode: params.reasonCode,
       reasonRemarks: params.reasonRemarks,
       updatedAt: new Date().toISOString(),
     };
 
+    const nextVehicleNo = cleanVehicle || bill.vehicleNo;
     const updated: EwayBillRecord = {
       ...bill,
       ewayBillNo: cleanEbn || bill.ewayBillNo,
+      consolidatedEwayBillNo:
+        params.consolidatedEwayBillNo !== undefined
+          ? cleanCewb || undefined
+          : bill.consolidatedEwayBillNo,
       isPortalVerified: cleanEbn ? true : bill.isPortalVerified,
-      vehicleNo: cleanVehicle || bill.vehicleNo,
+      vehicleNo: nextVehicleNo,
       transMode: params.transMode,
-      transDocNo: params.transDocNo ?? bill.transDocNo,
-      transDocDate: params.transDocDate ?? bill.transDocDate,
-      status: cleanVehicle || bill.vehicleNo ? "active" : bill.status,
-      vehicleHistory: cleanVehicle
-        ? [historyEntry, ...(bill.vehicleHistory || [])]
-        : bill.vehicleHistory,
+      transDocNo: nextTransDocNo,
+      transDocDate: nextTransDocDate,
+      status: resolveEwayBillStatus({
+        transMode: params.transMode,
+        vehicleNo: nextVehicleNo,
+        transDocNo: nextTransDocNo,
+      }),
+      vehicleHistory:
+        cleanVehicle || nextTransDocNo
+          ? [historyEntry, ...(bill.vehicleHistory || [])]
+          : bill.vehicleHistory,
     };
 
     return this.saveEwayBill(updated);
@@ -399,7 +456,11 @@ export const ewayBillService = {
       ...bill,
       transDistance: bill.transDistance + safeExtra,
       validUpto: exp.toISOString(),
-      status: bill.vehicleNo ? "active" : "part_a_only",
+      status: resolveEwayBillStatus({
+        transMode: bill.transMode,
+        vehicleNo: bill.vehicleNo,
+        transDocNo: bill.transDocNo,
+      }),
       subSupplyDesc: `${bill.subSupplyDesc || ""} [Extended: ${reason}]`.trim(),
     });
   },

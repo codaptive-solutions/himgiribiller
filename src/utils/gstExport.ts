@@ -1,6 +1,13 @@
 import * as XLSX from "xlsx";
 import type { BusinessDocument, DocumentType } from "@/types/documents";
+import type { EwayTransMode } from "@/types/ewayBill";
 import { STORE_METADATA } from "@/config/brand";
+import {
+  getTransModeLabel,
+  validateOptionalConsolidatedEwbNumber,
+  validateOptionalEwbNumber,
+  validateTransportForMode,
+} from "@/utils/ewayBillValidation";
 
 export interface EwayBillSellerInfo {
   gstin?: string;
@@ -190,6 +197,25 @@ export function buildEwayBillJsonPayload(
     const cleanVehicle = (doc.transportDetails?.vehicleNumber || "")
       .replace(/\s+/g, "")
       .toUpperCase();
+    const transMode: EwayTransMode = doc.transportDetails?.transMode || "1";
+    const transDocNo = doc.transportDetails?.lrNumber?.trim() || "";
+    const rawTransDocDate = doc.transportDetails?.dispatchDate || doc.docDate;
+
+    const modeErr = validateTransportForMode({
+      transMode,
+      transDocNo,
+      transDocDate: rawTransDocDate,
+      contextLabel: doc.documentNumber,
+    });
+    if (modeErr) throw new Error(modeErr);
+
+    const ebnErr = validateOptionalEwbNumber(doc.transportDetails?.ewayBillNo);
+    if (ebnErr) throw new Error(`${ebnErr} (Document ${doc.documentNumber})`);
+
+    const cewbErr = validateOptionalConsolidatedEwbNumber(
+      doc.transportDetails?.consolidatedEwayBillNo
+    );
+    if (cewbErr) throw new Error(`${cewbErr} (Document ${doc.documentNumber})`);
 
     return {
       userGstin: fromGstin,
@@ -220,7 +246,7 @@ export function buildEwayBillJsonPayload(
       igstValue: Number(doc.igstTotal.toFixed(2)),
       cessValue: 0,
       totInvValue: Number(doc.grandTotal.toFixed(2)),
-      transMode: doc.transportDetails?.transMode || "1",
+      transMode,
       transDistance: Math.max(1, Math.round(Number(doc.transportDetails?.distanceKm || 100))),
       ...(doc.transportDetails?.transporterId?.trim()
         ? { transporterId: doc.transportDetails.transporterId.trim().toUpperCase() }
@@ -228,12 +254,8 @@ export function buildEwayBillJsonPayload(
       ...(doc.transportDetails?.transporterName?.trim()
         ? { transporterName: doc.transportDetails.transporterName.trim() }
         : {}),
-      ...(doc.transportDetails?.lrNumber?.trim()
-        ? { transDocNo: doc.transportDetails.lrNumber.trim() }
-        : {}),
-      ...(doc.transportDetails?.dispatchDate || doc.docDate
-        ? { transDocDate: formatEwbDate(doc.transportDetails?.dispatchDate || doc.docDate) }
-        : {}),
+      ...(transDocNo ? { transDocNo } : {}),
+      ...(rawTransDocDate ? { transDocDate: formatEwbDate(rawTransDocDate) } : {}),
       ...(cleanVehicle ? { vehicleNo: cleanVehicle } : {}),
       vehicleType: doc.transportDetails?.vehicleType || "R",
       itemList: doc.items.map((it, idx) => {
@@ -281,8 +303,8 @@ export function downloadEwayBillJson(
   return payload.billLists.length;
 }
 
-export function downloadDocumentsExcel(docs: BusinessDocument[], filename = "Himgiri_GST_Register.xlsx") {
-  const rows = docs.map((d) => ({
+export function buildDocumentsExcelRows(docs: BusinessDocument[]) {
+  return docs.map((d) => ({
     Document_No: d.documentNumber,
     Type: d.docType,
     Date: d.docDate,
@@ -296,9 +318,43 @@ export function downloadDocumentsExcel(docs: BusinessDocument[], filename = "Him
     Paid: d.paidAmount,
     Balance_Due: d.balanceDue,
     Status: d.status,
+    EWay_Bill_No: String(d.transportDetails?.ewayBillNo || ""),
+    Consolidated_EWB_No: String(d.transportDetails?.consolidatedEwayBillNo || ""),
+    Transport_Mode: d.transportDetails?.transMode
+      ? getTransModeLabel(d.transportDetails.transMode)
+      : "",
+    Transport_Doc_No: String(d.transportDetails?.lrNumber || ""),
+    Vehicle_No: String(d.transportDetails?.vehicleNumber || ""),
   }));
+}
 
+export function buildDocumentsExcelWorksheet(docs: BusinessDocument[]) {
+  const rows = buildDocumentsExcelRows(docs);
   const ws = XLSX.utils.json_to_sheet(rows);
+  // Keep 12/14-digit EWB and 10/11-digit Consolidated EWB cells formatted as text
+  // so Excel does not render them in scientific notation or drop precision.
+  const textHeaders = new Set(["EWay_Bill_No", "Consolidated_EWB_No", "Transport_Doc_No"]);
+  const range = ws["!ref"] ? XLSX.utils.decode_range(ws["!ref"]) : null;
+  if (range) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const headerCell = ws[XLSX.utils.encode_cell({ r: 0, c })];
+      if (!headerCell || !textHeaders.has(String(headerCell.v))) continue;
+      for (let r = 1; r <= range.e.r; r++) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        const cell = ws[addr];
+        if (cell) {
+          cell.t = "s";
+          cell.v = String(cell.v ?? "");
+          cell.z = "@";
+        }
+      }
+    }
+  }
+  return ws;
+}
+
+export function downloadDocumentsExcel(docs: BusinessDocument[], filename = "Himgiri_GST_Register.xlsx") {
+  const ws = buildDocumentsExcelWorksheet(docs);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "GST Register");
   XLSX.writeFile(wb, filename);

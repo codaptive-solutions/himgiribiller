@@ -4,6 +4,17 @@ import {
   downloadEwayRecordsJson,
   ewayBillService,
 } from "@/services/ewayBillService";
+import {
+  EWAY_TRANS_MODES,
+  EWB_NUMBER_MAX_LENGTH,
+  getTransModeLabel,
+  getTransModeMeta,
+  isTransDocMandatory,
+  sanitizeEwbNumberInput,
+  usesRoadVehicleNo,
+  validateOptionalEwbNumber,
+  validateTransportForMode,
+} from "@/utils/ewayBillValidation";
 import type { EwayBillRecord, EwayBillStatus, EwayTransMode } from "@/types/ewayBill";
 import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import { EwayBillSlipModal } from "@/components/eway/EwayBillSlipModal";
@@ -53,6 +64,7 @@ export default function EwayBillHub() {
   const [partBVehicle, setPartBVehicle] = useState("");
   const [partBMode, setPartBMode] = useState<EwayTransMode>("1");
   const [partBLr, setPartBLr] = useState("");
+  const [partBDocDate, setPartBDocDate] = useState(new Date().toISOString().split("T")[0]);
   const [partBReason, setPartBReason] = useState("Due to Transshipment");
 
   const [extendTarget, setExtendTarget] = useState<EwayBillRecord | null>(null);
@@ -96,31 +108,55 @@ export default function EwayBillHub() {
 
   const handleBulkExport = () => {
     const exportList = filtered.filter((r) => r.status !== "cancelled");
-    const count = downloadEwayRecordsJson(exportList);
-    if (count > 0) {
-      toast.success(
-        `Exported ${count} bill(s) to NIC JSON (v1.0.0421). Upload at ewaybillgst.gov.in → Generate Bulk.`
-      );
-    } else {
-      toast.info("No active/draft e-Way Bills available to export.");
+    try {
+      const count = downloadEwayRecordsJson(exportList);
+      if (count > 0) {
+        toast.success(
+          `Exported ${count} bill(s) to NIC JSON (v1.0.0421). Upload at ewaybillgst.gov.in → Generate Bulk.`
+        );
+      } else {
+        toast.info("No active/draft e-Way Bills available to export.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to export NIC JSON");
     }
   };
 
   const handleSavePartB = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgId || !partBTarget) return;
-    await ewayBillService.updatePartB(orgId, partBTarget.id, {
-      ewayBillNo: partBEbn,
-      vehicleNo: partBVehicle,
-      fromPlace: partBTarget.fromPlace,
-      fromState: partBTarget.fromStateCode,
+    const ebnErr = validateOptionalEwbNumber(partBEbn);
+    if (ebnErr) {
+      toast.error(ebnErr);
+      return;
+    }
+    const effectiveDocDate = partBDocDate.trim() || partBTarget.docDate;
+    const modeErr = validateTransportForMode({
       transMode: partBMode,
       transDocNo: partBLr,
-      reasonCode: partBReason,
+      transDocDate: effectiveDocDate,
     });
-    toast.success("Updated Part-B / Portal EBN");
-    setPartBTarget(null);
-    load();
+    if (modeErr) {
+      toast.error(modeErr);
+      return;
+    }
+    try {
+      await ewayBillService.updatePartB(orgId, partBTarget.id, {
+        ewayBillNo: partBEbn,
+        vehicleNo: partBVehicle,
+        fromPlace: partBTarget.fromPlace,
+        fromState: partBTarget.fromStateCode,
+        transMode: partBMode,
+        transDocNo: partBLr,
+        transDocDate: effectiveDocDate,
+        reasonCode: partBReason,
+      });
+      toast.success("Updated Part-B / Portal EBN");
+      setPartBTarget(null);
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update Part-B");
+    }
   };
 
   const handleExtend = async (e: React.FormEvent) => {
@@ -250,7 +286,8 @@ export default function EwayBillHub() {
                         <p className="font-mono font-black text-sm truncate">{r.ewayBillNo}</p>
                         <p className="font-semibold truncate">{r.toTrdName}</p>
                         <p className="text-[11px] text-muted-foreground">
-                          Doc #{r.docNo} • {r.vehicleNo || "Pending Vehicle"}
+                          Doc #{r.docNo} • {getTransModeLabel(r.transMode)} •{" "}
+                          {r.vehicleNo || r.transDocNo || "Pending Part-B"}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
@@ -270,8 +307,12 @@ export default function EwayBillHub() {
                         variant="outline"
                         className="h-7 px-2 text-[11px]"
                         onClick={() => {
-                          downloadEwayRecordsJson([r]);
-                          toast.success("Downloaded NIC JSON");
+                          try {
+                            downloadEwayRecordsJson([r]);
+                            toast.success("Downloaded NIC JSON");
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : "Failed to export NIC JSON");
+                          }
                         }}
                       >
                         <Download className="w-3 h-3" />
@@ -288,6 +329,7 @@ export default function EwayBillHub() {
                             setPartBVehicle(r.vehicleNo || "");
                             setPartBMode(r.transMode);
                             setPartBLr(r.transDocNo || "");
+                            setPartBDocDate(r.transDocDate || r.docDate);
                           }}
                         >
                           <Truck className="w-3 h-3" />
@@ -336,9 +378,9 @@ export default function EwayBillHub() {
                           </p>
                         </td>
                         <td className="px-3 py-2.5 font-mono">
-                          {r.vehicleNo || "Pending Part-B"}
+                          {r.vehicleNo || (r.transDocNo ? `Doc: ${r.transDocNo}` : "Pending Part-B")}
                           <span className="block text-[10px] text-muted-foreground">
-                            {r.transDistance} km
+                            {getTransModeLabel(r.transMode)} • {r.transDistance} km
                           </span>
                         </td>
                         <td className="px-3 py-2.5 text-[11px]">
@@ -361,8 +403,12 @@ export default function EwayBillHub() {
                             variant="ghost"
                             title="Download NIC JSON"
                             onClick={() => {
-                              downloadEwayRecordsJson([r]);
-                              toast.success("Downloaded NIC JSON");
+                              try {
+                                downloadEwayRecordsJson([r]);
+                                toast.success("Downloaded NIC JSON");
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Failed to export NIC JSON");
+                              }
                             }}
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -379,6 +425,7 @@ export default function EwayBillHub() {
                                   setPartBVehicle(r.vehicleNo || "");
                                   setPartBMode(r.transMode);
                                   setPartBLr(r.transDocNo || "");
+                                  setPartBDocDate(r.transDocDate || r.docDate);
                                 }}
                               >
                                 <Truck className="w-3.5 h-3.5 text-primary" />
@@ -427,21 +474,25 @@ export default function EwayBillHub() {
           </DialogHeader>
           <form onSubmit={handleSavePartB} className="space-y-3 text-xs">
             <div className="space-y-1">
-              <Label>Official 12-Digit EBN (from ewaybillgst.gov.in)</Label>
+              <Label>Official EBN (12 or 14-digit, from ewaybillgst.gov.in)</Label>
               <Input
                 value={partBEbn}
-                onChange={(e) => setPartBEbn(e.target.value.replace(/\D/g, "").slice(0, 12))}
-                placeholder="Paste 12-digit EBN"
+                maxLength={EWB_NUMBER_MAX_LENGTH}
+                onChange={(e) => setPartBEbn(sanitizeEwbNumberInput(e.target.value))}
+                placeholder="Paste 12 or 14-digit EBN"
+                className="font-mono"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label>Vehicle Number *</Label>
+                <Label>
+                  Vehicle Number {usesRoadVehicleNo(partBMode) ? "*" : "(Optional)"}
+                </Label>
                 <Input
-                  required
+                  required={usesRoadVehicleNo(partBMode)}
                   value={partBVehicle}
                   onChange={(e) => setPartBVehicle(e.target.value.toUpperCase())}
-                  placeholder="UP16AB1234"
+                  placeholder={usesRoadVehicleNo(partBMode) ? "UP16AB1234" : "Optional for non-road"}
                 />
               </div>
               <div className="space-y-1">
@@ -449,23 +500,49 @@ export default function EwayBillHub() {
                 <Select value={partBMode} onValueChange={(v) => setPartBMode(v as EwayTransMode)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">Road</SelectItem>
-                    <SelectItem value="2">Rail</SelectItem>
-                    <SelectItem value="3">Air</SelectItem>
-                    <SelectItem value="4">Ship</SelectItem>
+                    {EWAY_TRANS_MODES.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label>LR / GR No.</Label>
-                <Input value={partBLr} onChange={(e) => setPartBLr(e.target.value)} />
+                <Label>
+                  {getTransModeMeta(partBMode).docLabel}
+                  {isTransDocMandatory(partBMode) && <span className="text-destructive"> *</span>}
+                </Label>
+                <Input
+                  value={partBLr}
+                  onChange={(e) => setPartBLr(e.target.value)}
+                  placeholder={getTransModeMeta(partBMode).docPlaceholder}
+                  required={isTransDocMandatory(partBMode)}
+                />
+                {isTransDocMandatory(partBMode) && (
+                  <p className="text-[10px] text-amber-600">
+                    Mandatory under Rule 138(2A) for Metro Rail.
+                  </p>
+                )}
               </div>
               <div className="space-y-1">
-                <Label>Update Reason</Label>
-                <Input value={partBReason} onChange={(e) => setPartBReason(e.target.value)} />
+                <Label>
+                  Transport Doc Date
+                  {isTransDocMandatory(partBMode) && <span className="text-destructive"> *</span>}
+                </Label>
+                <Input
+                  type="date"
+                  value={partBDocDate}
+                  onChange={(e) => setPartBDocDate(e.target.value)}
+                  required={isTransDocMandatory(partBMode)}
+                />
               </div>
+            </div>
+            <div className="space-y-1">
+              <Label>Update Reason</Label>
+              <Input value={partBReason} onChange={(e) => setPartBReason(e.target.value)} />
             </div>
             <Button type="submit" className="w-full">Save Part-B Update</Button>
           </form>

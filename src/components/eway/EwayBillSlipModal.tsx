@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { EwayBillRecord } from "@/types/ewayBill";
 import { downloadEwayRecordsJson } from "@/services/ewayBillService";
+import { getTransModeLabel, usesRoadVehicleNo } from "@/utils/ewayBillValidation";
 import { captureElementToA4PdfBlob, triggerBlobDownload } from "@/utils/whatsappPdfShare";
 import { formatINR } from "@/lib/utils";
 import { STORE_METADATA } from "@/config/brand";
@@ -15,13 +16,6 @@ interface EwayBillSlipModalProps {
   onOpenChange: (open: boolean) => void;
   ewayBill: EwayBillRecord | null;
 }
-
-const MODE_LABELS: Record<string, string> = {
-  "1": "Road",
-  "2": "Rail",
-  "3": "Air",
-  "4": "Ship",
-};
 
 export function EwayBillSlipModal({ open, onOpenChange, ewayBill }: EwayBillSlipModalProps) {
   const slipRef = useRef<HTMLDivElement>(null);
@@ -90,8 +84,12 @@ export function EwayBillSlipModal({ open, onOpenChange, ewayBill }: EwayBillSlip
               variant="outline"
               className="h-8 px-2.5 text-xs"
               onClick={() => {
-                downloadEwayRecordsJson([ewayBill]);
-                toast.success("NIC EWB JSON downloaded for ewaybillgst.gov.in");
+                try {
+                  downloadEwayRecordsJson([ewayBill]);
+                  toast.success("NIC EWB JSON downloaded for ewaybillgst.gov.in");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to export NIC EWB JSON");
+                }
               }}
             >
               <FileJson className="w-3.5 h-3.5 text-primary" />
@@ -115,7 +113,7 @@ export function EwayBillSlipModal({ open, onOpenChange, ewayBill }: EwayBillSlip
                 <p className="text-[10px] uppercase tracking-wider text-orange-400 font-bold">
                   Form GST EWB-01 • {ewayBill.fromTrdName}
                 </p>
-                <h1 className="text-lg font-black font-mono mt-0.5">{ewayBill.ewayBillNo}</h1>
+                <h1 className="text-lg font-black font-mono mt-0.5 break-all">{ewayBill.ewayBillNo}</h1>
                 <p className="text-[11px] text-slate-300">
                   Doc #{ewayBill.docNo} ({ewayBill.docType}) • Dated {ewayBill.docDate}
                 </p>
@@ -189,19 +187,27 @@ export function EwayBillSlipModal({ open, onOpenChange, ewayBill }: EwayBillSlip
               <div className="p-4 border-b sm:border-b-0 print:border-b-0 sm:border-r print:border-r border-slate-300 space-y-1">
                 <p className="text-[10px] font-bold uppercase text-slate-500">Part-B • Transport Details</p>
                 <p>
-                  Mode: <strong>{MODE_LABELS[ewayBill.transMode] || "Road"}</strong> • Distance:{" "}
+                  Mode: <strong>{getTransModeLabel(ewayBill.transMode)}</strong> • Distance:{" "}
                   <strong>{ewayBill.transDistance} km</strong>
                 </p>
-                <p>
-                  Vehicle No.: <strong className="font-mono">{ewayBill.vehicleNo || "Pending Part-B"}</strong>
-                </p>
+                {(ewayBill.vehicleNo || usesRoadVehicleNo(ewayBill.transMode)) && (
+                  <p>
+                    Vehicle No.:{" "}
+                    <strong className="font-mono">{ewayBill.vehicleNo || "Pending Part-B"}</strong>
+                  </p>
+                )}
                 {ewayBill.transporterName && (
                   <p>
                     Transporter: {ewayBill.transporterName}{" "}
                     {ewayBill.transporterId ? `(${ewayBill.transporterId})` : ""}
                   </p>
                 )}
-                {ewayBill.transDocNo && <p>LR / Doc No.: {ewayBill.transDocNo}</p>}
+                {ewayBill.transDocNo && (
+                  <p>
+                    Transport Doc No.: <strong className="font-mono">{ewayBill.transDocNo}</strong>
+                    {ewayBill.transDocDate ? ` (${ewayBill.transDocDate})` : ""}
+                  </p>
+                )}
               </div>
               <div className="p-4 space-y-1 font-mono">
                 <div className="flex justify-between">

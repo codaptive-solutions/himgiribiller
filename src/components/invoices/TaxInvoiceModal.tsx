@@ -7,6 +7,7 @@ import type { BusinessDocument } from "@/types/documents";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { downloadInvoicePdf, shareInvoiceOnWhatsApp } from "@/utils/whatsappPdfShare";
 import { downloadEwayBillJson } from "@/utils/gstExport";
+import { getTransModeLabel } from "@/utils/ewayBillValidation";
 import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { formatINR } from "@/lib/utils";
@@ -84,23 +85,27 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
               variant="outline"
               className="h-8 px-2.5 text-xs"
               onClick={() => {
-                const count = downloadEwayBillJson(
-                  {
-                    gstin: supplierGstin,
-                    name: supplierName,
-                    legalName: supplierLegal,
-                    address: supplierAddress,
-                    stateCode: org?.state_code || STORE_METADATA.stateCode,
-                    pincode: org?.pincode,
-                  },
-                  [doc]
-                );
-                if (count > 0) {
-                  toast.success(
-                    "e-Way Bill JSON downloaded. Upload at ewaybillgst.gov.in → e-Waybill → Generate Bulk."
+                try {
+                  const count = downloadEwayBillJson(
+                    {
+                      gstin: supplierGstin,
+                      name: supplierName,
+                      legalName: supplierLegal,
+                      address: supplierAddress,
+                      stateCode: org?.state_code || STORE_METADATA.stateCode,
+                      pincode: org?.pincode,
+                    },
+                    [doc]
                   );
-                } else {
-                  toast.info("This document type cannot be exported as an e-Way Bill.");
+                  if (count > 0) {
+                    toast.success(
+                      "e-Way Bill JSON downloaded. Upload at ewaybillgst.gov.in → e-Waybill → Generate Bulk."
+                    );
+                  } else {
+                    toast.info("This document type cannot be exported as an e-Way Bill.");
+                  }
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to export e-Way Bill JSON");
                 }
               }}
             >
@@ -183,15 +188,37 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                 <p>
                   Place of Supply: <strong>{doc.placeOfSupply || STORE_METADATA.placeOfSupply}</strong>
                 </p>
-                {(doc.transportDetails?.vehicleNumber || doc.transportDetails?.ewayBillNo) && (
-                  <p>
+                {(doc.transportDetails?.vehicleNumber ||
+                  doc.transportDetails?.ewayBillNo ||
+                  doc.transportDetails?.lrNumber ||
+                  doc.transportDetails?.transMode) && (
+                  <p className="break-words">
+                    {doc.transportDetails?.transMode && (
+                      <>
+                        Mode: <strong>{getTransModeLabel(doc.transportDetails.transMode)}</strong>
+                      </>
+                    )}
+                    {doc.transportDetails?.transMode &&
+                      (doc.transportDetails?.vehicleNumber ||
+                        doc.transportDetails?.lrNumber ||
+                        doc.transportDetails?.ewayBillNo) &&
+                      " | "}
                     {doc.transportDetails?.vehicleNumber && (
                       <>
                         Vehicle No.:{" "}
                         <strong className="font-mono">{doc.transportDetails.vehicleNumber}</strong>
                       </>
                     )}
-                    {doc.transportDetails?.vehicleNumber && doc.transportDetails?.ewayBillNo && " | "}
+                    {doc.transportDetails?.vehicleNumber &&
+                      (doc.transportDetails?.lrNumber || doc.transportDetails?.ewayBillNo) &&
+                      " | "}
+                    {doc.transportDetails?.lrNumber && (
+                      <>
+                        Transport Doc:{" "}
+                        <strong className="font-mono">{doc.transportDetails.lrNumber}</strong>
+                      </>
+                    )}
+                    {doc.transportDetails?.lrNumber && doc.transportDetails?.ewayBillNo && " | "}
                     {doc.transportDetails?.ewayBillNo && (
                       <>
                         e-Way Bill:{" "}

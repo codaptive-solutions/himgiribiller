@@ -27,7 +27,18 @@ import {
   resolveStepsCount,
 } from "@/utils/stepPricing";
 import type { BusinessDocument, DocumentLineItem, DocumentType } from "@/types/documents";
+import type { EwayTransMode } from "@/types/ewayBill";
 import type { ConnectedOrgInfo } from "@/types/networkInvoicing";
+import {
+  EWAY_TRANS_MODES,
+  EWB_NUMBER_MAX_LENGTH,
+  getTransModeMeta,
+  isTransDocMandatory,
+  sanitizeEwbNumberInput,
+  usesRoadVehicleNo,
+  validateOptionalEwbNumber,
+  validateTransportForMode,
+} from "@/utils/ewayBillValidation";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
 import { ChevronDown, ChevronUp, Layers, Loader2, Plus, Radio, Trash2, Truck } from "lucide-react";
@@ -80,12 +91,14 @@ export function DocumentEditorModal({
   const [notes, setNotes] = useState("");
   const [showTransport, setShowTransport] = useState(false);
   const [vehicleNumber, setVehicleNumber] = useState("");
-  const [transMode, setTransMode] = useState<"1" | "2" | "3" | "4">("1");
+  const [transMode, setTransMode] = useState<EwayTransMode>("1");
   const [distanceKm, setDistanceKm] = useState<number>(100);
   const [toPincode, setToPincode] = useState("");
   const [transporterName, setTransporterName] = useState("");
   const [transporterId, setTransporterId] = useState("");
   const [lrNumber, setLrNumber] = useState("");
+  const [dispatchDate, setDispatchDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [ewayBillNo, setEwayBillNo] = useState("");
   const [sendToNetwork, setSendToNetwork] = useState(true);
   const [matchedOrg, setMatchedOrg] = useState<ConnectedOrgInfo | null>(null);
   const [customerStepRate, setCustomerStepRate] = useState<number>(0);
@@ -276,6 +289,25 @@ export function DocumentEditorModal({
       return;
     }
 
+    const ebnErr = validateOptionalEwbNumber(ewayBillNo);
+    if (ebnErr) {
+      toast.error(ebnErr);
+      return;
+    }
+
+    const effectiveDispatchDate = dispatchDate.trim() || new Date().toISOString().split("T")[0];
+    if (showTransport || transMode !== "1" || lrNumber.trim()) {
+      const modeErr = validateTransportForMode({
+        transMode,
+        transDocNo: lrNumber,
+        transDocDate: effectiveDispatchDate,
+      });
+      if (modeErr) {
+        toast.error(modeErr);
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const docNumber = await documentsService.nextNumber(orgId, docType);
@@ -348,7 +380,13 @@ export function DocumentEditorModal({
           status,
           notes,
           transportDetails:
-            showTransport || vehicleNumber || transporterName || lrNumber || toPincode
+            showTransport ||
+            vehicleNumber ||
+            transporterName ||
+            lrNumber ||
+            toPincode ||
+            ewayBillNo ||
+            transMode !== "1"
               ? {
                   vehicleNumber: vehicleNumber.trim().toUpperCase() || undefined,
                   transporterName: transporterName.trim() || undefined,
@@ -358,7 +396,8 @@ export function DocumentEditorModal({
                   distanceKm: Number(distanceKm || 100),
                   toPincode: toPincode.trim() || undefined,
                   fromPincode: org?.pincode || undefined,
-                  dispatchDate: nowIso.split("T")[0],
+                  dispatchDate: effectiveDispatchDate,
+                  ewayBillNo: ewayBillNo.trim() || undefined,
                   vehicleType: "R",
                 }
               : undefined,
@@ -731,22 +770,28 @@ export function DocumentEditorModal({
                 {showTransport && (
                   <div className="grid grid-cols-2 gap-2.5 p-3 pt-1 border-t border-border">
                     <div className="space-y-1">
-                      <Label>Vehicle No.</Label>
+                      <Label>
+                        Vehicle No.{" "}
+                        {!usesRoadVehicleNo(transMode) && (
+                          <span className="text-muted-foreground font-normal">(Optional)</span>
+                        )}
+                      </Label>
                       <Input
                         value={vehicleNumber}
                         onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                        placeholder="e.g. UP16AB1234"
+                        placeholder={usesRoadVehicleNo(transMode) ? "e.g. UP16AB1234" : "Optional"}
                       />
                     </div>
                     <div className="space-y-1">
                       <Label>Transport Mode</Label>
-                      <Select value={transMode} onValueChange={(v) => setTransMode(v as "1" | "2" | "3" | "4")}>
+                      <Select value={transMode} onValueChange={(v) => setTransMode(v as EwayTransMode)}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">Road</SelectItem>
-                          <SelectItem value="2">Rail</SelectItem>
-                          <SelectItem value="3">Air</SelectItem>
-                          <SelectItem value="4">Ship</SelectItem>
+                          {EWAY_TRANS_MODES.map((m) => (
+                            <SelectItem key={m.value} value={m.value}>
+                              {m.label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -776,11 +821,40 @@ export function DocumentEditorModal({
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label>LR / GR No.</Label>
+                      <Label>
+                        {getTransModeMeta(transMode).docLabel}
+                        {isTransDocMandatory(transMode) && <span className="text-destructive"> *</span>}
+                      </Label>
                       <Input
                         value={lrNumber}
                         onChange={(e) => setLrNumber(e.target.value)}
-                        placeholder="Optional"
+                        placeholder={getTransModeMeta(transMode).docPlaceholder}
+                      />
+                      {isTransDocMandatory(transMode) && (
+                        <p className="text-[10px] text-amber-600">
+                          Mandatory under Rule 138(2A) for Metro Rail.
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <Label>
+                        Transport Doc Date
+                        {isTransDocMandatory(transMode) && <span className="text-destructive"> *</span>}
+                      </Label>
+                      <Input
+                        type="date"
+                        value={dispatchDate}
+                        onChange={(e) => setDispatchDate(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>e-Way Bill No. (12/14-digit)</Label>
+                      <Input
+                        value={ewayBillNo}
+                        maxLength={EWB_NUMBER_MAX_LENGTH}
+                        onChange={(e) => setEwayBillNo(sanitizeEwbNumberInput(e.target.value))}
+                        placeholder="12 or 14-digit EBN"
+                        className="font-mono"
                       />
                     </div>
                     <div className="space-y-1 col-span-2">

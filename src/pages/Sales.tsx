@@ -107,23 +107,27 @@ export default function Sales() {
             variant="outline"
             size="sm"
             onClick={() => {
-              const count = downloadEwayBillJson(
-                {
-                  gstin: org?.gstin,
-                  name: org?.name,
-                  legalName: org?.legal_name,
-                  address: org?.address,
-                  stateCode: org?.state_code,
-                  pincode: org?.pincode,
-                },
-                filtered.length > 0 ? filtered : docs
-              );
-              if (count > 0) {
-                toast.success(
-                  `Downloaded NIC e-Way Bill JSON (${count} doc${count > 1 ? "s" : ""}). Upload at ewaybillgst.gov.in → Generate Bulk.`
+              try {
+                const count = downloadEwayBillJson(
+                  {
+                    gstin: org?.gstin,
+                    name: org?.name,
+                    legalName: org?.legal_name,
+                    address: org?.address,
+                    stateCode: org?.state_code,
+                    pincode: org?.pincode,
+                  },
+                  filtered.length > 0 ? filtered : docs
                 );
-              } else {
-                toast.info("No eligible invoices or challans to export for e-Way Bill.");
+                if (count > 0) {
+                  toast.success(
+                    `Downloaded NIC e-Way Bill JSON (${count} doc${count > 1 ? "s" : ""}). Upload at ewaybillgst.gov.in → Generate Bulk.`
+                  );
+                } else {
+                  toast.info("No eligible invoices or challans to export for e-Way Bill.");
+                }
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Failed to export e-Way Bill JSON");
               }
             }}
           >

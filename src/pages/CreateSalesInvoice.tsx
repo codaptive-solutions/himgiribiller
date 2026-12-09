@@ -14,6 +14,11 @@ import type { BusinessDocument, DocumentLineItem, DocumentStatus } from "@/types
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
 import {
+  EWB_NUMBER_MAX_LENGTH,
+  sanitizeEwbNumberInput,
+  validateOptionalEwbNumber,
+} from "@/utils/ewayBillValidation";
+import {
   CreateNewPartyModal,
   type PartySectionTab,
   type ShippingAddressEntry,
@@ -884,6 +889,12 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       toast.error("Please add at least one item to save the invoice.");
       setAddItemsMode("browse");
       setAddItemsOpen(true);
+      return;
+    }
+
+    const ebnErr = validateOptionalEwbNumber(ewayBillNumber);
+    if (ebnErr) {
+      toast.error(ebnErr);
       return;
     }
 
@@ -1795,9 +1806,10 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           </Label>
                           <Input
                             value={ewayBillNumber}
-                            onChange={(e) => setEwayBillNumber(e.target.value)}
-                            placeholder="Enter E-way Bill No."
-                            className="h-8 text-xs"
+                            maxLength={EWB_NUMBER_MAX_LENGTH}
+                            onChange={(e) => setEwayBillNumber(sanitizeEwbNumberInput(e.target.value))}
+                            placeholder="12 or 14-digit E-way Bill No."
+                            className="h-8 text-xs font-mono"
                           />
                         </div>
                       )}
