@@ -116,14 +116,14 @@ export function SelectPaymentQrModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[560px] p-0 gap-0 overflow-hidden">
-        <DialogHeader className="px-6 py-4 border-b border-border/70">
+      <DialogContent className="sm:max-w-[560px] max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden">
+        <DialogHeader className="px-6 py-4 border-b border-border/70 shrink-0">
           <DialogTitle className="text-lg font-semibold text-foreground">
             Select Payment QR Code
           </DialogTitle>
         </DialogHeader>
 
-        <div className="px-6 py-5 min-h-[210px] flex flex-col justify-center">
+        <div className="px-6 py-5 min-h-[160px] flex-1 min-h-0 overflow-y-auto flex flex-col justify-center">
           {bankAccounts.length === 0 ? (
             <div className="py-10 text-center space-y-2">
               <p className="text-sm text-muted-foreground">No bank accounts found</p>
@@ -205,7 +205,7 @@ export function SelectPaymentQrModal({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-border/70 flex flex-wrap items-center justify-between gap-3 bg-background">
+        <div className="px-5 py-3.5 border-t border-border/70 flex flex-wrap items-center justify-between gap-3 bg-background shrink-0">
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <span>Keyboard Shortcuts :</span>
             <span className="inline-flex items-center gap-1.5 text-foreground">

@@ -82,8 +82,8 @@ export function SignatureModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[380px] p-0 gap-0 overflow-hidden">
-        <DialogHeader className="px-6 py-4 border-b border-border/70">
+      <DialogContent className="sm:max-w-[380px] max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden">
+        <DialogHeader className="px-6 py-4 border-b border-border/70 shrink-0">
           <DialogTitle className="text-base font-semibold text-foreground">
             Signature
           </DialogTitle>

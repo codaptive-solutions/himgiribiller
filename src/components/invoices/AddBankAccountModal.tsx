@@ -141,15 +141,15 @@ export function AddBankAccountModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[540px] p-0 gap-0 overflow-hidden">
-        <DialogHeader className="px-6 py-4 border-b border-border/70">
+      <DialogContent className="sm:max-w-[540px] max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden">
+        <DialogHeader className="px-6 py-4 border-b border-border/70 shrink-0">
           <DialogTitle className="text-lg font-semibold text-foreground">
             Add Bank Account
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
-          <div className="px-6 py-5 space-y-5 max-h-[70vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-6 py-5 space-y-5 flex-1 min-h-0 overflow-y-auto">
             {savedAccounts.length > 0 && (
               <div className="space-y-2 pb-3 border-b border-border/60">
                 <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
@@ -373,7 +373,7 @@ export function AddBankAccountModal({
             </div>
           </div>
 
-          <DialogFooter className="px-6 py-4 border-t border-border/70 flex flex-row justify-end gap-2">
+          <DialogFooter className="px-6 py-4 border-t border-border/70 flex flex-row justify-end gap-2 shrink-0">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>

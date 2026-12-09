@@ -730,7 +730,7 @@ export function CreateNewPartyModal({
         }}
       >
         <DialogContent
-          className="max-w-3xl p-0 gap-0 overflow-hidden"
+          className="max-w-3xl max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden"
           onEscapeKeyDown={(e) => {
             if (isPartyDirty) {
               e.preventDefault();
@@ -744,15 +744,15 @@ export function CreateNewPartyModal({
             }
           }}
         >
-          <DialogHeader className="px-5 py-4 border-b border-border">
+          <DialogHeader className="px-5 py-3.5 border-b border-border shrink-0">
             <DialogTitle className="text-base font-bold">
               {partyToEdit ? "Edit Party" : "Create New Party"}
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex flex-col sm:flex-row min-h-[430px] max-h-[68vh]">
+          <div className="flex flex-col sm:flex-row flex-1 min-h-0 overflow-hidden">
             {/* Left Sidebar */}
-            <aside className="sm:w-56 shrink-0 border-b sm:border-b-0 sm:border-r border-border p-3 bg-muted/20 space-y-3">
+            <aside className="sm:w-56 shrink-0 border-b sm:border-b-0 sm:border-r border-border p-3 bg-muted/20 space-y-3 sm:overflow-y-auto">
               <nav className="flex sm:flex-col gap-1 overflow-x-auto no-scrollbar">
                 {BASIC_TABS.map((tab) => {
                   const Icon = tab.icon;
@@ -831,7 +831,7 @@ export function CreateNewPartyModal({
             </aside>
 
             {/* Right Form Content */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-background">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-background">
               {activeTab === "basic" && (
                 <>
                   <div className="rounded-xl border border-border p-4 space-y-3.5">
@@ -1464,7 +1464,7 @@ export function CreateNewPartyModal({
             </div>
           </div>
 
-          <DialogFooter className="px-5 py-3 border-t border-border bg-muted/10 flex-row items-center justify-between gap-2">
+          <DialogFooter className="px-5 py-3 border-t border-border bg-muted/10 flex-row items-center justify-between gap-2 shrink-0">
             <Button type="button" variant="outline" size="sm" onClick={requestClose}>
               Cancel
             </Button>

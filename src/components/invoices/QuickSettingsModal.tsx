@@ -130,14 +130,14 @@ export function QuickSettingsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl p-0 gap-0 overflow-hidden">
-        <DialogHeader className="px-5 py-4 border-b border-border">
+      <DialogContent className="max-w-3xl max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden">
+        <DialogHeader className="px-5 py-3.5 border-b border-border shrink-0">
           <DialogTitle className="text-base font-bold">Quick Settings</DialogTitle>
         </DialogHeader>
 
-        <div className="flex flex-col sm:flex-row min-h-[420px] max-h-[68vh]">
+        <div className="flex flex-col sm:flex-row flex-1 min-h-0 overflow-hidden">
           {/* Left Sub-navigation */}
-          <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-border p-3 bg-muted/20">
+          <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-border p-3 bg-muted/20 sm:overflow-y-auto">
             <nav className="flex sm:flex-col gap-1 overflow-x-auto no-scrollbar">
               {SIDEBAR_TABS.map((tab) => {
                 const Icon = tab.icon;
@@ -163,7 +163,7 @@ export function QuickSettingsModal({
           </aside>
 
           {/* Right Scrollable Settings Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-background">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-background">
             {activeTab === "invoice_details" && (
               <>
                 {/* Card 1: Invoice Prefix & Sequence Number */}
@@ -648,7 +648,7 @@ export function QuickSettingsModal({
           </div>
         </div>
 
-        <DialogFooter className="px-5 py-3 border-t border-border bg-muted/10 flex-row justify-end gap-2">
+        <DialogFooter className="px-5 py-3 border-t border-border bg-muted/10 flex-row justify-end gap-2 shrink-0">
           <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
