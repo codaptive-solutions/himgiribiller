@@ -78,14 +78,6 @@
   * {
     @apply border-border;
   }
-  html {
-    font-size: 16.5px;
-  }
-  @media (min-width: 640px) {
-    html {
-      font-size: 18px;
-    }
-  }
   html,
   body {
     @apply bg-background text-foreground antialiased;
@@ -116,9 +108,6 @@
 }
 
 @media print {
-  html {
-    font-size: 15px !important;
-  }
   html,
   body {
     background: #ffffff !important;

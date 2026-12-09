@@ -131,7 +131,7 @@ export function SalesInvoicePreview({
     .filter(Boolean);
 
   return (
-    <div className="max-w-[900px] mx-auto bg-white text-slate-900 border border-slate-200 shadow-sm rounded-sm overflow-hidden">
+    <div className="max-w-[794px] mx-auto bg-white text-slate-900 border border-slate-200 shadow-sm rounded-sm overflow-hidden">
       <div className="p-8 sm:p-10 space-y-6">
         {/* Top Document Type & Seller Header with Himgiri Ladders Logo */}
         <div className="flex items-start justify-between gap-4">
