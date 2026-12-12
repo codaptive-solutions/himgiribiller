@@ -6,12 +6,13 @@ import type { BusinessDocument } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
+import { GstExportModal } from "@/components/reports/GstExportModal";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ClipboardCheck, FilePlus2, Receipt, Trash2 } from "lucide-react";
+import { ClipboardCheck, FilePlus2, Layers, Receipt, Trash2 } from "lucide-react";
 
 export default function Purchases() {
   const navigate = useNavigate();
@@ -21,6 +22,7 @@ export default function Purchases() {
   const [selectedDoc, setSelectedDoc] = useState<BusinessDocument | null>(null);
   const [docToDelete, setDocToDelete] = useState<BusinessDocument | null>(null);
   const [deletingDoc, setDeletingDoc] = useState(false);
+  const [gstModalOpen, setGstModalOpen] = useState(false);
 
   const handleConfirmDeleteDoc = async () => {
     if (!orgId || !docToDelete) return;
@@ -64,6 +66,10 @@ export default function Purchases() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setGstModalOpen(true)}>
+            <Layers className="w-3.5 h-3.5 text-primary" />
+            GST / ITC Reports
+          </Button>
           <Button size="sm" variant="outline" onClick={() => navigate("/inward-requests")}>
             <ClipboardCheck className="w-3.5 h-3.5 text-primary" />
             Inward Requests
@@ -199,6 +205,13 @@ export default function Purchases() {
         description={`Are you sure you want to delete ${docToDelete?.documentNumber || "this bill"}? This action cannot be undone.`}
         deleting={deletingDoc}
         onConfirm={handleConfirmDeleteDoc}
+      />
+      <GstExportModal
+        open={gstModalOpen}
+        onOpenChange={setGstModalOpen}
+        defaultReportType="gstr2"
+        defaultScope="inward"
+        documents={docs}
       />
     </div>
   );

@@ -30,6 +30,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -127,6 +128,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     { to: "/inward-requests", label: "Inward Requests", shortLabel: "Inward", icon: ClipboardCheck, badge: pendingInwardCount },
     { to: "/parties", label: "Parties & Khata", shortLabel: "Parties", icon: Users },
     { to: "/eway-bill", label: "e-Way Bills", shortLabel: "E-Way", icon: Truck },
+    { to: "/gst-reports", label: "GST Reports", shortLabel: "Reports", icon: Layers },
     { to: "/settings", label: "Branding & Keys", shortLabel: "Settings", icon: Settings },
   ];
 

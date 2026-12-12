@@ -6,6 +6,7 @@ import type { BusinessDocument, DocumentType } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
+import { GstExportModal } from "@/components/reports/GstExportModal";
 import {
   downloadGstr1Json,
   downloadDocumentsExcel,
@@ -18,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download, FilePlus2, FileSpreadsheet, Receipt, Trash2, Truck } from "lucide-react";
+import { Download, FilePlus2, FileSpreadsheet, Layers, Receipt, Trash2, Truck } from "lucide-react";
 
 const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
   { value: "sales_invoice", label: "Sales Invoices" },
@@ -43,6 +44,7 @@ export default function Sales() {
   const [selectedInvoice, setSelectedInvoice] = useState<BusinessDocument | null>(null);
   const [invoiceToDelete, setInvoiceToDelete] = useState<BusinessDocument | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState(false);
+  const [gstModalOpen, setGstModalOpen] = useState(false);
 
   const handleConfirmDeleteInvoice = async () => {
     if (!orgId || !invoiceToDelete) return;
@@ -95,6 +97,14 @@ export default function Sales() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setGstModalOpen(true)}
+          >
+            <Layers className="w-3.5 h-3.5 text-primary" />
+            GST Reports
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -340,6 +350,13 @@ export default function Sales() {
         description={`Are you sure you want to delete ${invoiceToDelete?.documentNumber || "this document"} for "${invoiceToDelete?.partyName || ""}"? This action cannot be undone.`}
         deleting={deletingInvoice}
         onConfirm={handleConfirmDeleteInvoice}
+      />
+      <GstExportModal
+        open={gstModalOpen}
+        onOpenChange={setGstModalOpen}
+        defaultReportType="gstr1"
+        defaultScope="outward"
+        documents={docs}
       />
     </div>
   );

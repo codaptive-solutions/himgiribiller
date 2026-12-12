@@ -23,6 +23,7 @@ import InwardRequests from "@/pages/InwardRequests";
 import Parties from "@/pages/Parties";
 import CustomerLedger from "@/pages/CustomerLedger";
 import EwayBillHub from "@/pages/EwayBillHub";
+import GstReports from "@/pages/GstReports";
 import Settings from "@/pages/Settings";
 
 const queryClient = new QueryClient({
@@ -190,6 +191,16 @@ export default function App() {
                       <ProtectedRoute>
                         <BillerShell>
                           <EwayBillHub />
+                        </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/gst-reports"
+                    element={
+                      <ProtectedRoute>
+                        <BillerShell>
+                          <GstReports />
                         </BillerShell>
                       </ProtectedRoute>
                     }

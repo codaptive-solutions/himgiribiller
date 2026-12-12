@@ -12,6 +12,7 @@ import { formatINR } from "@/lib/utils";
 import {
   ArrowRight,
   FileText,
+  Layers,
   Network,
   Radio,
   ShoppingBag,
@@ -49,14 +50,20 @@ export default function Dashboard() {
             Unified GST Invoicing • B2B Auto-Inward Network • Live Wholesale Orders
           </p>
         </div>
-        {pendingCount > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/gst-reports">
+              <Layers className="w-4 h-4 text-primary" />
+              GST Reports
+            </Link>
+          </Button>
+          {pendingCount > 0 && (
             <Button variant="outline" size="sm" onClick={() => setInboxOpen(true)}>
               <Sparkles className="w-4 h-4 text-primary" />
               {pendingCount} Pending Inward Bill(s)
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* KPI Cards */}
