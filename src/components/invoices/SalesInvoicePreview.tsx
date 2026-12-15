@@ -25,6 +25,15 @@ export interface PreviewAdditionalCharge {
   taxRate: string;
 }
 
+export interface PreviewShippingAddress {
+  name?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  phone?: string;
+}
+
 interface SalesInvoicePreviewProps {
   mode?: "sales" | "purchase" | "quotation" | "delivery_challan" | "proforma_invoice";
   org: OrgData | null;
@@ -37,6 +46,7 @@ interface SalesInvoicePreviewProps {
   ewayBillNumber?: string;
   vehicleNumber?: string;
   party: PartyRecord | null;
+  shippingAddress?: PreviewShippingAddress | null;
   lines: PreviewInvoiceLine[];
   subtotal: number;
   taxableTotal: number;
@@ -82,6 +92,7 @@ export function SalesInvoicePreview({
   ewayBillNumber,
   vehicleNumber,
   party,
+  shippingAddress,
   lines,
   taxableTotal,
   cgstTotal,
@@ -129,6 +140,31 @@ export function SalesInvoicePreview({
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+
+  const billToPartyName =
+    party?.name || party?.company_name || (isPurchase ? "Supplier" : "Cash Sale");
+  const showShipTo =
+    !isPurchase && Boolean(party || shippingAddress?.address || shippingAddress?.name);
+  const shipPartyName =
+    party?.name || party?.company_name || shippingAddress?.name || "Cash Sale";
+  const customShipName =
+    shippingAddress?.name &&
+    shippingAddress.name.trim() !== "Business Name" &&
+    shippingAddress.name.trim().toLowerCase() !== shipPartyName.trim().toLowerCase()
+      ? shippingAddress.name.trim()
+      : "";
+  const shipMobile = shippingAddress?.phone || party?.phone || (!party && org?.phone);
+  const shipAddressText = shippingAddress?.address || party?.address || "";
+  const shipLocationMeta = [
+    shippingAddress?.city ?? party?.city,
+    shippingAddress?.state ?? party?.state,
+    shippingAddress?.pincode ?? party?.pincode,
+  ]
+    .filter(
+      (part): part is string =>
+        Boolean(part && !shipAddressText.toLowerCase().includes(part.toLowerCase()))
+    )
+    .join(", ");
 
   return (
     <div className="max-w-[794px] mx-auto bg-white text-slate-900 border border-slate-200 shadow-sm rounded-sm overflow-hidden">
@@ -249,27 +285,50 @@ export function SalesInvoicePreview({
           </div>
         </div>
 
-        {/* Bill To / Bill From Section */}
-        <div className="space-y-1 text-xs">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            {isPurchase ? "BILL FROM" : "BILL TO"}
-          </p>
-          <p className="text-sm font-bold text-slate-950">
-            {party?.name || (isPurchase ? "Supplier" : "Cash Sale")}
-          </p>
-          {(party?.phone || (!party && org?.phone)) && (
-            <p className="text-slate-700">
-              <span className="font-semibold">Mobile:</span>{" "}
-              {party?.phone || org?.phone}
+        {/* Bill To / Bill From (+ Ship To) Section */}
+        <div
+          className={
+            showShipTo
+              ? "grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs"
+              : "space-y-1 text-xs"
+          }
+        >
+          <div className="space-y-1 text-xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              {isPurchase ? "BILL FROM" : "BILL TO"}
             </p>
-          )}
-          {party?.address && (
-            <p className="text-slate-600">{party.address}</p>
-          )}
-          {party?.gstin && (
-            <p className="text-slate-700">
-              <span className="font-semibold">GSTIN:</span> {party.gstin}
-            </p>
+            <p className="text-sm font-bold text-slate-950">{billToPartyName}</p>
+            {(party?.phone || (!party && org?.phone)) && (
+              <p className="text-slate-700">
+                <span className="font-semibold">Mobile:</span>{" "}
+                {party?.phone || org?.phone}
+              </p>
+            )}
+            {party?.address && <p className="text-slate-600">{party.address}</p>}
+            {party?.gstin && (
+              <p className="text-slate-700">
+                <span className="font-semibold">GSTIN:</span> {party.gstin}
+              </p>
+            )}
+          </div>
+
+          {showShipTo && (
+            <div className="space-y-1 text-xs">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                SHIP TO
+              </p>
+              <p className="text-sm font-bold text-slate-950">{shipPartyName}</p>
+              {customShipName && (
+                <p className="text-xs font-medium text-slate-800">{customShipName}</p>
+              )}
+              {shipMobile && (
+                <p className="text-slate-700">
+                  <span className="font-semibold">Mobile:</span> {shipMobile}
+                </p>
+              )}
+              {shipAddressText && <p className="text-slate-600">{shipAddressText}</p>}
+              {shipLocationMeta && <p className="text-slate-600">{shipLocationMeta}</p>}
+            </div>
           )}
         </div>
 

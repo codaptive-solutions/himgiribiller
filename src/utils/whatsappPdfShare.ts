@@ -107,10 +107,23 @@ export async function generateInvoicePdfBlob(
   pdf.text(`Invoice: ${doc.documentNumber}`, 14, 40);
   pdf.setFontSize(10);
   pdf.text(`Date: ${doc.docDate}`, 140, 40);
-  pdf.text(`Bill To: ${doc.partyName}`, 14, 47);
-  if (doc.partyGstin) pdf.text(`GSTIN: ${doc.partyGstin}`, 14, 53);
+  let y = 47;
+  pdf.text(`Bill To: ${doc.partyName}`, 14, y);
+  y += 6;
+  if (
+    doc.billingAddress &&
+    doc.partyAddress &&
+    doc.billingAddress.trim() !== doc.partyAddress.trim()
+  ) {
+    pdf.text(`Ship To: ${doc.partyName} — ${doc.billingAddress}`.slice(0, 95), 14, y);
+    y += 6;
+  }
+  if (doc.partyGstin) {
+    pdf.text(`GSTIN: ${doc.partyGstin}`, 14, y);
+    y += 6;
+  }
 
-  let y = 64;
+  y = Math.max(y + 5, 64);
   pdf.setFontSize(9);
   pdf.text("Item", 14, y);
   pdf.text("HSN", 105, y);

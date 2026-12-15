@@ -176,9 +176,31 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
                 </p>
               </div>
               <div className="p-4 space-y-1">
-                <p className="text-[10px] font-bold uppercase text-slate-500">Bill &amp; Ship To</p>
+                <p className="text-[10px] font-bold uppercase text-slate-500">
+                  {doc.billingAddress &&
+                  doc.partyAddress &&
+                  doc.billingAddress.trim() !== doc.partyAddress.trim()
+                    ? "Bill To"
+                    : "Bill & Ship To"}
+                </p>
                 <p className="font-bold text-sm">{doc.partyName}</p>
-                {doc.partyAddress && <p className="text-slate-600">{doc.partyAddress}</p>}
+                {(doc.partyAddress || doc.billingAddress) && (
+                  <p className="text-slate-600">{doc.partyAddress || doc.billingAddress}</p>
+                )}
+                {doc.billingAddress &&
+                  doc.partyAddress &&
+                  doc.billingAddress.trim() !== doc.partyAddress.trim() && (
+                    <div className="pt-1.5 mt-1.5 border-t border-slate-200 space-y-0.5">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Ship To</p>
+                      <p className="font-semibold text-slate-900">{doc.partyName}</p>
+                      <p className="text-slate-600">
+                        {doc.billingAddress}
+                        {doc.billingPincode && !doc.billingAddress.includes(doc.billingPincode)
+                          ? ` - ${doc.billingPincode}`
+                          : ""}
+                      </p>
+                    </div>
+                  )}
                 <p>
                   GSTIN:{" "}
                   <strong className="font-mono">

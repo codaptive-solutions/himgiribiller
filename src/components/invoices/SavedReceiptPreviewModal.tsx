@@ -5,6 +5,7 @@ import {
   SalesInvoicePreview,
   type PreviewAdditionalCharge,
   type PreviewInvoiceLine,
+  type PreviewShippingAddress,
 } from "@/components/invoices/SalesInvoicePreview";
 import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import type { OrgData } from "@/hooks/useOrganization";
@@ -21,6 +22,7 @@ interface SavedReceiptPreviewModalProps {
   mode: "sales" | "purchase" | "quotation" | "delivery_challan" | "proforma_invoice";
   org: OrgData | null;
   party: PartyRecord | null;
+  shippingAddress?: PreviewShippingAddress | null;
   previewLines: PreviewInvoiceLine[];
   additionalCharges: PreviewAdditionalCharge[];
   additionalChargesBase: number;
@@ -49,6 +51,7 @@ export function SavedReceiptPreviewModal({
   mode,
   org,
   party,
+  shippingAddress,
   previewLines,
   additionalCharges,
   additionalChargesBase,
@@ -73,6 +76,36 @@ export function SavedReceiptPreviewModal({
   const [ewbModalOpen, setEwbModalOpen] = useState(false);
 
   if (!savedDoc) return null;
+
+  const effectiveParty: PartyRecord | null = party || {
+    id: savedDoc.partyId || "saved-party",
+    org_id: savedDoc.organizationId,
+    party_type: savedDoc.partyType || "customer",
+    name: savedDoc.partyName,
+    phone: savedDoc.partyPhone || "",
+    email: savedDoc.partyEmail || "",
+    address: savedDoc.partyAddress || "",
+    city: "",
+    state: "",
+    state_code: "",
+    pincode: savedDoc.billingPincode || "",
+    gstin: savedDoc.partyGstin || "",
+    pan: "",
+    opening_balance: 0,
+    balance_type: "receivable",
+    is_active: true,
+  };
+
+  const effectiveShipping: PreviewShippingAddress | null =
+    shippingAddress ||
+    (savedDoc.billingAddress || savedDoc.partyAddress || savedDoc.partyName
+      ? {
+          name: savedDoc.partyName,
+          address: savedDoc.billingAddress || savedDoc.partyAddress || "",
+          pincode: savedDoc.billingPincode || "",
+          phone: savedDoc.partyPhone || "",
+        }
+      : null);
 
   const docLabel =
     mode === "purchase"
@@ -165,7 +198,8 @@ export function SavedReceiptPreviewModal({
                 poNumber={poNumber}
                 ewayBillNumber={ewayBillNumber}
                 vehicleNumber={vehicleNumber}
-                party={party}
+                party={effectiveParty}
+                shippingAddress={effectiveShipping}
                 lines={previewLines}
                 subtotal={savedDoc.subtotal}
                 taxableTotal={savedDoc.taxableTotal}

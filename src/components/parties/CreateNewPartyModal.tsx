@@ -290,7 +290,7 @@ export function CreateNewPartyModal({
     return [
       {
         id: "default-shipping",
-        name: defaultShippingName || "Business Name",
+        name: partyToEdit.name || partyToEdit.company_name || defaultShippingName || "Business Name",
         address: partyToEdit.address || "",
         pincode: partyToEdit.pincode || "",
         state: partyToEdit.state || "",
@@ -626,13 +626,33 @@ export function CreateNewPartyModal({
           };
         }
         toast.success(`Party "${created.name}" updated`);
+        const oldPartyName = (partyToEdit.name || "").trim();
+        const oldPartyAddr = (partyToEdit.address || "").trim();
+        const syncedShippingAddresses = shippingAddresses.map((sa) => {
+          if (sa.id !== "default-shipping") return sa;
+          const trimmedName = sa.name.trim();
+          const shouldSyncName =
+            !trimmedName ||
+            trimmedName === oldPartyName ||
+            trimmedName === defaultShippingName ||
+            trimmedName === "Business Name";
+          const shouldSyncAddr = !sa.address.trim() || sa.address.trim() === oldPartyAddr;
+          return {
+            ...sa,
+            name: shouldSyncName ? created.name : sa.name,
+            address: shouldSyncAddr ? address.trim() : sa.address,
+            pincode: shouldSyncAddr ? pincode.trim() : sa.pincode,
+            state: shouldSyncAddr ? stateName.trim() : sa.state,
+            city: shouldSyncAddr ? city.trim() : sa.city,
+          };
+        });
         const chosenShipping =
-          shippingAddresses.find((s) => s.id === selectedShippingId) ||
-          shippingAddresses[0] ||
+          syncedShippingAddresses.find((s) => s.id === selectedShippingId) ||
+          syncedShippingAddresses[0] ||
           null;
         onCreated?.(created, {
           customValues,
-          shippingAddresses,
+          shippingAddresses: syncedShippingAddresses,
           selectedShippingAddress: chosenShipping,
         });
         onOpenChange(false);
@@ -1162,7 +1182,9 @@ export function CreateNewPartyModal({
                           )}
                         >
                           <div className="min-w-0">
-                            <p className="font-semibold text-foreground truncate">{sa.name}</p>
+                            <p className="font-semibold text-foreground truncate">
+                              {sa.name || name.trim() || partyToEdit?.name || "Business Name"}
+                            </p>
                             {sa.address && (
                               <p className="text-[11px] text-muted-foreground truncate">
                                 {sa.address}
@@ -1544,7 +1566,13 @@ export function CreateNewPartyModal({
           if (!next) setEditingShippingEntry(null);
         }}
         initialEntry={editingShippingEntry}
-        billing={{ address, pincode, state: stateName, city }}
+        billing={{
+          name: name.trim() || partyToEdit?.name || "",
+          address,
+          pincode,
+          state: stateName,
+          city,
+        }}
         onSave={(entry) => {
           setShippingAddresses((prev) => {
             const exists = prev.some((item) => item.id === entry.id);
@@ -1580,7 +1608,7 @@ function AddShippingAddressModal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialEntry?: ShippingAddressEntry | null;
-  billing: { address: string; pincode: string; state: string; city: string };
+  billing: { name?: string; address: string; pincode: string; state: string; city: string };
   onSave: (entry: ShippingAddressEntry) => void;
 }) {
   const [shippingName, setShippingName] = useState("");
@@ -1593,18 +1621,25 @@ function AddShippingAddressModal({
 
   useEffect(() => {
     if (open) {
-      setShippingName(initialEntry?.name || "");
+      const seededName =
+        initialEntry?.name && initialEntry.name !== "Business Name"
+          ? initialEntry.name
+          : billing.name || "";
+      setShippingName(seededName);
       setShippingAddress(initialEntry?.address || "");
       setSameAsBilling(false);
       setPin(initialEntry?.pincode || "");
       setStateName(initialEntry?.state || "");
       setCity(initialEntry?.city || "");
     }
-  }, [open, initialEntry]);
+  }, [open, initialEntry, billing.name]);
 
   const handleToggleSameAsBilling = (checked: boolean) => {
     setSameAsBilling(checked);
     if (checked) {
+      if (!shippingName.trim() && billing.name) {
+        setShippingName(billing.name);
+      }
       setShippingAddress(billing.address);
       setPin(billing.pincode);
       setStateName(billing.state);

@@ -41,7 +41,10 @@ import {
 import { AddBankAccountModal } from "@/components/invoices/AddBankAccountModal";
 import { SelectPaymentQrModal } from "@/components/invoices/SelectPaymentQrModal";
 import { SignatureModal } from "@/components/invoices/SignatureModal";
-import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
+import {
+  SalesInvoicePreview,
+  type PreviewShippingAddress,
+} from "@/components/invoices/SalesInvoicePreview";
 import { SavedReceiptPreviewModal } from "@/components/invoices/SavedReceiptPreviewModal";
 import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
 import {
@@ -313,6 +316,30 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const [partyCustomValues, setPartyCustomValues] = useState<Record<string, string>>({});
   const partyPickerRef = useRef<HTMLDivElement>(null);
 
+  const activeShippingAddress = useMemo<ShippingAddressEntry | null>(() => {
+    if (!selectedParty) return null;
+    const savedShip = partyShippingMap[selectedParty.id];
+    if (!savedShip) return null;
+    return (
+      savedShip.addresses.find((s) => s.id === savedShip.selectedId) ||
+      savedShip.addresses[0] ||
+      null
+    );
+  }, [selectedParty, partyShippingMap]);
+
+  const previewShippingAddress = useMemo<PreviewShippingAddress | null>(() => {
+    if (!selectedParty) return null;
+    const partyDisplayName = selectedParty.name || selectedParty.company_name || "Party";
+    return {
+      name: activeShippingAddress?.name || partyDisplayName,
+      address: activeShippingAddress?.address || selectedParty.address || "",
+      city: activeShippingAddress?.city ?? selectedParty.city ?? "",
+      state: activeShippingAddress?.state ?? selectedParty.state ?? "",
+      pincode: activeShippingAddress?.pincode ?? selectedParty.pincode ?? "",
+      phone: selectedParty.phone || "",
+    };
+  }, [selectedParty, activeShippingAddress]);
+
   // Page mode
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
 
@@ -514,6 +541,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
           void handleSaveInvoice("save");
         } else if (key === "y") {
           e.preventDefault();
+          setEditingParty(null);
+          setPartyModalInitialTab("basic");
           setCreatePartyOpen(true);
         } else if (key === "s") {
           e.preventDefault();
@@ -951,12 +980,6 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       ? paymentMode
       : "Credit";
 
-    const savedShip = partyShippingMap[selectedParty.id];
-    const activeShip =
-      savedShip?.addresses.find((s) => s.id === savedShip.selectedId) ||
-      savedShip?.addresses[0] ||
-      null;
-
     const placeOfSupply = selectedParty.state_code
       ? `${selectedParty.state_code}-${selectedParty.state || ""}`
       : org?.state_code
@@ -982,8 +1005,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
           partyEmail: selectedParty.email || "",
           partyGstin: selectedParty.gstin || "",
           partyAddress: selectedParty.address || "",
-          billingAddress: activeShip?.address || selectedParty.address || "",
-          billingPincode: activeShip?.pincode || selectedParty.pincode || "",
+          billingAddress: activeShippingAddress?.address || selectedParty.address || "",
+          billingPincode: activeShippingAddress?.pincode || selectedParty.pincode || "",
           placeOfSupply,
           docDate: invoiceDate,
           dueDate: showDueDate ? dueDate : undefined,
@@ -1269,6 +1292,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               ewayBillNumber={ewayBillNumber}
               vehicleNumber={vehicleNumber}
               party={selectedParty}
+              shippingAddress={previewShippingAddress}
               lines={invoiceLines.map((line, idx) => ({
                 id: line.id,
                 productName: line.productName,
@@ -1373,7 +1397,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       ) : (
                         <div className="space-y-1 text-xs">
                           <p className="font-bold text-sm text-foreground truncate">
-                            {selectedParty.name}
+                            {selectedParty.name || selectedParty.company_name || "Party"}
                           </p>
                           {(selectedParty.phone || org?.phone) && (
                             <p className="text-xs text-muted-foreground">
@@ -1447,18 +1471,45 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       </div>
 
                       {(() => {
-                        const savedShip = partyShippingMap[selectedParty.id];
-                        const activeShip =
-                          savedShip?.addresses.find((s) => s.id === savedShip.selectedId) ||
-                          savedShip?.addresses[0] ||
-                          null;
-                        const shipName =
-                          activeShip?.name || org?.name || selectedParty.name || "Business Name";
+                        const partyDisplayName =
+                          selectedParty.name || selectedParty.company_name || "Party";
+                        const customShipName =
+                          activeShippingAddress?.name &&
+                          activeShippingAddress.name.trim() !== "Business Name" &&
+                          activeShippingAddress.name.trim().toLowerCase() !==
+                            partyDisplayName.trim().toLowerCase()
+                            ? activeShippingAddress.name.trim()
+                            : "";
                         const shipPhone = selectedParty.phone || org?.phone;
-                        const shipAddress = activeShip?.address || selectedParty.address;
+                        const shipAddress =
+                          activeShippingAddress?.address || selectedParty.address;
+                        const shipMeta = activeShippingAddress
+                          ? [
+                              activeShippingAddress.city,
+                              activeShippingAddress.state,
+                              activeShippingAddress.pincode,
+                            ]
+                              .filter(
+                                (part) =>
+                                  Boolean(
+                                    part &&
+                                      !(shipAddress || "")
+                                        .toLowerCase()
+                                        .includes(part.toLowerCase())
+                                  )
+                              )
+                              .join(", ")
+                          : "";
                         return (
                           <div className="space-y-1 text-xs">
-                            <p className="font-bold text-sm text-foreground truncate">{shipName}</p>
+                            <p className="font-bold text-sm text-foreground truncate">
+                              {partyDisplayName}
+                            </p>
+                            {customShipName && (
+                              <p className="text-xs font-medium text-foreground/80 truncate">
+                                {customShipName}
+                              </p>
+                            )}
                             {shipPhone && (
                               <p className="text-xs text-muted-foreground">
                                 Phone Number:{" "}
@@ -1468,6 +1519,11 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                             {shipAddress && (
                               <p className="text-[11px] text-muted-foreground truncate">
                                 {shipAddress}
+                              </p>
+                            )}
+                            {shipMeta && (
+                              <p className="text-[11px] text-muted-foreground truncate">
+                                {shipMeta}
                               </p>
                             )}
                           </div>
@@ -2839,7 +2895,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         defaultPartyType={isPurchase ? "supplier" : "customer"}
         partyToEdit={editingParty}
         initialTab={partyModalInitialTab}
-        defaultShippingName={org?.name || "Business Name"}
+        defaultShippingName={editingParty?.name || "Business Name"}
         initialShippingAddresses={
           editingParty ? partyShippingMap[editingParty.id]?.addresses : undefined
         }
@@ -2962,6 +3018,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         mode={mode}
         org={org}
         party={selectedParty}
+        shippingAddress={previewShippingAddress}
         previewLines={invoiceLines.map((line, idx) => ({
           id: line.id,
           productName: line.productName,
