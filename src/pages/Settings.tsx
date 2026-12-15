@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
+import { UserManagementSection } from "@/components/users/UserManagementSection";
 import {
   useBrandingSettings,
   useUpdateBrandingSettings,
@@ -19,7 +21,7 @@ import { toast } from "sonner";
 import { KeyRound, Palette, Stamp } from "lucide-react";
 
 export default function Settings() {
-  const { orgId, isPrimarySeller } = useOrganization();
+  const { orgId, isPrimarySeller, isAdminOrManager, userRole } = useOrganization();
   const { data: branding } = useBrandingSettings(orgId);
   const { data: theme } = useThemeSettings(orgId);
   const { data: watermark } = useWatermarkSettings(orgId);
@@ -97,9 +99,9 @@ export default function Settings() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-xl font-black">Branding, Theme &amp; B2B Invite Keys</h1>
+        <h1 className="text-xl font-black">Branding, Theme, Users &amp; Invite Keys</h1>
         <p className="text-xs text-muted-foreground">
-          Customize Himgiri Ladders appearance and issue invite keys for B2B partner onboarding.
+          Customize workspace appearance, add or manage team users, and issue B2B partner invite keys.
         </p>
       </div>
 
@@ -176,6 +178,21 @@ export default function Settings() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Team Users & Access */}
+      {(isAdminOrManager || !userRole) && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-end">
+            <Link
+              to="/users"
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              Open Full Users &amp; Roles Page →
+            </Link>
+          </div>
+          <UserManagementSection compact />
+        </div>
+      )}
 
       {/* B2B Invite Keys */}
       {isPrimarySeller && (

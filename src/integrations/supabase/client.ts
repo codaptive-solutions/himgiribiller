@@ -42,3 +42,17 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
   },
 });
+
+/** Ephemeral client that never persists or overwrites the active admin session. */
+export function createEphemeralSupabaseClient() {
+  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
+    },
+  });
+}

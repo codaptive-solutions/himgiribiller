@@ -19,6 +19,7 @@ import { NetworkInboxDrawer } from "@/components/network/NetworkInboxDrawer";
 import { NetworkInvoiceReviewModal } from "@/components/network/NetworkInvoiceReviewModal";
 import { getOfflineQueueCount } from "@/utils/offlineQueue";
 import { flushOfflineMutations } from "@/utils/offlineSyncRunner";
+import { canManageOrgUsers } from "@/types/users";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -43,6 +44,7 @@ import {
   Settings,
   ShoppingBag,
   Truck,
+  UserCog,
   UserPlus,
   Users,
   WifiOff,
@@ -53,7 +55,8 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
-  const { org, organizations, switchOrganization, isPrimarySeller } = useOrganization();
+  const { org, organizations, switchOrganization, isPrimarySeller, isAdminOrManager, userRole } =
+    useOrganization();
   useStockflowInventorySync({ enableAutoPoll: true });
   const {
     pendingCount,
@@ -129,6 +132,9 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     { to: "/parties", label: "Parties & Khata", shortLabel: "Parties", icon: Users },
     { to: "/eway-bill", label: "e-Way Bills", shortLabel: "E-Way", icon: Truck },
     { to: "/gst-reports", label: "GST Reports", shortLabel: "Reports", icon: Layers },
+    ...(isAdminOrManager || !userRole
+      ? [{ to: "/users", label: "Users & Access", shortLabel: "Users", icon: UserCog }]
+      : []),
     { to: "/settings", label: "Branding & Keys", shortLabel: "Settings", icon: Settings },
   ];
 
@@ -204,6 +210,12 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
               <UserPlus className="w-3.5 h-3.5 text-muted-foreground" />
               <span>New Party</span>
             </DropdownMenuItem>
+            {canManageOrgUsers(userRole) && (
+              <DropdownMenuItem onClick={() => goTo("/users?new=1")} className="gap-2">
+                <UserCog className="w-3.5 h-3.5 text-muted-foreground" />
+                <span>New User</span>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

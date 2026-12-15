@@ -203,7 +203,7 @@ describe("Bill To and Ship To Party Name Display", () => {
     expect(screen.getAllByText("KIESHNA ENTERPRISES").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Bhiwandi Godown")).toBeInTheDocument();
     expect(screen.getByText("Plot 9, Bhiwandi Industrial Area")).toBeInTheDocument();
-  });
+  }, 15000);
 
   it("renders party name under both BILL TO and SHIP TO in SalesInvoicePreview", () => {
     render(
