@@ -4,47 +4,49 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import CreateSalesInvoice from "@/pages/CreateSalesInvoice";
 import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
+import { SavedReceiptPreviewModal } from "@/components/invoices/SavedReceiptPreviewModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
 import { DEFAULT_INVOICE_QUICK_SETTINGS } from "@/hooks/useStoreSettings";
 import type { OrgData } from "@/hooks/useOrganization";
 import type { PartyRecord } from "@/services/partiesService";
 import type { BusinessDocument } from "@/types/documents";
 
-const mockOrg: OrgData = {
-  id: "org-1",
-  name: "Himgiri Ladders",
-  legal_name: "Kieshna Enterprise",
-  gstin: "09HFHPB4839F1ZB",
-  phone: "9599224945",
-  email: "codaptivesolutions@gmail.com",
-  address: "Plot No 236, Ecotech 3, Greater Noida",
-  city: "Greater Noida",
-  state: "Uttar Pradesh",
-  state_code: "09",
-  pincode: "201306",
-  logo_url: null,
-  is_primary_seller: true,
-};
-
-const mockParty: PartyRecord = {
-  id: "party-1",
-  org_id: "org-1",
-  party_type: "customer",
-  name: "KIESHNA ENTERPRISES",
-  company_name: "KIESHNA ENTERPRISES",
-  phone: "",
-  email: "",
-  address: "LAKE ROAD, NEAR TATA POWER, SHIVA INDUSTRIAL ESTATE",
-  city: "Mumbai",
-  state: "Maharashtra",
-  state_code: "27",
-  pincode: "400078",
-  gstin: "27HFHPB4839F1ZD",
-  pan: "HFHPB4839F",
-  opening_balance: 0,
-  balance_type: "receivable",
-  is_active: true,
-};
+const { mockOrg, mockParty } = vi.hoisted(() => ({
+  mockOrg: {
+    id: "org-1",
+    name: "Himgiri Ladders",
+    legal_name: "Kieshna Enterprise",
+    gstin: "09HFHPB4839F1ZB",
+    phone: "9599224945",
+    email: "codaptivesolutions@gmail.com",
+    address: "Plot No 236, Ecotech 3, Greater Noida",
+    city: "Greater Noida",
+    state: "Uttar Pradesh",
+    state_code: "09",
+    pincode: "201306",
+    logo_url: null,
+    is_primary_seller: true,
+  } as OrgData,
+  mockParty: {
+    id: "party-1",
+    org_id: "org-1",
+    party_type: "customer",
+    name: "KIESHNA ENTERPRISES",
+    company_name: "KIESHNA ENTERPRISES",
+    phone: "",
+    email: "",
+    address: "LAKE ROAD, NEAR TATA POWER, SHIVA INDUSTRIAL ESTATE",
+    city: "Mumbai",
+    state: "Maharashtra",
+    state_code: "27",
+    pincode: "400078",
+    gstin: "27HFHPB4839F1ZD",
+    pan: "HFHPB4839F",
+    opening_balance: 0,
+    balance_type: "receivable",
+    is_active: true,
+  } as PartyRecord,
+}));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
@@ -83,32 +85,52 @@ vi.mock("@/hooks/useStoreSettings", async () => {
   };
 });
 
-vi.mock("@/services/partiesService", () => ({
-  partiesService: {
-    listCustomers: vi.fn().mockResolvedValue([mockParty]),
-    listSuppliers: vi.fn().mockResolvedValue([]),
-    createCustomer: vi.fn(),
-    updateCustomer: vi.fn().mockImplementation(async (_orgId, _id, patch) => ({
-      ...mockParty,
-      ...patch,
-    })),
-    createSupplier: vi.fn(),
-  },
-}));
+vi.mock("@/services/partiesService", async () => {
+  const actual = await vi.importActual<typeof import("@/services/partiesService")>(
+    "@/services/partiesService"
+  );
+  return {
+    ...actual,
+    partiesService: {
+      ...actual.partiesService,
+      listCustomers: vi.fn().mockResolvedValue([mockParty]),
+      listSuppliers: vi.fn().mockResolvedValue([]),
+      createCustomer: vi.fn(),
+      updateCustomer: vi.fn().mockImplementation(async (_orgId, _id, patch) => ({
+        ...mockParty,
+        ...patch,
+      })),
+      createSupplier: vi.fn(),
+    },
+  };
+});
 
-vi.mock("@/services/productsService", () => ({
-  productsService: {
-    list: vi.fn().mockResolvedValue([]),
-  },
-  resolveProductItemKind: () => "general",
-}));
+vi.mock("@/services/productsService", async () => {
+  const actual = await vi.importActual<typeof import("@/services/productsService")>(
+    "@/services/productsService"
+  );
+  return {
+    ...actual,
+    productsService: {
+      ...actual.productsService,
+      list: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
 
-vi.mock("@/services/documentsService", () => ({
-  documentsService: {
-    peekNextNumber: vi.fn().mockResolvedValue("INV-2026-019"),
-    saveDocument: vi.fn(),
-  },
-}));
+vi.mock("@/services/documentsService", async () => {
+  const actual = await vi.importActual<typeof import("@/services/documentsService")>(
+    "@/services/documentsService"
+  );
+  return {
+    ...actual,
+    documentsService: {
+      ...actual.documentsService,
+      peekNextNumber: vi.fn().mockResolvedValue("INV-2026-019"),
+      saveDocument: vi.fn(),
+    },
+  };
+});
 
 function renderWithProviders(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -258,5 +280,66 @@ describe("Bill To and Ship To Party Name Display", () => {
     expect(screen.getByText("Ship To")).toBeInTheDocument();
     expect(screen.getAllByText("KIESHNA ENTERPRISES")).toHaveLength(2);
     expect(screen.getByText(/Plot 9, Bhiwandi Industrial Area - 421302/)).toBeInTheDocument();
+  });
+
+  it("displays party name on both Bill To and Ship To in SavedReceiptPreviewModal", () => {
+    const savedDoc: BusinessDocument = {
+      id: "doc-2",
+      organizationId: "org-1",
+      docType: "sales_invoice",
+      documentNumber: "INV-2026-020",
+      partyName: "KIESHNA ENTERPRISES",
+      partyGstin: "27HFHPB4839F1ZD",
+      partyAddress: "LAKE ROAD, NEAR TATA POWER",
+      billingAddress: "Plot 9, Bhiwandi Industrial Area",
+      billingPincode: "421302",
+      placeOfSupply: "27-Maharashtra",
+      docDate: "2026-12-15",
+      items: [],
+      subtotal: 0,
+      discountTotal: 0,
+      taxableTotal: 0,
+      cgstTotal: 0,
+      sgstTotal: 0,
+      igstTotal: 0,
+      taxTotal: 0,
+      roundOff: 0,
+      grandTotal: 0,
+      paidAmount: 0,
+      balanceDue: 0,
+      status: "unpaid",
+      created_at: "2026-12-15T09:00:00Z",
+    };
+
+    renderWithProviders(
+      <SavedReceiptPreviewModal
+        open={true}
+        onClose={vi.fn()}
+        document={savedDoc}
+        mode="sales"
+        org={mockOrg}
+        party={null}
+        previewLines={[]}
+        additionalCharges={[]}
+        additionalChargesBase={0}
+        additionalChargesTax={0}
+        discountAmount={0}
+        isInterState={true}
+        showDueDate={false}
+        showNotes={false}
+        notes=""
+        showTerms={false}
+        terms=""
+        bankAccount={null}
+        qrCodeDataUrl={null}
+        qrVpa={null}
+        signatureDataUrl={null}
+      />
+    );
+
+    expect(screen.getByText("BILL TO")).toBeInTheDocument();
+    expect(screen.getByText("SHIP TO")).toBeInTheDocument();
+    expect(screen.getAllByText("KIESHNA ENTERPRISES")).toHaveLength(2);
+    expect(screen.getByText("Plot 9, Bhiwandi Industrial Area")).toBeInTheDocument();
   });
 });
