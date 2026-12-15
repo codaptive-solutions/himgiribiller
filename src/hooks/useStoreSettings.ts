@@ -410,3 +410,185 @@ export function useSaveInvoiceSignature(orgId?: string | null) {
     },
   });
 }
+
+export type InvoiceTemplateStyle = "classic_boxed" | "modern_clean" | "minimal_compact";
+export type InvoiceAccentColor = "slate" | "orange" | "blue" | "emerald" | "indigo" | "crimson";
+export type InvoiceFontScale = "compact" | "normal" | "large";
+export type InvoiceSellerNameMode = "legal_and_brand" | "legal_only" | "brand_only";
+
+export interface InvoiceDesignSettings {
+  templateStyle: InvoiceTemplateStyle;
+  accentColor: InvoiceAccentColor;
+  headerBgTint: boolean;
+  fontScale: InvoiceFontScale;
+  salesInvoiceTitle: string;
+  copyLabel: string;
+  sellerNameMode: InvoiceSellerNameMode;
+  showLogo: boolean;
+  showSellerAddress: boolean;
+  showSellerGstin: boolean;
+  showSellerPan: boolean;
+  showSellerPhone: boolean;
+  showSellerEmail: boolean;
+  showEwayVehicleRow: boolean;
+  showShipTo: boolean;
+  showBuyerGstin: boolean;
+  showBuyerPan: boolean;
+  showPlaceOfSupply: boolean;
+  showHsnColumn: boolean;
+  showRateColumn: boolean;
+  showStepSubUnits: boolean;
+  showTaxBreakdownRows: boolean;
+  showHsnSummaryTable: boolean;
+  showWatermark: boolean;
+  watermarkText: string;
+  showAmountInWords: boolean;
+  showBankDetails: boolean;
+  showPaymentQr: boolean;
+  showPaymentSummary: boolean;
+  showTerms: boolean;
+  showSignature: boolean;
+  signatureLabel: string;
+  showCredSmartFooter: boolean;
+  customFooterNote: string;
+}
+
+export const INVOICE_ACCENT_PALETTES: Record<
+  InvoiceAccentColor,
+  {
+    label: string;
+    primaryHex: string;
+    softBgHex: string;
+    borderHex: string;
+    headerTextHex: string;
+  }
+> = {
+  slate: {
+    label: "Classic Charcoal",
+    primaryHex: "#0f172a",
+    softBgHex: "#f8fafc",
+    borderHex: "#334155",
+    headerTextHex: "#0f172a",
+  },
+  orange: {
+    label: "Himgiri Orange",
+    primaryHex: "#ea580c",
+    softBgHex: "#fff7ed",
+    borderHex: "#c2410c",
+    headerTextHex: "#9a3412",
+  },
+  blue: {
+    label: "Royal Blue",
+    primaryHex: "#1d4ed8",
+    softBgHex: "#eff6ff",
+    borderHex: "#1e40af",
+    headerTextHex: "#1e3a8a",
+  },
+  emerald: {
+    label: "Emerald Green",
+    primaryHex: "#047857",
+    softBgHex: "#ecfdf5",
+    borderHex: "#065f46",
+    headerTextHex: "#064e3b",
+  },
+  indigo: {
+    label: "Deep Indigo",
+    primaryHex: "#4338ca",
+    softBgHex: "#eef2ff",
+    borderHex: "#3730a3",
+    headerTextHex: "#312e81",
+  },
+  crimson: {
+    label: "Crimson Red",
+    primaryHex: "#b91c1c",
+    softBgHex: "#fef2f2",
+    borderHex: "#991b1b",
+    headerTextHex: "#7f1d1d",
+  },
+};
+
+export const DEFAULT_INVOICE_DESIGN: InvoiceDesignSettings = {
+  templateStyle: "classic_boxed",
+  accentColor: "slate",
+  headerBgTint: true,
+  fontScale: "normal",
+  salesInvoiceTitle: "TAX INVOICE",
+  copyLabel: "ORIGINAL",
+  sellerNameMode: "legal_and_brand",
+  showLogo: true,
+  showSellerAddress: true,
+  showSellerGstin: true,
+  showSellerPan: true,
+  showSellerPhone: true,
+  showSellerEmail: true,
+  showEwayVehicleRow: true,
+  showShipTo: true,
+  showBuyerGstin: true,
+  showBuyerPan: true,
+  showPlaceOfSupply: true,
+  showHsnColumn: true,
+  showRateColumn: true,
+  showStepSubUnits: true,
+  showTaxBreakdownRows: true,
+  showHsnSummaryTable: true,
+  showWatermark: true,
+  watermarkText: "",
+  showAmountInWords: true,
+  showBankDetails: true,
+  showPaymentQr: true,
+  showPaymentSummary: true,
+  showTerms: true,
+  showSignature: true,
+  signatureLabel: "Authorised Signatory",
+  showCredSmartFooter: true,
+  customFooterNote: "",
+};
+
+export function normalizeInvoiceDesign(
+  raw?: Partial<InvoiceDesignSettings> | null
+): InvoiceDesignSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_INVOICE_DESIGN };
+  }
+  const merged = { ...DEFAULT_INVOICE_DESIGN, ...raw };
+  if (!(merged.accentColor in INVOICE_ACCENT_PALETTES)) {
+    merged.accentColor = DEFAULT_INVOICE_DESIGN.accentColor;
+  }
+  if (
+    merged.templateStyle !== "classic_boxed" &&
+    merged.templateStyle !== "modern_clean" &&
+    merged.templateStyle !== "minimal_compact"
+  ) {
+    merged.templateStyle = DEFAULT_INVOICE_DESIGN.templateStyle;
+  }
+  if (
+    merged.fontScale !== "compact" &&
+    merged.fontScale !== "normal" &&
+    merged.fontScale !== "large"
+  ) {
+    merged.fontScale = DEFAULT_INVOICE_DESIGN.fontScale;
+  }
+  return merged;
+}
+
+export function useInvoiceDesignSettings(orgId?: string | null) {
+  return useQuery({
+    queryKey: ["store-setting", orgId || "local", "invoice_design"],
+    queryFn: () =>
+      fetchStoreSetting<InvoiceDesignSettings>(orgId, "invoice_design", DEFAULT_INVOICE_DESIGN),
+    select: (data) => normalizeInvoiceDesign(data),
+  });
+}
+
+export function useUpdateInvoiceDesignSettings(orgId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (value: InvoiceDesignSettings) =>
+      upsertStoreSetting(orgId, "invoice_design", normalizeInvoiceDesign(value)),
+    onSuccess: (data) => {
+      const normalized = normalizeInvoiceDesign(data);
+      qc.setQueryData(["store-setting", orgId || "local", "invoice_design"], normalized);
+      qc.invalidateQueries({ queryKey: ["store-setting"] });
+    },
+  });
+}

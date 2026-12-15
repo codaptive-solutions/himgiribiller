@@ -3,13 +3,16 @@ import { Link } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { UserManagementSection } from "@/components/users/UserManagementSection";
 import {
+  INVOICE_ACCENT_PALETTES,
   useBrandingSettings,
+  useInvoiceDesignSettings,
   useUpdateBrandingSettings,
   useThemeSettings,
   useUpdateThemeSettings,
   useWatermarkSettings,
   useUpdateWatermarkSettings,
 } from "@/hooks/useStoreSettings";
+import { CustomizeInvoiceModal } from "@/components/invoices/CustomizeInvoiceModal";
 import { COLOR_SCHEMES, STORE_METADATA } from "@/config/brand";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,13 +21,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { KeyRound, Palette, Stamp } from "lucide-react";
+import { KeyRound, Paintbrush, Palette, Stamp } from "lucide-react";
 
 export default function Settings() {
-  const { orgId, isPrimarySeller, isAdminOrManager, userRole } = useOrganization();
+  const { org, orgId, isPrimarySeller, isAdminOrManager, userRole } = useOrganization();
   const { data: branding } = useBrandingSettings(orgId);
   const { data: theme } = useThemeSettings(orgId);
   const { data: watermark } = useWatermarkSettings(orgId);
+  const { data: invoiceDesign } = useInvoiceDesignSettings(orgId);
+  const [customizeInvoiceOpen, setCustomizeInvoiceOpen] = useState(false);
 
   const updateBranding = useUpdateBrandingSettings(orgId);
   const updateTheme = useUpdateThemeSettings(orgId);
@@ -127,6 +132,51 @@ export default function Settings() {
         </CardContent>
       </Card>
 
+      {/* Invoice Layout & Print Customization */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Paintbrush className="w-4 h-4 text-primary" />
+              Invoice Design &amp; Print Customization
+            </CardTitle>
+            <CardDescription>
+              Customize invoice template, accent colors, title &amp; copy labels, visible columns,
+              bank/QR blocks, and signatory text.
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5 shrink-0"
+            onClick={() => setCustomizeInvoiceOpen(true)}
+          >
+            <Paintbrush className="w-3.5 h-3.5" />
+            Customize Invoice
+          </Button>
+        </CardHeader>
+        {invoiceDesign && (
+          <CardContent className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2.5 py-1 rounded-full bg-muted font-medium capitalize">
+              Template: {invoiceDesign.templateStyle.replace("_", " ")}
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted font-medium">
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{
+                  backgroundColor:
+                    INVOICE_ACCENT_PALETTES[invoiceDesign.accentColor]?.primaryHex || "#0f172a",
+                }}
+              />
+              {INVOICE_ACCENT_PALETTES[invoiceDesign.accentColor]?.label || "Classic Charcoal"}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-muted font-medium">
+              Title: {invoiceDesign.salesInvoiceTitle || "TAX INVOICE"}
+            </span>
+          </CardContent>
+        )}
+      </Card>
+
       {/* 12-Palette Theme Switcher */}
       <Card>
         <CardHeader>
@@ -225,6 +275,13 @@ export default function Settings() {
           </CardContent>
         </Card>
       )}
+
+      <CustomizeInvoiceModal
+        open={customizeInvoiceOpen}
+        onOpenChange={setCustomizeInvoiceOpen}
+        orgId={orgId}
+        org={org}
+      />
     </div>
   );
 }

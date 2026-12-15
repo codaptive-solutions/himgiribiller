@@ -32,6 +32,7 @@ import {
 } from "@/components/invoices/AddItemsToBillModal";
 import {
   DEFAULT_INVOICE_QUICK_SETTINGS,
+  useInvoiceDesignSettings,
   useInvoiceQuickSettings,
   useInvoiceSignature,
   useSaveInvoiceSignature,
@@ -47,6 +48,10 @@ import {
   type PreviewInvoiceLine,
   type PreviewShippingAddress,
 } from "@/components/invoices/SalesInvoicePreview";
+import {
+  CustomizeInvoiceModal,
+  type CustomizePreviewData,
+} from "@/components/invoices/CustomizeInvoiceModal";
 import { SavedReceiptPreviewModal } from "@/components/invoices/SavedReceiptPreviewModal";
 import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
 import {
@@ -81,6 +86,7 @@ import {
   HelpCircle,
   Info,
   Keyboard,
+  Paintbrush,
   Pencil,
   Percent,
   Plus,
@@ -295,6 +301,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
   const { data: savedSignature } = useInvoiceSignature(orgId);
   const saveInvoiceSignature = useSaveInvoiceSignature(orgId);
+  const { data: invoiceDesign } = useInvoiceDesignSettings(orgId);
 
   const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
 
@@ -312,6 +319,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const [selectedQrAccount, setSelectedQrAccount] = useState<BankAccountRecord | null>(null);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
   const [signatureOpen, setSignatureOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
 
   // Catalog & Invoice Line Items state
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -737,7 +745,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         addItemsOpen ||
         addBankOpen ||
         paymentQrOpen ||
-        signatureOpen;
+        signatureOpen ||
+        customizeOpen;
       if (modalOpen) return;
 
       const key = e.key.toLowerCase();
@@ -1418,6 +1427,46 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     </div>
   );
 
+  const currentPreviewData: CustomizePreviewData = {
+    mode,
+    org,
+    invoiceNumber,
+    originalInvoiceNumber,
+    invoiceDate,
+    dueDate,
+    showDueDate,
+    poNumber,
+    ewayBillNumber,
+    vehicleNumber,
+    placeOfSupply: previewPlaceOfSupply,
+    party: selectedParty,
+    shippingAddress: previewShippingAddress,
+    lines: previewLines,
+    subtotal: invoiceCalc.totals.rawSubtotal,
+    taxableTotal: invoiceCalc.totals.taxableTotal,
+    cgstTotal: invoiceCalc.totals.cgstTotal,
+    sgstTotal: invoiceCalc.totals.sgstTotal,
+    igstTotal: invoiceCalc.totals.igstTotal,
+    taxTotal: invoiceCalc.totals.taxTotal,
+    isInterState,
+    additionalCharges,
+    additionalChargesBase: additionalChargesSummary.base,
+    additionalChargesTax: additionalChargesSummary.tax,
+    discountAmount: invoiceCalc.totals.overallDiscount,
+    roundOff: invoiceCalc.totals.roundOff,
+    grandTotal: invoiceCalc.totals.grandTotal,
+    amountReceived: effectivePaidAmount,
+    balanceAmount,
+    showNotes,
+    notes,
+    showTerms,
+    terms,
+    bankAccount: selectedBankAccount,
+    qrCodeDataUrl,
+    qrVpa: selectedQrPayload.vpa,
+    signatureDataUrl: savedSignature?.dataUrl || null,
+  };
+
   return (
     <div className="min-h-screen bg-muted/20 flex flex-col">
       {/* Top Sticky Header */}
@@ -1509,6 +1558,17 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
           <Button
             type="button"
             variant="outline"
+            size="sm"
+            className="h-8 px-2.5 gap-1.5 text-xs"
+            title="Customize Invoice Design"
+            onClick={() => setCustomizeOpen(true)}
+          >
+            <Paintbrush className="w-3.5 h-3.5 text-primary" />
+            <span className="hidden md:inline">Customize</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             size="icon"
             className="h-8 w-8"
             title="Quick Settings"
@@ -1565,45 +1625,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               Loading invoice details for editing...
             </div>
           ) : viewMode === "preview" ? (
-            <SalesInvoicePreview
-              mode={mode}
-              org={org}
-              invoiceNumber={invoiceNumber}
-              originalInvoiceNumber={originalInvoiceNumber}
-              invoiceDate={invoiceDate}
-              dueDate={dueDate}
-              showDueDate={showDueDate}
-              poNumber={poNumber}
-              ewayBillNumber={ewayBillNumber}
-              vehicleNumber={vehicleNumber}
-              placeOfSupply={previewPlaceOfSupply}
-              party={selectedParty}
-              shippingAddress={previewShippingAddress}
-              lines={previewLines}
-              subtotal={invoiceCalc.totals.rawSubtotal}
-              taxableTotal={invoiceCalc.totals.taxableTotal}
-              cgstTotal={invoiceCalc.totals.cgstTotal}
-              sgstTotal={invoiceCalc.totals.sgstTotal}
-              igstTotal={invoiceCalc.totals.igstTotal}
-              taxTotal={invoiceCalc.totals.taxTotal}
-              isInterState={isInterState}
-              additionalCharges={additionalCharges}
-              additionalChargesBase={additionalChargesSummary.base}
-              additionalChargesTax={additionalChargesSummary.tax}
-              discountAmount={invoiceCalc.totals.overallDiscount}
-              roundOff={invoiceCalc.totals.roundOff}
-              grandTotal={invoiceCalc.totals.grandTotal}
-              amountReceived={effectivePaidAmount}
-              balanceAmount={balanceAmount}
-              showNotes={showNotes}
-              notes={notes}
-              showTerms={showTerms}
-              terms={terms}
-              bankAccount={selectedBankAccount}
-              qrCodeDataUrl={qrCodeDataUrl}
-              qrVpa={selectedQrPayload.vpa}
-              signatureDataUrl={savedSignature?.dataUrl || null}
-            />
+            <SalesInvoicePreview {...currentPreviewData} design={invoiceDesign} />
           ) : (
             <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card shadow-sm">
               {/* Top 2-column grid: Bill To (+ Ship To when party selected) + Invoice Details */}
@@ -3281,6 +3303,15 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         orgId={orgId}
       />
 
+      {/* Invoice Design Customizer Modal */}
+      <CustomizeInvoiceModal
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        orgId={orgId}
+        org={org}
+        previewData={currentPreviewData}
+      />
+
       {/* Saved Receipt Preview Modal */}
       <SavedReceiptPreviewModal
         open={Boolean(savedReceiptDoc)}
@@ -3312,6 +3343,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         qrCodeDataUrl={qrCodeDataUrl}
         qrVpa={selectedQrPayload.vpa}
         signatureDataUrl={savedSignature?.dataUrl || null}
+        design={invoiceDesign}
       />
     </div>
   );

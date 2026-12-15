@@ -1,6 +1,12 @@
 import type { OrgData } from "@/hooks/useOrganization";
 import type { PartyRecord } from "@/services/partiesService";
-import type { BankAccountRecord } from "@/hooks/useStoreSettings";
+import {
+  DEFAULT_INVOICE_DESIGN,
+  INVOICE_ACCENT_PALETTES,
+  normalizeInvoiceDesign,
+  type BankAccountRecord,
+  type InvoiceDesignSettings,
+} from "@/hooks/useStoreSettings";
 import { formatINR } from "@/lib/utils";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { getTransModeLabel } from "@/utils/ewayBillValidation";
@@ -45,7 +51,7 @@ export interface PreviewShippingAddress {
   phone?: string;
 }
 
-interface SalesInvoicePreviewProps {
+export interface SalesInvoicePreviewProps {
   mode?: "sales" | "purchase" | "quotation" | "delivery_challan" | "proforma_invoice";
   org: OrgData | null;
   invoiceNumber: string;
@@ -85,6 +91,7 @@ interface SalesInvoicePreviewProps {
   qrCodeDataUrl: string | null;
   qrVpa: string | null;
   signatureDataUrl: string | null;
+  design?: InvoiceDesignSettings;
 }
 
 function formatSlashDate(iso: string): string {
@@ -175,13 +182,51 @@ export function SalesInvoicePreview({
   qrCodeDataUrl,
   qrVpa,
   signatureDataUrl,
+  design,
 }: SalesInvoicePreviewProps) {
+  const resolvedDesign = normalizeInvoiceDesign(design || DEFAULT_INVOICE_DESIGN);
+  const palette = INVOICE_ACCENT_PALETTES[resolvedDesign.accentColor];
+  const isModern = resolvedDesign.templateStyle === "modern_clean";
+  const isMinimal = resolvedDesign.templateStyle === "minimal_compact";
+  const useCustomAccent =
+    resolvedDesign.accentColor !== "slate" || isModern || isMinimal;
+
+  const outerPadClass =
+    resolvedDesign.fontScale === "compact"
+      ? "p-3 sm:p-4"
+      : "p-4 sm:p-6";
+  const containerFontClass =
+    resolvedDesign.fontScale === "compact"
+      ? "text-[11px]"
+      : resolvedDesign.fontScale === "large"
+      ? "text-[13px]"
+      : "text-xs";
+  const tableFontClass =
+    resolvedDesign.fontScale === "compact"
+      ? "text-[10px]"
+      : resolvedDesign.fontScale === "large"
+      ? "text-xs"
+      : "text-[11px]";
+
+  const outerFrameStyle = useCustomAccent
+    ? { borderColor: isMinimal ? "#cbd5e1" : palette.borderHex }
+    : undefined;
+  const tableHeaderStyle = resolvedDesign.headerBgTint
+    ? useCustomAccent
+      ? {
+          backgroundColor: palette.softBgHex,
+          color: palette.headerTextHex,
+        }
+      : undefined
+    : { backgroundColor: "#ffffff" };
+
   const isPurchase = mode === "purchase";
   const isQuotation = mode === "quotation";
   const isDeliveryChallan = mode === "delivery_challan";
   const isProforma = mode === "proforma_invoice";
   const isNonPaymentDoc = isQuotation || isDeliveryChallan || isProforma;
 
+  const customSalesTitle = resolvedDesign.salesInvoiceTitle.trim() || "TAX INVOICE";
   const docTitle = isPurchase
     ? "PURCHASE INVOICE"
     : isQuotation
@@ -190,7 +235,8 @@ export function SalesInvoicePreview({
     ? "DELIVERY CHALLAN"
     : isProforma
     ? "PROFORMA INVOICE"
-    : "TAX INVOICE";
+    : customSalesTitle;
+  const copyBadgeText = resolvedDesign.copyLabel.trim();
 
   const hasLineDiscounts = lines.some((l) => l.discountPercent > 0);
   const amountInWords =
@@ -201,12 +247,18 @@ export function SalesInvoicePreview({
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const sellerDisplayName = org?.legal_name || org?.name || "Himgiri Ladders";
+  const rawLegalName = org?.legal_name?.trim() || "";
+  const rawBrandName = org?.name?.trim() || "";
+  const sellerDisplayName =
+    resolvedDesign.sellerNameMode === "brand_only"
+      ? rawBrandName || rawLegalName || "Himgiri Ladders"
+      : rawLegalName || rawBrandName || "Himgiri Ladders";
   const sellerSubName =
-    org?.legal_name &&
-    org?.name &&
-    org.legal_name.trim().toLowerCase() !== org.name.trim().toLowerCase()
-      ? org.name.trim()
+    resolvedDesign.sellerNameMode === "legal_and_brand" &&
+    rawLegalName &&
+    rawBrandName &&
+    rawLegalName.toLowerCase() !== rawBrandName.toLowerCase()
+      ? rawBrandName
       : "";
   const sellerAddress = appendMissingLocationParts(org?.address || "", [
     org?.city,
@@ -226,7 +278,7 @@ export function SalesInvoicePreview({
   ]);
   const billToPan =
     party?.pan?.trim() ||
-    (party?.gstin && party.gstin.trim().length >= 12 ? party.gstin.trim().slice(2, 12) : "");
+    (party?.gstin && party?.gstin.trim().length >= 12 ? party.gstin.trim().slice(2, 12) : "");
   const resolvedPlaceOfSupply =
     placeOfSupply?.trim() ||
     (party?.state_code && party?.state
@@ -235,7 +287,9 @@ export function SalesInvoicePreview({
   const billToMobile = party?.phone || (!party && org?.phone) || "";
 
   const showShipTo =
-    !isPurchase && Boolean(party || shippingAddress?.address || shippingAddress?.name);
+    resolvedDesign.showShipTo &&
+    !isPurchase &&
+    Boolean(party || shippingAddress?.address || shippingAddress?.name);
   const shipPartyName =
     party?.name || party?.company_name || shippingAddress?.name || "Cash Sale";
   const customShipName =
@@ -284,16 +338,18 @@ export function SalesInvoicePreview({
         ? 0
         : Number((lineTaxTotal / 2).toFixed(2));
 
-    const steps = line.steps && line.steps > 0 ? Number(line.steps) : 0;
+    const steps = resolvedDesign.showStepSubUnits && line.steps && line.steps > 0 ? Number(line.steps) : 0;
     let subQtyText = "";
-    if (line.altQty && line.altUnit) {
-      subQtyText = `${formatAmountPlain(line.altQty)} ${line.altUnit}`;
-    } else if (steps > 0 && qty > 0) {
-      subQtyText = `${formatAmountPlain(qty * steps)} NOS`;
+    if (resolvedDesign.showStepSubUnits) {
+      if (line.altQty && line.altUnit) {
+        subQtyText = `${formatAmountPlain(line.altQty)} ${line.altUnit}`;
+      } else if (steps > 0 && qty > 0) {
+        subQtyText = `${formatAmountPlain(qty * steps)} NOS`;
+      }
     }
 
     let subRateText = "";
-    if (steps > 0 && rate > 0) {
+    if (resolvedDesign.showStepSubUnits && steps > 0 && rate > 0) {
       const perStep =
         line.stepRate && line.stepRate > 0 ? Number(line.stepRate) : rate / steps;
       subRateText = `₹${formatAmountPlain(perStep)}/NOS`;
@@ -443,68 +499,146 @@ export function SalesInvoicePreview({
       transMode
   );
 
-  const itemTableColCount = 6 + (hasLineDiscounts ? 1 : 0);
+  const showHsnCol = resolvedDesign.showHsnColumn;
+  const showRateCol = resolvedDesign.showRateColumn;
+  const itemTableColCount =
+    4 + (showHsnCol ? 1 : 0) + (showRateCol ? 1 : 0) + (hasLineDiscounts ? 1 : 0);
+
+  const showBankBox = resolvedDesign.showBankDetails;
+  const showQrBox = resolvedDesign.showPaymentQr;
+  const showBankOrQrRow = showBankBox || showQrBox;
+  const hasPaymentSummaryRow =
+    resolvedDesign.showPaymentSummary &&
+    !isNonPaymentDoc &&
+    (amountReceived > 0 || balanceAmount > 0);
+  const showTermsBlock = resolvedDesign.showTerms && termsLines.length > 0;
+  const showNotesBlock = showNotes && Boolean(notes.trim());
+  const showBottomLeftCol = showTermsBlock || showNotesBlock || hasPaymentSummaryRow || resolvedDesign.showTerms;
+  const showSignatureCol = resolvedDesign.showSignature;
+  const showBottomFooterRow = showBottomLeftCol || showSignatureCol;
+  const effectiveSignatureLabel =
+    resolvedDesign.signatureLabel.trim() || "Authorised Signatory";
+
+  const showSellerEmailLine = resolvedDesign.showSellerEmail && Boolean(org?.email);
+  const showSellerPhoneLine =
+    resolvedDesign.showSellerPhone && Boolean(org?.phone) && (!showSellerEmailLine || resolvedDesign.showSellerPhone);
 
   return (
-    <div className="max-w-[794px] mx-auto bg-white text-slate-900 p-4 sm:p-6">
-      {/* Top Document Title Strip Outside Border */}
-      <div className="flex items-center justify-between gap-2 pb-1.5">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-bold tracking-wide text-slate-950 uppercase">
-            {docTitle}
-          </span>
-          <span className="px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide border border-slate-400 text-slate-700 bg-white">
-            ORIGINAL
-          </span>
+    <div
+      data-template={resolvedDesign.templateStyle}
+      data-accent={resolvedDesign.accentColor}
+      className={`max-w-[794px] mx-auto bg-white text-slate-900 ${outerPadClass}`}
+    >
+      {/* Top Document Title Strip Outside Border (for classic / minimal templates) */}
+      {!isModern && (
+        <div className="flex items-center justify-between gap-2 pb-1.5">
+          <div className="flex items-center gap-2">
+            <span
+              className="text-[11px] font-bold tracking-wide text-slate-950 uppercase"
+              style={useCustomAccent ? { color: palette.primaryHex } : undefined}
+            >
+              {docTitle}
+            </span>
+            {copyBadgeText && (
+              <span
+                className="px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide border border-slate-400 text-slate-700 bg-white"
+                style={
+                  useCustomAccent
+                    ? { borderColor: palette.primaryHex, color: palette.headerTextHex }
+                    : undefined
+                }
+              >
+                {copyBadgeText}
+              </span>
+            )}
+          </div>
+          {isPurchase && originalInvoiceNumber?.trim() && (
+            <span className="text-[10px] text-slate-600 font-mono">
+              Supplier Inv.: {originalInvoiceNumber}
+            </span>
+          )}
         </div>
-        {isPurchase && originalInvoiceNumber?.trim() && (
-          <span className="text-[10px] text-slate-600 font-mono">
-            Supplier Inv.: {originalInvoiceNumber}
-          </span>
-        )}
-      </div>
+      )}
 
       {/* Main Boxed GST Tax Invoice Container */}
-      <div className="border border-slate-500 text-xs bg-white">
+      <div
+        className={`border ${isMinimal ? "border-slate-300" : isModern ? "rounded-lg overflow-hidden border-slate-300" : "border-slate-500"} ${containerFontClass} bg-white`}
+        style={outerFrameStyle}
+      >
+        {isModern && (
+          <div
+            className="px-3.5 py-2 flex items-center justify-between gap-2 text-white"
+            style={{ backgroundColor: palette.primaryHex }}
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold tracking-wider uppercase">{docTitle}</span>
+              {isPurchase && originalInvoiceNumber?.trim() && (
+                <span className="text-[10px] opacity-90 font-mono">
+                  (Supplier Inv.: {originalInvoiceNumber})
+                </span>
+              )}
+            </div>
+            {copyBadgeText && (
+              <span className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-white/20 text-white border border-white/30">
+                {copyBadgeText}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Row 1: Seller Info + Invoice Metadata Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-12 print:grid-cols-12 border-b border-slate-500">
+        <div
+          className={`grid grid-cols-1 md:grid-cols-12 print:grid-cols-12 border-b ${isMinimal || isModern ? "border-slate-300" : "border-slate-500"}`}
+          style={outerFrameStyle}
+        >
           {/* Seller Header */}
-          <div className="md:col-span-6 print:col-span-6 p-3 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r border-slate-500 flex items-start gap-3">
-            <img
-              src={org?.logo_url || HimgiriLogo}
-              alt={sellerDisplayName}
-              className="h-14 w-14 object-contain shrink-0 border border-slate-200 p-0.5 bg-white"
-            />
-            <div className="min-w-0 space-y-0.5 text-[11px] leading-snug">
-              <h2 className="text-sm sm:text-base font-bold text-slate-950 uppercase tracking-tight leading-tight">
+          <div
+            className={`md:col-span-6 print:col-span-6 p-3 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r ${isMinimal || isModern ? "border-slate-300" : "border-slate-500"} flex items-start gap-3`}
+            style={outerFrameStyle}
+          >
+            {resolvedDesign.showLogo && (
+              <img
+                src={org?.logo_url || HimgiriLogo}
+                alt={sellerDisplayName}
+                className="h-14 w-14 object-contain shrink-0 border border-slate-200 p-0.5 bg-white"
+              />
+            )}
+            <div className={`min-w-0 space-y-0.5 ${tableFontClass} leading-snug`}>
+              <h2
+                className="text-sm sm:text-base font-bold text-slate-950 uppercase tracking-tight leading-tight"
+                style={useCustomAccent ? { color: palette.headerTextHex } : undefined}
+              >
                 {sellerDisplayName}
               </h2>
               {sellerSubName && (
                 <p className="text-[10px] font-semibold text-slate-700">{sellerSubName}</p>
               )}
-              {sellerAddress && <p className="text-slate-700">{sellerAddress}</p>}
-              {org?.gstin && (
+              {resolvedDesign.showSellerAddress && sellerAddress && (
+                <p className="text-slate-700">{sellerAddress}</p>
+              )}
+              {resolvedDesign.showSellerGstin && org?.gstin && (
                 <p className="text-slate-800">
                   <span className="font-semibold">GSTIN:</span>{" "}
                   <span className="font-mono">{org.gstin}</span>
                 </p>
               )}
-              {sellerPan && (
+              {resolvedDesign.showSellerPan && sellerPan && (
                 <p className="text-slate-800">
                   <span className="font-semibold">PAN Number:</span>{" "}
                   <span className="font-mono">{sellerPan}</span>
                 </p>
               )}
-              {(org?.email || org?.phone) && (
-                <p className="text-slate-700 break-all">
-                  {org?.email ? (
-                    <>
-                      <span className="font-semibold">Email:</span> {org.email}
-                    </>
-                  ) : (
-                    <>
+              {(showSellerEmailLine || showSellerPhoneLine) && (
+                <p className="text-slate-700 break-all flex flex-wrap gap-x-3 gap-y-0.5">
+                  {showSellerEmailLine && (
+                    <span>
+                      <span className="font-semibold">Email:</span> {org?.email}
+                    </span>
+                  )}
+                  {showSellerPhoneLine && (
+                    <span>
                       <span className="font-semibold">Mobile:</span> {org?.phone}
-                    </>
+                    </span>
                   )}
                 </p>
               )}
@@ -528,7 +662,7 @@ export function SalesInvoicePreview({
               </div>
             </div>
 
-            {(hasExtraMeta || !isQuotation) && (
+            {resolvedDesign.showEwayVehicleRow && (hasExtraMeta || !isQuotation) && (
               <div className="grid grid-cols-2 divide-x divide-slate-400 flex-1">
                 <div className="p-2.5 flex flex-col justify-center">
                   <span className="text-[10px] text-slate-600">E-way Bill No.</span>
@@ -581,15 +715,20 @@ export function SalesInvoicePreview({
               ? "grid grid-cols-1 md:grid-cols-12 print:grid-cols-12 border-b border-slate-500"
               : "border-b border-slate-500"
           }
+          style={outerFrameStyle}
         >
           <div
             className={
               showShipTo
-                ? "md:col-span-6 print:col-span-6 p-3 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r border-slate-500 space-y-0.5 text-[11px] leading-snug"
-                : "p-3 space-y-0.5 text-[11px] leading-snug"
+                ? `md:col-span-6 print:col-span-6 p-3 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r border-slate-500 space-y-0.5 ${tableFontClass} leading-snug`
+                : `p-3 space-y-0.5 ${tableFontClass} leading-snug`
             }
+            style={outerFrameStyle}
           >
-            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-700">
+            <p
+              className="text-[10px] font-bold uppercase tracking-wide text-slate-700"
+              style={useCustomAccent ? { color: palette.primaryHex } : undefined}
+            >
               {isPurchase ? "BILL FROM" : "BILL TO"}
             </p>
             <p className="text-xs font-bold text-slate-950 uppercase">{billToPartyName}</p>
@@ -598,29 +737,30 @@ export function SalesInvoicePreview({
                 <span className="font-semibold">Address:</span> {billToAddress}
               </p>
             )}
-            {(party?.gstin || resolvedPlaceOfSupply) && (
+            {((resolvedDesign.showBuyerGstin && party?.gstin) ||
+              (resolvedDesign.showPlaceOfSupply && resolvedPlaceOfSupply)) && (
               <p className="text-slate-800 flex flex-wrap gap-x-3 gap-y-0.5">
-                {party?.gstin && (
+                {resolvedDesign.showBuyerGstin && party?.gstin && (
                   <span>
                     <span className="font-semibold">GSTIN:</span>{" "}
                     <span className="font-mono">{party.gstin}</span>
                   </span>
                 )}
-                {resolvedPlaceOfSupply && (
+                {resolvedDesign.showPlaceOfSupply && resolvedPlaceOfSupply && (
                   <span>
                     <span className="font-semibold">Place of Supply:</span> {resolvedPlaceOfSupply}
                   </span>
                 )}
               </p>
             )}
-            {(billToMobile || billToPan) && (
+            {(billToMobile || (resolvedDesign.showBuyerPan && billToPan)) && (
               <p className="text-slate-800 flex flex-wrap gap-x-3 gap-y-0.5">
                 {billToMobile && (
                   <span>
                     <span className="font-semibold">Mobile:</span> {billToMobile}
                   </span>
                 )}
-                {billToPan && (
+                {resolvedDesign.showBuyerPan && billToPan && (
                   <span>
                     <span className="font-semibold">PAN Number:</span>{" "}
                     <span className="font-mono">{billToPan}</span>
@@ -631,8 +771,11 @@ export function SalesInvoicePreview({
           </div>
 
           {showShipTo && (
-            <div className="md:col-span-6 print:col-span-6 p-3 space-y-0.5 text-[11px] leading-snug">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-700">
+            <div className={`md:col-span-6 print:col-span-6 p-3 space-y-0.5 ${tableFontClass} leading-snug`}>
+              <p
+                className="text-[10px] font-bold uppercase tracking-wide text-slate-700"
+                style={useCustomAccent ? { color: palette.primaryHex } : undefined}
+              >
                 SHIP TO
               </p>
               <p className="text-xs font-bold text-slate-950 uppercase">{shipPartyName}</p>
@@ -654,36 +797,54 @@ export function SalesInvoicePreview({
         </div>
 
         {/* Row 3: Items Table with Subtle Centered Watermark */}
-        <div className="relative border-b border-slate-500 overflow-x-auto">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
-          >
-            <img
-              src={org?.logo_url || HimgiriLogo}
-              alt=""
-              className="w-48 h-48 object-contain opacity-[0.06]"
-            />
-          </div>
+        <div
+          className="relative border-b border-slate-500 overflow-x-auto"
+          style={outerFrameStyle}
+        >
+          {resolvedDesign.showWatermark && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
+            >
+              {resolvedDesign.watermarkText.trim() ? (
+                <span className="text-2xl sm:text-4xl font-black uppercase tracking-widest text-slate-900 opacity-[0.06] -rotate-12 text-center px-4">
+                  {resolvedDesign.watermarkText.trim()}
+                </span>
+              ) : (
+                <img
+                  src={org?.logo_url || HimgiriLogo}
+                  alt=""
+                  className="w-48 h-48 object-contain opacity-[0.06]"
+                />
+              )}
+            </div>
+          )}
 
-          <table className="relative z-10 w-full text-[11px] border-collapse">
+          <table className={`relative z-10 w-full ${tableFontClass} border-collapse`}>
             <thead>
-              <tr className="bg-slate-100/90 border-b border-slate-500 text-slate-900 uppercase">
+              <tr
+                className="bg-slate-100/90 border-b border-slate-500 text-slate-900 uppercase"
+                style={{ ...tableHeaderStyle, ...outerFrameStyle }}
+              >
                 <th className="py-1.5 px-2 text-center font-bold border-r border-slate-400 w-12">
                   S.NO.
                 </th>
                 <th className="py-1.5 px-2.5 text-left font-bold border-r border-slate-400">
                   ITEMS
                 </th>
-                <th className="py-1.5 px-2 text-center font-bold border-r border-slate-400 w-20">
-                  HSN
-                </th>
+                {showHsnCol && (
+                  <th className="py-1.5 px-2 text-center font-bold border-r border-slate-400 w-20">
+                    HSN
+                  </th>
+                )}
                 <th className="py-1.5 px-2 text-right font-bold border-r border-slate-400 w-24">
                   QTY.
                 </th>
-                <th className="py-1.5 px-2 text-right font-bold border-r border-slate-400 w-24">
-                  RATE
-                </th>
+                {showRateCol && (
+                  <th className="py-1.5 px-2 text-right font-bold border-r border-slate-400 w-24">
+                    RATE
+                  </th>
+                )}
                 {hasLineDiscounts && (
                   <th className="py-1.5 px-2 text-right font-bold border-r border-slate-400 w-16">
                     DISC.
@@ -711,9 +872,11 @@ export function SalesInvoicePreview({
                     <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-r border-slate-400 uppercase">
                       {item.line.productName}
                     </td>
-                    <td className="py-1.5 px-2 text-center font-mono text-slate-700 border-r border-slate-400">
-                      {item.line.hsn || "-"}
-                    </td>
+                    {showHsnCol && (
+                      <td className="py-1.5 px-2 text-center font-mono text-slate-700 border-r border-slate-400">
+                        {item.line.hsn || "-"}
+                      </td>
+                    )}
                     <td className="py-1.5 px-2 text-right font-mono text-slate-900 border-r border-slate-400">
                       <div className="font-semibold">
                         {formatAmountPlain(item.line.quantity)} {item.line.unit}
@@ -722,12 +885,14 @@ export function SalesInvoicePreview({
                         <div className="text-[10px] text-slate-500">{item.subQtyText}</div>
                       )}
                     </td>
-                    <td className="py-1.5 px-2 text-right font-mono text-slate-900 border-r border-slate-400">
-                      <div>{formatAmountPlain(item.line.rate)}</div>
-                      {item.subRateText && (
-                        <div className="text-[10px] text-slate-500">{item.subRateText}</div>
-                      )}
-                    </td>
+                    {showRateCol && (
+                      <td className="py-1.5 px-2 text-right font-mono text-slate-900 border-r border-slate-400">
+                        <div>{formatAmountPlain(item.line.rate)}</div>
+                        {item.subRateText && (
+                          <div className="text-[10px] text-slate-500">{item.subRateText}</div>
+                        )}
+                      </td>
+                    )}
                     {hasLineDiscounts && (
                       <td className="py-1.5 px-2 text-right font-mono text-slate-700 border-r border-slate-400">
                         {item.line.discountPercent > 0 ? `${item.line.discountPercent}%` : "-"}
@@ -745,9 +910,9 @@ export function SalesInvoicePreview({
                 <tr>
                   <td className="h-8 border-r border-slate-400" />
                   <td className="h-8 border-r border-slate-400" />
+                  {showHsnCol && <td className="h-8 border-r border-slate-400" />}
                   <td className="h-8 border-r border-slate-400" />
-                  <td className="h-8 border-r border-slate-400" />
-                  <td className="h-8 border-r border-slate-400" />
+                  {showRateCol && <td className="h-8 border-r border-slate-400" />}
                   {hasLineDiscounts && <td className="h-8 border-r border-slate-400" />}
                   <td className="h-8" />
                 </tr>
@@ -763,9 +928,9 @@ export function SalesInvoicePreview({
                     <td className="py-1 px-2.5 text-right font-medium border-r border-slate-400">
                       {charge.name || "Additional Charge"}
                     </td>
-                    <td className="py-1 px-2 text-center border-r border-slate-400">-</td>
+                    {showHsnCol && <td className="py-1 px-2 text-center border-r border-slate-400">-</td>}
                     <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
-                    <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
+                    {showRateCol && <td className="py-1 px-2 text-right border-r border-slate-400">-</td>}
                     {hasLineDiscounts && (
                       <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
                     )}
@@ -775,21 +940,22 @@ export function SalesInvoicePreview({
               })}
 
               {/* Tax Breakdown Rows */}
-              {taxSummaryRows.map((row) => (
-                <tr key={row.label} className="text-slate-800">
-                  <td className="py-1 px-2 border-r border-slate-400" />
-                  <td className="py-1 px-2.5 text-right font-semibold border-r border-slate-400">
-                    {row.label}
-                  </td>
-                  <td className="py-1 px-2 text-center border-r border-slate-400">-</td>
-                  <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
-                  <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
-                  {hasLineDiscounts && (
+              {resolvedDesign.showTaxBreakdownRows &&
+                taxSummaryRows.map((row) => (
+                  <tr key={row.label} className="text-slate-800">
+                    <td className="py-1 px-2 border-r border-slate-400" />
+                    <td className="py-1 px-2.5 text-right font-semibold border-r border-slate-400">
+                      {row.label}
+                    </td>
+                    {showHsnCol && <td className="py-1 px-2 text-center border-r border-slate-400">-</td>}
                     <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
-                  )}
-                  <td className="py-1 px-2.5 text-right font-mono">{formatINR(row.amount)}</td>
-                </tr>
-              ))}
+                    {showRateCol && <td className="py-1 px-2 text-right border-r border-slate-400">-</td>}
+                    {hasLineDiscounts && (
+                      <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
+                    )}
+                    <td className="py-1 px-2.5 text-right font-mono">{formatINR(row.amount)}</td>
+                  </tr>
+                ))}
 
               {/* Overall Discount Row */}
               {discountAmount > 0 && (
@@ -798,9 +964,9 @@ export function SalesInvoicePreview({
                   <td className="py-1 px-2.5 text-right font-medium border-r border-slate-400">
                     Discount
                   </td>
-                  <td className="py-1 px-2 text-center border-r border-slate-400">-</td>
+                  {showHsnCol && <td className="py-1 px-2 text-center border-r border-slate-400">-</td>}
                   <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
-                  <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
+                  {showRateCol && <td className="py-1 px-2 text-right border-r border-slate-400">-</td>}
                   {hasLineDiscounts && (
                     <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
                   )}
@@ -815,9 +981,9 @@ export function SalesInvoicePreview({
                   <td className="py-1 px-2.5 text-right font-medium border-r border-slate-400">
                     Round Off
                   </td>
-                  <td className="py-1 px-2 text-center border-r border-slate-400">-</td>
+                  {showHsnCol && <td className="py-1 px-2 text-center border-r border-slate-400">-</td>}
                   <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
-                  <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
+                  {showRateCol && <td className="py-1 px-2 text-right border-r border-slate-400">-</td>}
                   {hasLineDiscounts && (
                     <td className="py-1 px-2 text-right border-r border-slate-400">-</td>
                   )}
@@ -829,14 +995,17 @@ export function SalesInvoicePreview({
               )}
             </tbody>
             <tfoot>
-              <tr className="bg-slate-100/90 border-t border-slate-500 font-bold text-slate-950 uppercase">
+              <tr
+                className="bg-slate-100/90 border-t border-slate-500 font-bold text-slate-950 uppercase"
+                style={{ ...tableHeaderStyle, ...outerFrameStyle }}
+              >
                 <td className="py-1.5 px-2 border-r border-slate-400" />
                 <td className="py-1.5 px-2.5 text-right border-r border-slate-400">TOTAL</td>
-                <td className="py-1.5 px-2 border-r border-slate-400" />
+                {showHsnCol && <td className="py-1.5 px-2 border-r border-slate-400" />}
                 <td className="py-1.5 px-2 text-right font-mono border-r border-slate-400">
                   {formatAmountPlain(totalQty)}
                 </td>
-                <td className="py-1.5 px-2 border-r border-slate-400" />
+                {showRateCol && <td className="py-1.5 px-2 border-r border-slate-400" />}
                 {hasLineDiscounts && <td className="py-1.5 px-2 border-r border-slate-400" />}
                 <td className="py-1.5 px-2.5 text-right font-mono">{formatINR(grandTotal)}</td>
               </tr>
@@ -845,11 +1014,14 @@ export function SalesInvoicePreview({
         </div>
 
         {/* Row 4: HSN/SAC Tax Summary Table */}
-        {hsnRows.length > 0 && (
-          <div className="border-b border-slate-500 overflow-x-auto">
-            <table className="w-full text-[11px] border-collapse">
+        {resolvedDesign.showHsnSummaryTable && hsnRows.length > 0 && (
+          <div className="border-b border-slate-500 overflow-x-auto" style={outerFrameStyle}>
+            <table className={`w-full ${tableFontClass} border-collapse`}>
               <thead>
-                <tr className="bg-slate-100/90 border-b border-slate-400 text-slate-900 font-bold">
+                <tr
+                  className="bg-slate-100/90 border-b border-slate-400 text-slate-900 font-bold"
+                  style={tableHeaderStyle}
+                >
                   <th
                     rowSpan={2}
                     className="py-1.5 px-2.5 text-center border-r border-slate-400 w-24"
@@ -886,7 +1058,10 @@ export function SalesInvoicePreview({
                     Total Tax Amount
                   </th>
                 </tr>
-                <tr className="bg-slate-100/90 border-b border-slate-500 text-slate-800 font-semibold text-[10px]">
+                <tr
+                  className="bg-slate-100/90 border-b border-slate-500 text-slate-800 font-semibold text-[10px]"
+                  style={{ ...tableHeaderStyle, ...outerFrameStyle }}
+                >
                   {isInterState ? (
                     <>
                       <th className="py-1 px-2 text-right border-r border-slate-400 w-16">Rate</th>
@@ -947,7 +1122,10 @@ export function SalesInvoicePreview({
                 ))}
               </tbody>
               <tfoot>
-                <tr className="bg-slate-100/90 border-t border-slate-500 font-bold font-mono text-slate-950">
+                <tr
+                  className="bg-slate-100/90 border-t border-slate-500 font-bold font-mono text-slate-950"
+                  style={{ ...tableHeaderStyle, ...outerFrameStyle }}
+                >
                   <td className="py-1.5 px-2.5 text-center font-sans border-r border-slate-400">
                     Total
                   </td>
@@ -981,159 +1159,213 @@ export function SalesInvoicePreview({
         )}
 
         {/* Row 5: Total Amount (in words) */}
-        <div className="border-b border-slate-500 px-3 py-2 text-[11px] space-y-0.5">
-          <p className="font-bold text-slate-900">Total Amount (in words)</p>
-          <p className="text-slate-800">{amountInWords}</p>
-        </div>
+        {resolvedDesign.showAmountInWords && (
+          <div
+            className={`border-b border-slate-500 px-3 py-2 ${tableFontClass} space-y-0.5`}
+            style={outerFrameStyle}
+          >
+            <p className="font-bold text-slate-900">Total Amount (in words)</p>
+            <p className="text-slate-800">{amountInWords}</p>
+          </div>
+        )}
 
         {/* Row 6: 2x2 Bottom Grid (Bank Details / Payment QR / Terms / Authorised Signatory) */}
-        <div className="grid grid-cols-1 md:grid-cols-12 print:grid-cols-12">
-          {/* Top-Left: Bank Details */}
-          <div className="md:col-span-6 print:col-span-6 p-3 border-b border-slate-500 md:border-r print:border-r space-y-1 text-[11px]">
-            <p className="font-bold text-slate-950">Bank Details</p>
-            {hasBankDetails ? (
-              <div className="grid grid-cols-[88px_1fr] gap-y-0.5 text-slate-800">
-                {effectiveBankHolder && (
-                  <>
-                    <span className="text-slate-600">Name:</span>
-                    <span className="font-semibold uppercase">{effectiveBankHolder}</span>
-                  </>
-                )}
-                {effectiveBankIfsc && (
-                  <>
-                    <span className="text-slate-600">IFSC Code:</span>
-                    <span className="font-mono">{effectiveBankIfsc}</span>
-                  </>
-                )}
-                {effectiveBankAccNo && (
-                  <>
-                    <span className="text-slate-600">Account No:</span>
-                    <span className="font-mono">{effectiveBankAccNo}</span>
-                  </>
-                )}
-                {effectiveBankName && (
-                  <>
-                    <span className="text-slate-600">Bank:</span>
-                    <span>{effectiveBankName}</span>
-                  </>
-                )}
-              </div>
-            ) : (
-              <p className="text-slate-500 text-[10px]">
-                No bank account selected for this invoice.
-              </p>
-            )}
-          </div>
-
-          {/* Top-Right: Payment QR Code */}
-          <div className="md:col-span-6 print:col-span-6 p-3 border-b border-slate-500 flex items-start justify-between gap-3 text-[11px]">
-            <div className="space-y-1 min-w-0">
-              <p className="font-bold text-slate-950">Payment QR Code</p>
-              {effectiveUpi ? (
-                <>
-                  <p className="text-slate-600 text-[10px]">UPI ID:</p>
-                  <p className="font-mono text-slate-900 break-all">{effectiveUpi}</p>
-                  <div className="flex flex-wrap items-center gap-1 pt-1 text-[9px] font-semibold text-slate-600">
-                    <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
-                      GPay
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
-                      PhonePe
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
-                      Paytm
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
-                      UPI
-                    </span>
+        {(showBankOrQrRow || showBottomFooterRow) && (
+          <div className="grid grid-cols-1 md:grid-cols-12 print:grid-cols-12">
+            {/* Top-Left: Bank Details */}
+            {showBankBox && (
+              <div
+                className={`${
+                  showQrBox
+                    ? "md:col-span-6 print:col-span-6 md:border-r print:border-r"
+                    : "md:col-span-12 print:col-span-12"
+                } p-3 ${showBottomFooterRow ? "border-b border-slate-500" : ""} space-y-1 ${tableFontClass}`}
+                style={outerFrameStyle}
+              >
+                <p className="font-bold text-slate-950">Bank Details</p>
+                {hasBankDetails ? (
+                  <div className="grid grid-cols-[88px_1fr] gap-y-0.5 text-slate-800">
+                    {effectiveBankHolder && (
+                      <>
+                        <span className="text-slate-600">Name:</span>
+                        <span className="font-semibold uppercase">{effectiveBankHolder}</span>
+                      </>
+                    )}
+                    {effectiveBankIfsc && (
+                      <>
+                        <span className="text-slate-600">IFSC Code:</span>
+                        <span className="font-mono">{effectiveBankIfsc}</span>
+                      </>
+                    )}
+                    {effectiveBankAccNo && (
+                      <>
+                        <span className="text-slate-600">Account No:</span>
+                        <span className="font-mono">{effectiveBankAccNo}</span>
+                      </>
+                    )}
+                    {effectiveBankName && (
+                      <>
+                        <span className="text-slate-600">Bank:</span>
+                        <span>{effectiveBankName}</span>
+                      </>
+                    )}
                   </div>
-                </>
-              ) : (
-                <p className="text-slate-500 text-[10px]">
-                  Select a payment QR / UPI account to display QR code.
-                </p>
-              )}
-            </div>
-            {qrCodeDataUrl && (
-              <img
-                src={qrCodeDataUrl}
-                alt="UPI Payment QR"
-                className="w-20 h-20 border border-slate-300 p-0.5 bg-white shrink-0"
-              />
-            )}
-          </div>
-
-          {/* Bottom-Left: Terms and Conditions (+ Notes & Payment Summary) */}
-          <div className="md:col-span-6 print:col-span-6 p-3 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r border-slate-500 space-y-2 text-[11px]">
-            {showTerms && termsLines.length > 0 && (
-              <div className="space-y-0.5">
-                <p className="font-bold text-slate-950">Terms and Conditions</p>
-                <div className="space-y-0.5 text-slate-700 leading-snug">
-                  {termsLines.map((line, idx) => (
-                    <p key={idx}>{line}</p>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {showNotes && notes.trim() && (
-              <div className="space-y-0.5">
-                <p className="font-bold text-slate-950">Notes</p>
-                <p className="text-slate-700 whitespace-pre-line leading-snug">{notes}</p>
-              </div>
-            )}
-
-            {!isNonPaymentDoc && (amountReceived > 0 || balanceAmount > 0) && (
-              <div className="pt-1 border-t border-slate-200 flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-slate-700">
-                <span>
-                  <span className="font-semibold">
-                    {isPurchase ? "Paid Amount:" : "Received Amount:"}
-                  </span>{" "}
-                  <span className="font-mono font-semibold text-slate-900">
-                    {formatINR(amountReceived)}
-                  </span>
-                </span>
-                {balanceAmount > 0 && (
-                  <span>
-                    <span className="font-semibold">Balance Amount:</span>{" "}
-                    <span className="font-mono font-semibold text-slate-900">
-                      {formatINR(balanceAmount)}
-                    </span>
-                  </span>
+                ) : (
+                  <p className="text-slate-500 text-[10px]">
+                    No bank account selected for this invoice.
+                  </p>
                 )}
               </div>
             )}
-          </div>
 
-          {/* Bottom-Right: Authorised Signatory */}
-          <div className="md:col-span-6 print:col-span-6 p-3 flex flex-col items-center justify-end text-center min-h-[104px]">
-            {signatureDataUrl ? (
-              <img
-                src={signatureDataUrl}
-                alt="Authorised Signatory"
-                className="h-12 w-auto object-contain mb-1.5"
-              />
-            ) : (
-              <div className="h-8" />
+            {/* Top-Right: Payment QR Code */}
+            {showQrBox && (
+              <div
+                className={`${
+                  showBankBox
+                    ? "md:col-span-6 print:col-span-6"
+                    : "md:col-span-12 print:col-span-12"
+                } p-3 ${showBottomFooterRow ? "border-b border-slate-500" : ""} flex items-start justify-between gap-3 ${tableFontClass}`}
+                style={outerFrameStyle}
+              >
+                <div className="space-y-1 min-w-0">
+                  <p className="font-bold text-slate-950">Payment QR Code</p>
+                  {effectiveUpi ? (
+                    <>
+                      <p className="text-slate-600 text-[10px]">UPI ID:</p>
+                      <p className="font-mono text-slate-900 break-all">{effectiveUpi}</p>
+                      <div className="flex flex-wrap items-center gap-1 pt-1 text-[9px] font-semibold text-slate-600">
+                        <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
+                          GPay
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
+                          PhonePe
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
+                          Paytm
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50">
+                          UPI
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-slate-500 text-[10px]">
+                      Select a payment QR / UPI account to display QR code.
+                    </p>
+                  )}
+                </div>
+                {qrCodeDataUrl && (
+                  <img
+                    src={qrCodeDataUrl}
+                    alt="UPI Payment QR"
+                    className="w-20 h-20 border border-slate-300 p-0.5 bg-white shrink-0"
+                  />
+                )}
+              </div>
             )}
-            <p className="text-[11px] font-semibold text-slate-900 border-t border-slate-400 pt-1 px-4">
-              Authorised Signatory For {sellerDisplayName}
-            </p>
+
+            {/* Bottom-Left: Terms and Conditions (+ Notes & Payment Summary) */}
+            {showBottomLeftCol && (
+              <div
+                className={`${
+                  showSignatureCol
+                    ? "md:col-span-6 print:col-span-6 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r border-slate-500"
+                    : "md:col-span-12 print:col-span-12"
+                } p-3 space-y-2 ${tableFontClass}`}
+                style={outerFrameStyle}
+              >
+                {showTermsBlock && (
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-slate-950">Terms and Conditions</p>
+                    <div className="space-y-0.5 text-slate-700 leading-snug">
+                      {termsLines.map((line, idx) => (
+                        <p key={idx}>{line}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {showNotesBlock && (
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-slate-950">Notes</p>
+                    <p className="text-slate-700 whitespace-pre-line leading-snug">{notes}</p>
+                  </div>
+                )}
+
+                {hasPaymentSummaryRow && (
+                  <div className="pt-1 border-t border-slate-200 flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-slate-700">
+                    <span>
+                      <span className="font-semibold">
+                        {isPurchase ? "Paid Amount:" : "Received Amount:"}
+                      </span>{" "}
+                      <span className="font-mono font-semibold text-slate-900">
+                        {formatINR(amountReceived)}
+                      </span>
+                    </span>
+                    {balanceAmount > 0 && (
+                      <span>
+                        <span className="font-semibold">Balance Amount:</span>{" "}
+                        <span className="font-mono font-semibold text-slate-900">
+                          {formatINR(balanceAmount)}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Bottom-Right: Authorised Signatory */}
+            {showSignatureCol && (
+              <div
+                className={`${
+                  showBottomLeftCol
+                    ? "md:col-span-6 print:col-span-6 items-center"
+                    : "md:col-span-12 print:col-span-12 items-end"
+                } p-3 flex flex-col justify-end text-center min-h-[104px]`}
+              >
+                {signatureDataUrl ? (
+                  <img
+                    src={signatureDataUrl}
+                    alt={effectiveSignatureLabel}
+                    className="h-12 w-auto object-contain mb-1.5"
+                  />
+                ) : (
+                  <div className="h-8" />
+                )}
+                <p className="text-[11px] font-semibold text-slate-900 border-t border-slate-400 pt-1 px-4">
+                  {effectiveSignatureLabel} For {sellerDisplayName}
+                </p>
+              </div>
+            )}
           </div>
-        </div>
+        )}
+
+        {/* Optional Custom Footer Note / Declaration */}
+        {resolvedDesign.customFooterNote.trim() && (
+          <div
+            className="border-t border-slate-400 px-3 py-1.5 text-center text-[10px] font-medium text-slate-700"
+            style={outerFrameStyle}
+          >
+            {resolvedDesign.customFooterNote.trim()}
+          </div>
+        )}
       </div>
 
       {/* Powered By CREDSMART Footer */}
-      <div className="pt-3 flex items-center justify-center">
-        <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-600">
-          <span className="font-medium">Powered By CREDSMART</span>
-          <img
-            src={CredSmartLogo}
-            alt="CREDSMART"
-            className="h-7 w-auto object-contain shrink-0"
-          />
+      {resolvedDesign.showCredSmartFooter && (
+        <div className="pt-3 flex items-center justify-center">
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-600">
+            <span className="font-medium">Powered By CREDSMART</span>
+            <img
+              src={CredSmartLogo}
+              alt="CREDSMART"
+              className="h-7 w-auto object-contain shrink-0"
+            />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

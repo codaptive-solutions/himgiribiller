@@ -7,13 +7,21 @@ import {
   type PreviewInvoiceLine,
   type PreviewShippingAddress,
 } from "@/components/invoices/SalesInvoicePreview";
+import {
+  CustomizeInvoiceModal,
+  type CustomizePreviewData,
+} from "@/components/invoices/CustomizeInvoiceModal";
 import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import type { OrgData } from "@/hooks/useOrganization";
 import type { PartyRecord } from "@/services/partiesService";
-import type { BankAccountRecord } from "@/hooks/useStoreSettings";
+import {
+  useInvoiceDesignSettings,
+  type BankAccountRecord,
+  type InvoiceDesignSettings,
+} from "@/hooks/useStoreSettings";
 import type { BusinessDocument } from "@/types/documents";
 import { downloadInvoicePdf } from "@/utils/whatsappPdfShare";
-import { CheckCircle2, Download, Printer, Truck, X } from "lucide-react";
+import { CheckCircle2, Download, Paintbrush, Printer, Truck, X } from "lucide-react";
 
 interface SavedReceiptPreviewModalProps {
   open: boolean;
@@ -42,6 +50,7 @@ interface SavedReceiptPreviewModalProps {
   qrCodeDataUrl: string | null;
   qrVpa: string | null;
   signatureDataUrl: string | null;
+  design?: InvoiceDesignSettings;
 }
 
 export function SavedReceiptPreviewModal({
@@ -71,9 +80,13 @@ export function SavedReceiptPreviewModal({
   qrCodeDataUrl,
   qrVpa,
   signatureDataUrl,
+  design,
 }: SavedReceiptPreviewModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [ewbModalOpen, setEwbModalOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const { data: savedDesign } = useInvoiceDesignSettings(org?.id || savedDoc?.organizationId);
+  const activeDesign = design || savedDesign;
 
   if (!savedDoc) return null;
 
@@ -149,6 +162,48 @@ export function SavedReceiptPreviewModal({
       ? "Proforma Invoice"
       : "Sales Invoice";
 
+  const previewProps: CustomizePreviewData = {
+    mode,
+    org,
+    invoiceNumber: savedDoc.documentNumber,
+    originalInvoiceNumber: savedDoc.originalInvoiceNumber,
+    invoiceDate: savedDoc.docDate,
+    dueDate,
+    showDueDate,
+    poNumber,
+    ewayBillNumber,
+    vehicleNumber,
+    lrNumber: savedDoc.transportDetails?.lrNumber,
+    transMode: savedDoc.transportDetails?.transMode,
+    placeOfSupply: savedDoc.placeOfSupply,
+    party: effectiveParty,
+    shippingAddress: effectiveShipping,
+    lines: resolvedPreviewLines,
+    subtotal: savedDoc.subtotal,
+    taxableTotal: savedDoc.taxableTotal,
+    cgstTotal: savedDoc.cgstTotal,
+    sgstTotal: savedDoc.sgstTotal,
+    igstTotal: savedDoc.igstTotal,
+    taxTotal: savedDoc.taxTotal,
+    isInterState,
+    additionalCharges,
+    additionalChargesBase,
+    additionalChargesTax,
+    discountAmount,
+    roundOff: savedDoc.roundOff,
+    grandTotal: savedDoc.grandTotal,
+    amountReceived: savedDoc.paidAmount,
+    balanceAmount: savedDoc.balanceDue,
+    showNotes,
+    notes,
+    showTerms,
+    terms,
+    bankAccount,
+    qrCodeDataUrl,
+    qrVpa,
+    signatureDataUrl,
+  };
+
   return (
     <>
       <Dialog
@@ -173,6 +228,16 @@ export function SavedReceiptPreviewModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-3 text-xs"
+                onClick={() => setCustomizeOpen(true)}
+              >
+                <Paintbrush className="w-3.5 h-3.5 text-primary" />
+                Customize
+              </Button>
               <Button
                 type="button"
                 size="sm"
@@ -218,51 +283,19 @@ export function SavedReceiptPreviewModal({
           {/* Receipt Preview Container */}
           <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-muted/20 print:bg-white print:overflow-visible print:p-0">
             <div ref={receiptRef}>
-              <SalesInvoicePreview
-                mode={mode}
-                org={org}
-                invoiceNumber={savedDoc.documentNumber}
-                originalInvoiceNumber={savedDoc.originalInvoiceNumber}
-                invoiceDate={savedDoc.docDate}
-                dueDate={dueDate}
-                showDueDate={showDueDate}
-                poNumber={poNumber}
-                ewayBillNumber={ewayBillNumber}
-                vehicleNumber={vehicleNumber}
-                lrNumber={savedDoc.transportDetails?.lrNumber}
-                transMode={savedDoc.transportDetails?.transMode}
-                placeOfSupply={savedDoc.placeOfSupply}
-                party={effectiveParty}
-                shippingAddress={effectiveShipping}
-                lines={resolvedPreviewLines}
-                subtotal={savedDoc.subtotal}
-                taxableTotal={savedDoc.taxableTotal}
-                cgstTotal={savedDoc.cgstTotal}
-                sgstTotal={savedDoc.sgstTotal}
-                igstTotal={savedDoc.igstTotal}
-                taxTotal={savedDoc.taxTotal}
-                isInterState={isInterState}
-                additionalCharges={additionalCharges}
-                additionalChargesBase={additionalChargesBase}
-                additionalChargesTax={additionalChargesTax}
-                discountAmount={discountAmount}
-                roundOff={savedDoc.roundOff}
-                grandTotal={savedDoc.grandTotal}
-                amountReceived={savedDoc.paidAmount}
-                balanceAmount={savedDoc.balanceDue}
-                showNotes={showNotes}
-                notes={notes}
-                showTerms={showTerms}
-                terms={terms}
-                bankAccount={bankAccount}
-                qrCodeDataUrl={qrCodeDataUrl}
-                qrVpa={qrVpa}
-                signatureDataUrl={signatureDataUrl}
-              />
+              <SalesInvoicePreview {...previewProps} design={activeDesign} />
             </div>
           </div>
         </DialogContent>
       </Dialog>
+
+      <CustomizeInvoiceModal
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        orgId={org?.id || savedDoc.organizationId}
+        org={org}
+        previewData={previewProps}
+      />
 
       <EwayBillEditorModal
         open={ewbModalOpen}

@@ -4,7 +4,11 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { STORE_METADATA } from "@/config/brand";
 import { useOrganization, type OrgData } from "@/hooks/useOrganization";
-import { useBankAccounts, useInvoiceSignature } from "@/hooks/useStoreSettings";
+import {
+  useBankAccounts,
+  useInvoiceDesignSettings,
+  useInvoiceSignature,
+} from "@/hooks/useStoreSettings";
 import type { BusinessDocument } from "@/types/documents";
 import type { PartyRecord } from "@/services/partiesService";
 import { isInterStateSupply } from "@/utils/invoiceCalculations";
@@ -18,9 +22,13 @@ import {
   type PreviewAdditionalCharge,
   type PreviewInvoiceLine,
 } from "@/components/invoices/SalesInvoicePreview";
+import {
+  CustomizeInvoiceModal,
+  type CustomizePreviewData,
+} from "@/components/invoices/CustomizeInvoiceModal";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { toast } from "sonner";
-import { Download, Mail, MessageCircle, Pencil, Printer, Truck } from "lucide-react";
+import { Download, Mail, MessageCircle, Paintbrush, Pencil, Printer, Truck } from "lucide-react";
 
 interface TaxInvoiceModalProps {
   open: boolean;
@@ -44,8 +52,10 @@ export function TaxInvoiceModal({
     [rawBankAccounts]
   );
   const { data: savedSignature } = useInvoiceSignature(org?.id);
+  const { data: invoiceDesign } = useInvoiceDesignSettings(org?.id);
   const { sendEmailInvoice, sending } = useSendInvoice();
   const [ewbModalOpen, setEwbModalOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
 
   const primaryBankAccount = useMemo(
@@ -220,6 +230,55 @@ export function TaxInvoiceModal({
   );
   const extraChargeTax = Math.max(0, Number((doc.taxTotal - itemsTaxSum).toFixed(2)));
 
+  const previewProps: CustomizePreviewData = {
+    mode: previewMode,
+    org: effectiveOrg,
+    invoiceNumber: doc.documentNumber,
+    originalInvoiceNumber: doc.originalInvoiceNumber,
+    invoiceDate: doc.docDate,
+    dueDate: doc.dueDate,
+    showDueDate: Boolean(doc.dueDate),
+    poNumber: doc.referenceNumber,
+    ewayBillNumber: doc.transportDetails?.ewayBillNo,
+    vehicleNumber: doc.transportDetails?.vehicleNumber,
+    lrNumber: doc.transportDetails?.lrNumber,
+    transMode: doc.transportDetails?.transMode,
+    placeOfSupply: doc.placeOfSupply || supplierPlace,
+    party: previewParty,
+    shippingAddress: {
+      name: doc.partyName,
+      address: doc.billingAddress || doc.partyAddress || "",
+      pincode: doc.billingPincode || "",
+      phone: doc.partyPhone || "",
+    },
+    lines: previewLines,
+    subtotal: doc.subtotal,
+    taxableTotal: doc.taxableTotal,
+    cgstTotal: doc.cgstTotal,
+    sgstTotal: doc.sgstTotal,
+    igstTotal: doc.igstTotal,
+    taxTotal: doc.taxTotal,
+    isInterState,
+    additionalCharges: extraCharges,
+    additionalChargesBase: extraChargeBase > 0.05 ? extraChargeBase : 0,
+    additionalChargesTax: extraChargeTax,
+    discountAmount: doc.discountTotal,
+    roundOff: doc.roundOff,
+    grandTotal: doc.grandTotal,
+    amountReceived: doc.paidAmount,
+    balanceAmount: doc.balanceDue,
+    showNotes: Boolean(doc.notes?.trim()),
+    notes: doc.notes || "",
+    showTerms: true,
+    terms:
+      doc.terms?.trim() ||
+      "1. Goods once sold will not be taken back or exchanged\n2. All disputes are subject to jurisdiction only",
+    bankAccount: primaryBankAccount,
+    qrCodeDataUrl,
+    qrVpa: qrPayload.vpa,
+    signatureDataUrl: savedSignature?.dataUrl || null,
+  };
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -253,6 +312,15 @@ export function TaxInvoiceModal({
                 Edit
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 px-2.5 text-xs"
+              onClick={() => setCustomizeOpen(true)}
+            >
+              <Paintbrush className="w-3.5 h-3.5 text-primary" />
+              Customize
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -335,58 +403,18 @@ export function TaxInvoiceModal({
           className="overflow-y-auto p-3 sm:p-5 bg-muted/20 print:bg-white print:overflow-visible print:p-0"
           ref={printRef}
         >
-          <SalesInvoicePreview
-            mode={previewMode}
-            org={effectiveOrg}
-            invoiceNumber={doc.documentNumber}
-            originalInvoiceNumber={doc.originalInvoiceNumber}
-            invoiceDate={doc.docDate}
-            dueDate={doc.dueDate}
-            showDueDate={Boolean(doc.dueDate)}
-            poNumber={doc.referenceNumber}
-            ewayBillNumber={doc.transportDetails?.ewayBillNo}
-            vehicleNumber={doc.transportDetails?.vehicleNumber}
-            lrNumber={doc.transportDetails?.lrNumber}
-            transMode={doc.transportDetails?.transMode}
-            placeOfSupply={doc.placeOfSupply || supplierPlace}
-            party={previewParty}
-            shippingAddress={{
-              name: doc.partyName,
-              address: doc.billingAddress || doc.partyAddress || "",
-              pincode: doc.billingPincode || "",
-              phone: doc.partyPhone || "",
-            }}
-            lines={previewLines}
-            subtotal={doc.subtotal}
-            taxableTotal={doc.taxableTotal}
-            cgstTotal={doc.cgstTotal}
-            sgstTotal={doc.sgstTotal}
-            igstTotal={doc.igstTotal}
-            taxTotal={doc.taxTotal}
-            isInterState={isInterState}
-            additionalCharges={extraCharges}
-            additionalChargesBase={extraChargeBase > 0.05 ? extraChargeBase : 0}
-            additionalChargesTax={extraChargeTax}
-            discountAmount={doc.discountTotal}
-            roundOff={doc.roundOff}
-            grandTotal={doc.grandTotal}
-            amountReceived={doc.paidAmount}
-            balanceAmount={doc.balanceDue}
-            showNotes={Boolean(doc.notes?.trim())}
-            notes={doc.notes || ""}
-            showTerms={true}
-            terms={
-              doc.terms?.trim() ||
-              "1. Goods once sold will not be taken back or exchanged\n2. All disputes are subject to jurisdiction only"
-            }
-            bankAccount={primaryBankAccount}
-            qrCodeDataUrl={qrCodeDataUrl}
-            qrVpa={qrPayload.vpa}
-            signatureDataUrl={savedSignature?.dataUrl || null}
-          />
+          <SalesInvoicePreview {...previewProps} design={invoiceDesign} />
         </div>
       </DialogContent>
     </Dialog>
+
+    <CustomizeInvoiceModal
+      open={customizeOpen}
+      onOpenChange={setCustomizeOpen}
+      orgId={org?.id}
+      org={effectiveOrg}
+      previewData={previewProps}
+    />
 
     <EwayBillEditorModal
       open={ewbModalOpen}
