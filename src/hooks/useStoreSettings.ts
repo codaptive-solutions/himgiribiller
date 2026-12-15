@@ -9,10 +9,29 @@ import {
 
 const LOCAL_SETTINGS_PREFIX = "himgiri_biller_setting_";
 
+function normalizeSettingValue<T>(raw: unknown, fallback: T): T {
+  if (Array.isArray(fallback)) {
+    if (Array.isArray(raw)) return raw as T;
+    if (raw && typeof raw === "object") {
+      // Recover arrays previously corrupted by object-spreading `{ ...[], ...array }`
+      const recovered = Object.entries(raw as Record<string, unknown>)
+        .filter(([k]) => /^\d+$/.test(k))
+        .sort((a, b) => Number(a[0]) - Number(b[0]))
+        .map(([, v]) => v);
+      return recovered as unknown as T;
+    }
+    return fallback;
+  }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return { ...fallback, ...(raw as Record<string, unknown>) } as T;
+  }
+  return fallback;
+}
+
 function readLocalSetting<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(`${LOCAL_SETTINGS_PREFIX}${key}`);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    return raw ? normalizeSettingValue(JSON.parse(raw), fallback) : fallback;
   } catch {
     return fallback;
   }
@@ -55,7 +74,7 @@ async function fetchStoreSetting<T>(orgId: string | null | undefined, settingKey
       .maybeSingle();
 
     if (error || !data?.setting_value) return localFallback;
-    const merged = { ...fallback, ...(data.setting_value as Record<string, unknown>) } as T;
+    const merged = normalizeSettingValue(data.setting_value, fallback);
     writeLocalSetting(settingKey, merged);
     return merged;
   } catch {
@@ -349,6 +368,7 @@ export function useBankAccounts(orgId?: string | null) {
   return useQuery({
     queryKey: ["store-setting", orgId || "local", "bank_accounts"],
     queryFn: () => fetchStoreSetting<BankAccountRecord[]>(orgId, "bank_accounts", []),
+    select: (data) => normalizeSettingValue(data, [] as BankAccountRecord[]),
   });
 }
 

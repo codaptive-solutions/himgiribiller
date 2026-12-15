@@ -31,7 +31,11 @@ export function SelectPaymentQrModal({
   onSaveQrAccount,
   onOpenAddBankAccount,
 }: SelectPaymentQrModalProps) {
-  const { data: bankAccounts = [] } = useBankAccounts(orgId);
+  const { data: rawBankAccounts } = useBankAccounts(orgId);
+  const bankAccounts = useMemo(
+    () => (Array.isArray(rawBankAccounts) ? rawBankAccounts : []),
+    [rawBankAccounts]
+  );
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
 

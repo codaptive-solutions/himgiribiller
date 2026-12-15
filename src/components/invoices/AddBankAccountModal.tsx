@@ -31,7 +31,8 @@ export function AddBankAccountModal({
   selectedAccountId,
   onSelectAccount,
 }: AddBankAccountModalProps) {
-  const { data: savedAccounts = [] } = useBankAccounts(orgId);
+  const { data: rawSavedAccounts } = useBankAccounts(orgId);
+  const savedAccounts = Array.isArray(rawSavedAccounts) ? rawSavedAccounts : [];
   const saveAccounts = useSaveBankAccounts(orgId);
 
   const [accountName, setAccountName] = useState("");

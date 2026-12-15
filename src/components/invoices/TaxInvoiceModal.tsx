@@ -38,7 +38,11 @@ export function TaxInvoiceModal({
   const navigate = useNavigate();
   const printRef = useRef<HTMLDivElement>(null);
   const { org } = useOrganization();
-  const { data: bankAccounts = [] } = useBankAccounts(org?.id);
+  const { data: rawBankAccounts } = useBankAccounts(org?.id);
+  const bankAccounts = useMemo(
+    () => (Array.isArray(rawBankAccounts) ? rawBankAccounts : []),
+    [rawBankAccounts]
+  );
   const { data: savedSignature } = useInvoiceSignature(org?.id);
   const { sendEmailInvoice, sending } = useSendInvoice();
   const [ewbModalOpen, setEwbModalOpen] = useState(false);

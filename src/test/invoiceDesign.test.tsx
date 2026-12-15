@@ -1,9 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
+import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
 import type { OrgData } from "@/hooks/useOrganization";
 import type { PartyRecord } from "@/services/partiesService";
 import type { BankAccountRecord } from "@/hooks/useStoreSettings";
+import type { BusinessDocument } from "@/types/documents";
 
 const sellerOrg: OrgData = {
   id: "org-1",
@@ -229,5 +233,48 @@ describe("Boxed GST Tax Invoice Design", () => {
     const hsnTable = screen.getAllByRole("table")[1];
     expect(within(hsnTable).getByText("CGST")).toBeInTheDocument();
     expect(within(hsnTable).getByText("SGST")).toBeInTheDocument();
+  });
+
+  it("recovers corrupted object-spread bank_accounts setting without throwing u.find error in TaxInvoiceModal", async () => {
+    localStorage.setItem(
+      "himgiri_biller_setting_bank_accounts",
+      JSON.stringify({ "0": bankAccount })
+    );
+
+    const doc: BusinessDocument = {
+      id: "doc-bank-recover",
+      organizationId: "org-1",
+      docType: "sales_invoice",
+      documentNumber: "KE/26-27/305",
+      partyName: "M/S RIDDHI VRIDDHI & CO.",
+      docDate: "2026-12-15",
+      items: [],
+      subtotal: 0,
+      discountTotal: 0,
+      taxableTotal: 0,
+      cgstTotal: 0,
+      sgstTotal: 0,
+      igstTotal: 0,
+      taxTotal: 0,
+      roundOff: 0,
+      grandTotal: 0,
+      paidAmount: 0,
+      balanceDue: 0,
+      status: "unpaid",
+      created_at: "2026-12-15T09:00:00Z",
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <TaxInvoiceModal open={true} onOpenChange={() => {}} document={doc} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText("IDFB0020169")).toBeInTheDocument();
+    expect(screen.getByText("50629366644")).toBeInTheDocument();
+    localStorage.removeItem("himgiri_biller_setting_bank_accounts");
   });
 });
