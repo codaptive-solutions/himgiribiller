@@ -47,6 +47,7 @@ interface DocumentEditorModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultDocType?: DocumentType;
+  initialDocument?: BusinessDocument | null;
   onSaved?: (doc: BusinessDocument) => void;
 }
 
@@ -70,8 +71,10 @@ export function DocumentEditorModal({
   open,
   onOpenChange,
   defaultDocType = "sales_invoice",
+  initialDocument = null,
   onSaved,
 }: DocumentEditorModalProps) {
+  const isEditing = Boolean(initialDocument);
   const { org, orgId } = useOrganization();
   const { user } = useAuth();
 
@@ -112,8 +115,80 @@ export function DocumentEditorModal({
   ]);
 
   useEffect(() => {
+    if (!open) return;
+    if (initialDocument) {
+      setDocType(initialDocument.docType);
+      setTaxMode(initialDocument.defaultTaxType || "exclusive");
+      setPartyId(initialDocument.partyId || "");
+      setPartyName(initialDocument.partyName || "");
+      setPartyPhone(initialDocument.partyPhone || "");
+      setPartyEmail(initialDocument.partyEmail || "");
+      setPartyGstin(initialDocument.partyGstin || "");
+      setPartyAddress(initialDocument.partyAddress || "");
+      setPlaceOfSupply(
+        initialDocument.placeOfSupply ||
+          (org?.state_code && org?.state ? `${org.state_code}-${org.state}` : "")
+      );
+      setPaymentMethod(initialDocument.paymentMethod || "Credit");
+      setPaidAmount(Number(initialDocument.paidAmount || 0));
+      setNotes(initialDocument.notes || "");
+      const td = initialDocument.transportDetails;
+      setShowTransport(Boolean(td && (td.vehicleNumber || td.transporterName || td.lrNumber || td.ewayBillNo)));
+      setVehicleNumber(td?.vehicleNumber || "");
+      setTransMode(td?.transMode || "1");
+      setDistanceKm(Number(td?.distanceKm || 100));
+      setToPincode(td?.toPincode || initialDocument.billingPincode || "");
+      setTransporterName(td?.transporterName || "");
+      setTransporterId(td?.transporterId || "");
+      setLrNumber(td?.lrNumber || "");
+      setDispatchDate(td?.dispatchDate || initialDocument.docDate || new Date().toISOString().split("T")[0]);
+      setEwayBillNo(td?.ewayBillNo || "");
+      setLines(
+        initialDocument.items.length > 0
+          ? initialDocument.items.map((it) => ({
+              productId: it.productId,
+              productName: it.productName,
+              barcode: it.barcode,
+              sku: it.sku,
+              hsn: it.hsn || "",
+              steps: it.steps ?? null,
+              stepRate: it.stepRate ?? null,
+              pricingMode: it.pricingMode || "manual",
+              quantity: it.quantity,
+              unit: it.unit || "PCS",
+              rate: it.rate,
+              taxRate: it.taxRate ?? 18,
+              discountPercent: it.discountPercent || 0,
+            }))
+          : [{ productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 }]
+      );
+      return;
+    }
+
     setDocType(defaultDocType);
-  }, [defaultDocType]);
+    setTaxMode("exclusive");
+    setPartyId("");
+    setPartyName("");
+    setPartyPhone("");
+    setPartyEmail("");
+    setPartyGstin("");
+    setPartyAddress("");
+    setPlaceOfSupply(org?.state_code && org?.state ? `${org.state_code}-${org.state}` : "");
+    setPaymentMethod("Credit");
+    setPaidAmount(0);
+    setNotes("");
+    setShowTransport(false);
+    setVehicleNumber("");
+    setTransMode("1");
+    setDistanceKm(100);
+    setToPincode("");
+    setTransporterName("");
+    setTransporterId("");
+    setLrNumber("");
+    setDispatchDate(new Date().toISOString().split("T")[0]);
+    setEwayBillNo("");
+    setLines([{ productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 }]);
+  }, [open, initialDocument, defaultDocType, org?.state_code, org?.state]);
 
   useEffect(() => {
     if (!open || !orgId) return;
@@ -310,7 +385,9 @@ export function DocumentEditorModal({
 
     setSaving(true);
     try {
-      const docNumber = await documentsService.nextNumber(orgId, docType);
+      const docNumber = initialDocument
+        ? initialDocument.documentNumber
+        : await documentsService.nextNumber(orgId, docType);
       const nowIso = new Date().toISOString();
       const grand = calc.totals.grandTotal;
       const effectivePaid =
@@ -346,67 +423,82 @@ export function DocumentEditorModal({
         };
       });
 
-      const saved = await documentsService.saveDocument(
-        {
-          organizationId: orgId,
-          docType,
-          defaultTaxType: taxMode,
-          documentNumber: docNumber,
-          partyId: partyId || undefined,
-          partyType: docType.startsWith("purchase") ? "supplier" : "customer",
-          partyName: partyName.trim(),
-          partyPhone: partyPhone.trim(),
-          partyEmail: partyEmail.trim(),
-          partyGstin: partyGstin.trim().toUpperCase(),
-          partyAddress: partyAddress.trim(),
-          billingPincode: toPincode.trim(),
-          placeOfSupply,
-          docDate: nowIso.split("T")[0],
-          dueDate: nowIso.split("T")[0],
-          paymentTerms: paymentMethod === "Credit" ? "Net 15" : "Due on Receipt",
-          paymentMethod,
-          items,
-          subtotal: calc.totals.rawSubtotal,
-          discountTotal: calc.totals.totalDiscount,
-          taxableTotal: calc.totals.taxableTotal,
-          cgstTotal: calc.totals.cgstTotal,
-          sgstTotal: calc.totals.sgstTotal,
-          igstTotal: calc.totals.igstTotal,
-          taxTotal: calc.totals.taxTotal,
-          roundOff: calc.totals.roundOff,
-          grandTotal: grand,
-          paidAmount: effectivePaid,
-          balanceDue: balance,
-          status,
-          notes,
-          transportDetails:
-            showTransport ||
-            vehicleNumber ||
-            transporterName ||
-            lrNumber ||
-            toPincode ||
-            ewayBillNo ||
-            transMode !== "1"
-              ? {
-                  vehicleNumber: vehicleNumber.trim().toUpperCase() || undefined,
-                  transporterName: transporterName.trim() || undefined,
-                  transporterId: transporterId.trim().toUpperCase() || undefined,
-                  lrNumber: lrNumber.trim() || undefined,
-                  transMode,
-                  distanceKm: Number(distanceKm || 100),
-                  toPincode: toPincode.trim() || undefined,
-                  fromPincode: org?.pincode || undefined,
-                  dispatchDate: effectiveDispatchDate,
-                  ewayBillNo: ewayBillNo.trim() || undefined,
-                  vehicleType: "R",
-                }
-              : undefined,
-          created_at: nowIso,
-        },
-        user?.id
-      );
+      const docPayload = {
+        organizationId: orgId,
+        docType,
+        defaultTaxType: taxMode,
+        documentNumber: docNumber,
+        partyId: partyId || undefined,
+        partyType: (docType.startsWith("purchase") ? "supplier" : "customer") as
+          | "supplier"
+          | "customer",
+        partyName: partyName.trim(),
+        partyPhone: partyPhone.trim(),
+        partyEmail: partyEmail.trim(),
+        partyGstin: partyGstin.trim().toUpperCase(),
+        partyAddress: partyAddress.trim(),
+        billingAddress: partyAddress.trim(),
+        billingPincode: toPincode.trim(),
+        placeOfSupply,
+        docDate: initialDocument?.docDate || nowIso.split("T")[0],
+        dueDate: initialDocument?.dueDate || nowIso.split("T")[0],
+        paymentTerms: paymentMethod === "Credit" ? "Net 15" : "Due on Receipt",
+        paymentMethod,
+        items,
+        subtotal: calc.totals.rawSubtotal,
+        discountTotal: calc.totals.totalDiscount,
+        taxableTotal: calc.totals.taxableTotal,
+        cgstTotal: calc.totals.cgstTotal,
+        sgstTotal: calc.totals.sgstTotal,
+        igstTotal: calc.totals.igstTotal,
+        taxTotal: calc.totals.taxTotal,
+        roundOff: calc.totals.roundOff,
+        grandTotal: grand,
+        paidAmount: effectivePaid,
+        balanceDue: balance,
+        status: status as "paid" | "partial" | "unpaid",
+        notes,
+        transportDetails:
+          showTransport ||
+          vehicleNumber ||
+          transporterName ||
+          lrNumber ||
+          toPincode ||
+          ewayBillNo ||
+          transMode !== "1"
+            ? {
+                vehicleNumber: vehicleNumber.trim().toUpperCase() || undefined,
+                transporterName: transporterName.trim() || undefined,
+                transporterId: transporterId.trim().toUpperCase() || undefined,
+                lrNumber: lrNumber.trim() || undefined,
+                transMode,
+                distanceKm: Number(distanceKm || 100),
+                toPincode: toPincode.trim() || undefined,
+                fromPincode: org?.pincode || undefined,
+                dispatchDate: effectiveDispatchDate,
+                ewayBillNo: ewayBillNo.trim() || undefined,
+                vehicleType: "R" as const,
+              }
+            : undefined,
+        created_at: initialDocument?.created_at || nowIso,
+      };
 
-      if (docType === "sales_invoice" && sendToNetwork && (matchedOrg || partyPhone || partyGstin)) {
+      const saved = initialDocument
+        ? await documentsService.updateDocument(
+            orgId,
+            initialDocument.id,
+            docPayload,
+            user?.id,
+            { previousDocument: initialDocument, catalogProducts: products }
+          )
+        : await documentsService.saveDocument(docPayload, user?.id);
+
+      if (
+        !initialDocument &&
+        docType === "sales_invoice" &&
+        sendToNetwork &&
+        (matchedOrg || partyPhone || partyGstin)
+      ) {
         await networkInvoicingService.sendNetworkInvoice({
           senderOrg: org,
           senderUserId: user?.id,
@@ -420,7 +512,11 @@ export function DocumentEditorModal({
             : `Saved #${docNumber} & queued on B2B Network.`
         );
       } else {
-        toast.success(`Saved ${docNumber} successfully.`);
+        toast.success(
+          initialDocument
+            ? `Updated ${docNumber} successfully.`
+            : `Saved ${docNumber} successfully.`
+        );
       }
 
       onSaved?.(saved);
@@ -436,14 +532,22 @@ export function DocumentEditorModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Create GST Document</DialogTitle>
+          <DialogTitle>
+            {isEditing
+              ? `Edit GST Document #${initialDocument?.documentNumber}`
+              : "Create GST Document"}
+          </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-5 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <Label>Document Type</Label>
-              <Select value={docType} onValueChange={(v) => setDocType(v as DocumentType)}>
+              <Select
+                value={docType}
+                onValueChange={(v) => setDocType(v as DocumentType)}
+                disabled={isEditing}
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="sales_invoice">Sales Invoice</SelectItem>
@@ -905,7 +1009,7 @@ export function DocumentEditorModal({
             </Button>
             <Button onClick={handleSave} disabled={saving}>
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              Save GST Document
+              {isEditing ? "Update Document" : "Save GST Document"}
             </Button>
           </div>
         </div>

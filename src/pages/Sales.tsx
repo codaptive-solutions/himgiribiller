@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
+import { getEditRouteForDocument } from "@/utils/documentRoutes";
 import type { BusinessDocument, DocumentType } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
@@ -19,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download, FilePlus2, FileSpreadsheet, Layers, Receipt, Trash2, Truck } from "lucide-react";
+import { Download, FilePlus2, FileSpreadsheet, Layers, Pencil, Receipt, Trash2, Truck } from "lucide-react";
 
 const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
   { value: "sales_invoice", label: "Sales Invoices" },
@@ -41,6 +42,7 @@ export default function Sales() {
   );
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<BusinessDocument | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<BusinessDocument | null>(null);
   const [invoiceToDelete, setInvoiceToDelete] = useState<BusinessDocument | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState(false);
@@ -62,6 +64,16 @@ export default function Sales() {
     } finally {
       setDeletingInvoice(false);
     }
+  };
+
+  const handleEditDocument = (doc: BusinessDocument) => {
+    const editRoute = getEditRouteForDocument(doc);
+    if (editRoute) {
+      navigate(editRoute);
+      return;
+    }
+    setEditingDoc(doc);
+    setEditorOpen(true);
   };
 
   const load = () => {
@@ -164,6 +176,7 @@ export default function Sales() {
               } else if (activeTab === "proforma_invoice") {
                 navigate("/proforma/create");
               } else {
+                setEditingDoc(null);
                 setEditorOpen(true);
               }
             }}
@@ -245,6 +258,16 @@ export default function Sales() {
                           size="sm"
                           variant="ghost"
                           className="h-7 px-2"
+                          aria-label={`Edit ${d.documentNumber}`}
+                          onClick={() => handleEditDocument(d)}
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-primary" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2"
                           onClick={() => setSelectedInvoice(d)}
                         >
                           <Receipt className="w-3.5 h-3.5 text-primary" />
@@ -306,6 +329,15 @@ export default function Sales() {
                             <Button
                               size="sm"
                               variant="ghost"
+                              aria-label={`Edit ${d.documentNumber}`}
+                              onClick={() => handleEditDocument(d)}
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-primary" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
                               onClick={() => setSelectedInvoice(d)}
                             >
                               <Receipt className="w-3.5 h-3.5 text-primary" />
@@ -334,14 +366,19 @@ export default function Sales() {
 
       <DocumentEditorModal
         open={editorOpen}
-        onOpenChange={setEditorOpen}
+        onOpenChange={(next) => {
+          setEditorOpen(next);
+          if (!next) setEditingDoc(null);
+        }}
         defaultDocType={activeTab}
+        initialDocument={editingDoc}
         onSaved={load}
       />
       <TaxInvoiceModal
         open={Boolean(selectedInvoice)}
         onOpenChange={(open) => !open && setSelectedInvoice(null)}
         document={selectedInvoice}
+        onEdit={handleEditDocument}
       />
       <DeleteConfirmDialog
         open={Boolean(invoiceToDelete)}

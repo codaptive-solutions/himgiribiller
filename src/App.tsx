@@ -85,7 +85,23 @@ export default function App() {
                     }
                   />
                   <Route
+                    path="/sales/edit/:documentId"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="sales" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/quotations/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="quotation" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/quotations/edit/:documentId"
                     element={
                       <ProtectedRoute>
                         <CreateSalesInvoice mode="quotation" />
@@ -101,7 +117,23 @@ export default function App() {
                     }
                   />
                   <Route
+                    path="/delivery-challans/edit/:documentId"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="delivery_challan" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/proforma/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="proforma_invoice" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/proforma/edit/:documentId"
                     element={
                       <ProtectedRoute>
                         <CreateSalesInvoice mode="proforma_invoice" />
@@ -120,6 +152,14 @@ export default function App() {
                   />
                   <Route
                     path="/purchases/create"
+                    element={
+                      <ProtectedRoute>
+                        <CreateSalesInvoice mode="purchase" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/purchases/edit/:documentId"
                     element={
                       <ProtectedRoute>
                         <CreateSalesInvoice mode="purchase" />

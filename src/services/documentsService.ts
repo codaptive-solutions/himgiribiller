@@ -125,6 +125,102 @@ function mapDbRowToDocument(row: any): BusinessDocument {
   };
 }
 
+function buildDbDocumentPayload(
+  doc: Omit<BusinessDocument, "id"> & { id?: string },
+  documentNumber: string
+) {
+  return {
+    org_id: doc.organizationId,
+    doc_type: doc.docType,
+    document_number: documentNumber,
+    reference_number: doc.referenceNumber || "",
+    original_invoice_number: doc.originalInvoiceNumber || "",
+    original_invoice_date: doc.originalInvoiceDate || null,
+    return_reason: doc.returnReason || "",
+    party_id: doc.partyId || null,
+    party_type: doc.partyType || (doc.docType.startsWith("purchase") ? "supplier" : "customer"),
+    party_name: doc.partyName,
+    party_phone: doc.partyPhone || "",
+    party_email: doc.partyEmail || "",
+    party_gstin: doc.partyGstin || "",
+    party_address: doc.partyAddress || "",
+    billing_address: doc.billingAddress || doc.partyAddress || "",
+    billing_pincode: doc.billingPincode || "",
+    place_of_supply: doc.placeOfSupply || "09-Uttar Pradesh",
+    default_tax_type: doc.defaultTaxType || "exclusive",
+    doc_date: doc.docDate,
+    due_date: doc.dueDate || null,
+    payment_terms: doc.paymentTerms || "Due on Receipt",
+    payment_method: doc.paymentMethod || "Credit",
+    subtotal: doc.subtotal,
+    discount_total: doc.discountTotal,
+    taxable_total: doc.taxableTotal,
+    cgst_total: doc.cgstTotal,
+    sgst_total: doc.sgstTotal,
+    igst_total: doc.igstTotal,
+    tax_total: doc.taxTotal,
+    round_off: doc.roundOff,
+    grand_total: doc.grandTotal,
+    paid_amount: doc.paidAmount,
+    balance_due: doc.balanceDue,
+    status: doc.status,
+    notes: doc.notes || "",
+    terms: doc.terms || "",
+    transport_details: doc.transportDetails || {},
+    mart_order_id: doc.martOrderId || null,
+  };
+}
+
+function buildDbDocumentItemRows(
+  documentId: string,
+  orgId: string,
+  items: DocumentLineItem[],
+  defaultTaxType: "exclusive" | "inclusive" = "exclusive"
+) {
+  return items.map((it, idx) => ({
+    document_id: documentId,
+    org_id: orgId,
+    product_id: it.productId || null,
+    product_name: it.productName,
+    barcode: it.barcode || "",
+    sku: it.sku || "",
+    hsn_code: it.hsn || "76169990",
+    steps: it.steps ?? null,
+    step_rate: it.stepRate ?? null,
+    pricing_mode: it.pricingMode || "manual",
+    quantity: it.quantity,
+    unit: it.unit || "PCS",
+    alt_unit: it.altUnit || null,
+    alt_qty: it.altQty ?? null,
+    alt_unit_conversion: it.altUnitConversion ?? null,
+    rate: it.rate,
+    tax_type: it.taxType || defaultTaxType,
+    discount_percent: it.discountPercent || 0,
+    discount_amount: it.discountAmount || 0,
+    tax_rate: it.taxRate || 0,
+    taxable_amount: it.taxableAmount,
+    cgst_amount: it.cgstAmount,
+    sgst_amount: it.sgstAmount,
+    igst_amount: it.igstAmount,
+    line_total: it.lineTotal,
+    sort_order: idx,
+  }));
+}
+
+function getStockDirectionMultiplier(docType: DocumentType): number {
+  if (docType === "sales_invoice" || docType === "purchase_return") return -1;
+  if (docType === "purchase_invoice" || docType === "sales_return") return 1;
+  return 0;
+}
+
+function getReverseStockDocType(docType: DocumentType): DocumentType {
+  if (docType === "sales_invoice") return "sales_return";
+  if (docType === "sales_return") return "sales_invoice";
+  if (docType === "purchase_invoice") return "purchase_return";
+  if (docType === "purchase_return") return "purchase_invoice";
+  return docType;
+}
+
 export const documentsService = {
   async peekNextNumber(
     orgId: string,
@@ -213,6 +309,26 @@ export const documentsService = {
     return mapped;
   },
 
+  async getDocumentById(orgId: string, id: string): Promise<BusinessDocument | null> {
+    if (!orgId || !id) return null;
+    if (!isSupabaseConfigured || id.startsWith("offline_")) {
+      return getLocalDocs(orgId).find((d) => d.id === id) || null;
+    }
+
+    const { data, error } = await supabase
+      .from("documents")
+      .select("*, document_items(*)")
+      .eq("org_id", orgId)
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error) {
+      console.warn("[documentsService] Falling back to local doc lookup:", error.message);
+      return getLocalDocs(orgId).find((d) => d.id === id) || null;
+    }
+    return data ? mapDbRowToDocument(data) : null;
+  },
+
   computeMetrics(docs: BusinessDocument[]): DocumentMetrics {
     return docs.reduce<DocumentMetrics>(
       (acc, doc) => {
@@ -259,44 +375,7 @@ export const documentsService = {
     const { data: savedRow, error: docErr } = await supabase
       .from("documents")
       .insert({
-        org_id: doc.organizationId,
-        doc_type: doc.docType,
-        document_number: documentNumber,
-        reference_number: doc.referenceNumber || "",
-        original_invoice_number: doc.originalInvoiceNumber || "",
-        original_invoice_date: doc.originalInvoiceDate || null,
-        return_reason: doc.returnReason || "",
-        party_id: doc.partyId || null,
-        party_type: doc.partyType || (doc.docType.startsWith("purchase") ? "supplier" : "customer"),
-        party_name: doc.partyName,
-        party_phone: doc.partyPhone || "",
-        party_email: doc.partyEmail || "",
-        party_gstin: doc.partyGstin || "",
-        party_address: doc.partyAddress || "",
-        billing_address: doc.billingAddress || doc.partyAddress || "",
-        billing_pincode: doc.billingPincode || "",
-        place_of_supply: doc.placeOfSupply || "09-Uttar Pradesh",
-        default_tax_type: doc.defaultTaxType || "exclusive",
-        doc_date: doc.docDate,
-        due_date: doc.dueDate || null,
-        payment_terms: doc.paymentTerms || "Due on Receipt",
-        payment_method: doc.paymentMethod || "Credit",
-        subtotal: doc.subtotal,
-        discount_total: doc.discountTotal,
-        taxable_total: doc.taxableTotal,
-        cgst_total: doc.cgstTotal,
-        sgst_total: doc.sgstTotal,
-        igst_total: doc.igstTotal,
-        tax_total: doc.taxTotal,
-        round_off: doc.roundOff,
-        grand_total: doc.grandTotal,
-        paid_amount: doc.paidAmount,
-        balance_due: doc.balanceDue,
-        status: doc.status,
-        notes: doc.notes || "",
-        terms: doc.terms || "",
-        transport_details: doc.transportDetails || {},
-        mart_order_id: doc.martOrderId || null,
+        ...buildDbDocumentPayload(doc, documentNumber),
         created_by: userId || null,
       })
       .select("*")
@@ -307,34 +386,12 @@ export const documentsService = {
     }
 
     if (doc.items.length > 0) {
-      const lineRows = doc.items.map((it, idx) => ({
-        document_id: savedRow.id,
-        org_id: doc.organizationId,
-        product_id: it.productId || null,
-        product_name: it.productName,
-        barcode: it.barcode || "",
-        sku: it.sku || "",
-        hsn_code: it.hsn || "76169990",
-        steps: it.steps ?? null,
-        step_rate: it.stepRate ?? null,
-        pricing_mode: it.pricingMode || "manual",
-        quantity: it.quantity,
-        unit: it.unit || "PCS",
-        alt_unit: it.altUnit || null,
-        alt_qty: it.altQty ?? null,
-        alt_unit_conversion: it.altUnitConversion ?? null,
-        rate: it.rate,
-        tax_type: it.taxType || doc.defaultTaxType || "exclusive",
-        discount_percent: it.discountPercent || 0,
-        discount_amount: it.discountAmount || 0,
-        tax_rate: it.taxRate || 0,
-        taxable_amount: it.taxableAmount,
-        cgst_amount: it.cgstAmount,
-        sgst_amount: it.sgstAmount,
-        igst_amount: it.igstAmount,
-        line_total: it.lineTotal,
-        sort_order: idx,
-      }));
+      const lineRows = buildDbDocumentItemRows(
+        savedRow.id,
+        doc.organizationId,
+        doc.items,
+        doc.defaultTaxType || "exclusive"
+      );
 
       const { error: itemsErr } = await supabase.from("document_items").insert(lineRows);
       if (itemsErr) {
@@ -347,12 +404,7 @@ export const documentsService = {
         !options?.skipInwardRequest;
 
       // Stock impact for Sales / Purchases / Returns
-      const stockMultiplier =
-        doc.docType === "sales_invoice" || doc.docType === "purchase_return"
-          ? -1
-          : doc.docType === "purchase_invoice" || doc.docType === "sales_return"
-          ? 1
-          : 0;
+      const stockMultiplier = getStockDirectionMultiplier(doc.docType);
 
       if (shouldDeferToInward) {
         const catalog =
@@ -429,6 +481,213 @@ export const documentsService = {
     };
 
     notifyDocumentChange(doc.organizationId, doc.docType, "save");
+    return result;
+  },
+
+  async updateDocument(
+    orgId: string,
+    id: string,
+    doc: Omit<BusinessDocument, "id"> & { id?: string },
+    userId?: string,
+    options?: {
+      previousDocument?: BusinessDocument | null;
+      catalogProducts?: Awaited<ReturnType<typeof productsService.list>>;
+      isPrimarySeller?: boolean;
+    }
+  ): Promise<BusinessDocument> {
+    if (!orgId || !id) {
+      throw new Error("Organization and document ID are required to update a document.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const documentNumber = doc.documentNumber?.trim() || "1";
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+
+    if (isOffline || !isSupabaseConfigured || id.startsWith("offline_")) {
+      const existingList = getLocalDocs(orgId);
+      const prev = existingList.find((d) => d.id === id);
+      const updatedLocal: BusinessDocument = {
+        ...doc,
+        id,
+        organizationId: orgId,
+        documentNumber,
+        created_at: prev?.created_at || doc.created_at || nowIso,
+        updated_at: nowIso,
+      };
+      const nextList = prev
+        ? existingList.map((d) => (d.id === id ? updatedLocal : d))
+        : [updatedLocal, ...existingList];
+      saveLocalDocs(orgId, nextList);
+      notifyDocumentChange(orgId, doc.docType, "save");
+      return updatedLocal;
+    }
+
+    const previousDoc =
+      options?.previousDocument !== undefined
+        ? options.previousDocument
+        : await this.getDocumentById(orgId, id);
+
+    const { data: updatedRow, error: updErr } = await supabase
+      .from("documents")
+      .update({
+        ...buildDbDocumentPayload(doc, documentNumber),
+        updated_at: nowIso,
+      })
+      .eq("id", id)
+      .eq("org_id", orgId)
+      .select("*")
+      .single();
+
+    if (updErr || !updatedRow) {
+      throw new Error(updErr?.message || "Failed to update document");
+    }
+
+    const { error: delItemsErr } = await supabase
+      .from("document_items")
+      .delete()
+      .eq("document_id", id)
+      .eq("org_id", orgId);
+
+    if (delItemsErr) {
+      throw new Error(delItemsErr.message || "Failed to replace document line items");
+    }
+
+    if (doc.items.length > 0) {
+      const lineRows = buildDbDocumentItemRows(
+        id,
+        orgId,
+        doc.items,
+        doc.defaultTaxType || "exclusive"
+      );
+      const { error: insItemsErr } = await supabase.from("document_items").insert(lineRows);
+      if (insItemsErr) {
+        throw new Error(insItemsErr.message || "Failed to save updated line items");
+      }
+    }
+
+    // Reconcile net stock changes against the previous version unless deferred to an inward request
+    const stockMultiplier = getStockDirectionMultiplier(doc.docType);
+    if (stockMultiplier !== 0) {
+      let hasInwardRequest = false;
+      if (doc.docType === "purchase_invoice") {
+        const { data: inwardRow } = await supabase
+          .from("inward_requests")
+          .select("id")
+          .eq("org_id", orgId)
+          .eq("document_id", id)
+          .maybeSingle();
+        hasInwardRequest = Boolean(inwardRow?.id);
+      }
+
+      if (!hasInwardRequest) {
+        const oldByProduct = new Map<string, { qty: number; item: DocumentLineItem }>();
+        for (const it of (previousDoc?.items || []).filter((i) => i.itemKind !== "service")) {
+          if (!it.productId) continue;
+          const prev = oldByProduct.get(it.productId);
+          oldByProduct.set(it.productId, {
+            qty: (prev?.qty || 0) + Number(it.quantity || 0),
+            item: prev?.item || it,
+          });
+        }
+
+        const newByProduct = new Map<string, { qty: number; item: DocumentLineItem }>();
+        for (const it of doc.items.filter((i) => i.itemKind !== "service")) {
+          if (!it.productId) continue;
+          const prev = newByProduct.get(it.productId);
+          newByProduct.set(it.productId, {
+            qty: (prev?.qty || 0) + Number(it.quantity || 0),
+            item: prev?.item || it,
+          });
+        }
+
+        const allProductIds = new Set([
+          ...Array.from(oldByProduct.keys()),
+          ...Array.from(newByProduct.keys()),
+        ]);
+
+        const forwardDeltaItems: DocumentLineItem[] = [];
+        const reverseDeltaItems: DocumentLineItem[] = [];
+
+        for (const pid of allProductIds) {
+          const oldEntry = oldByProduct.get(pid);
+          const newEntry = newByProduct.get(pid);
+          const deltaQty = Number(((newEntry?.qty || 0) - (oldEntry?.qty || 0)).toFixed(3));
+          if (deltaQty === 0) continue;
+
+          await productsService.adjustStock(orgId, pid, stockMultiplier * deltaQty);
+          const refItem = newEntry?.item || oldEntry?.item;
+          if (refItem) {
+            if (deltaQty > 0) {
+              forwardDeltaItems.push({ ...refItem, quantity: deltaQty });
+            } else {
+              reverseDeltaItems.push({ ...refItem, quantity: Math.abs(deltaQty) });
+            }
+          }
+        }
+
+        if (forwardDeltaItems.length > 0) {
+          void pushStockDeltasToStockflow(orgId, doc.docType, forwardDeltaItems, documentNumber);
+        }
+        if (reverseDeltaItems.length > 0) {
+          void pushStockDeltasToStockflow(
+            orgId,
+            getReverseStockDocType(doc.docType),
+            reverseDeltaItems,
+            documentNumber
+          );
+        }
+      }
+    }
+
+    // Reconcile Khata credit transaction for this invoice
+    if (doc.docType === "sales_invoice" || doc.docType === "purchase_invoice") {
+      try {
+        await supabase
+          .from("credit_transactions")
+          .delete()
+          .eq("org_id", orgId)
+          .eq("reference_id", id)
+          .eq("reference_type", doc.docType);
+      } catch {
+        // ignore if no previous credit entry existed
+      }
+
+      if (doc.partyId && doc.balanceDue > 0) {
+        await partiesService.recordTransaction(
+          orgId,
+          {
+            party_type: doc.docType === "purchase_invoice" ? "supplier" : "customer",
+            party_id: doc.partyId,
+            type: doc.docType === "purchase_invoice" ? "credit" : "debit",
+            amount: doc.balanceDue,
+            payment_mode: doc.paymentMethod || "Credit",
+            description: `${doc.docType === "purchase_invoice" ? "Purchase" : "Sales"} Invoice #${documentNumber}`,
+            reference_id: id,
+            reference_type: doc.docType,
+          },
+          userId
+        );
+      }
+    }
+
+    const result: BusinessDocument = {
+      ...doc,
+      id: updatedRow.id,
+      organizationId: orgId,
+      documentNumber,
+      created_at: updatedRow.created_at,
+      updated_at: updatedRow.updated_at || nowIso,
+    };
+
+    const existingLocal = getLocalDocs(orgId);
+    if (existingLocal.some((d) => d.id === id)) {
+      saveLocalDocs(
+        orgId,
+        existingLocal.map((d) => (d.id === id ? result : d))
+      );
+    }
+
+    notifyDocumentChange(orgId, doc.docType, "save");
     return result;
   },
 

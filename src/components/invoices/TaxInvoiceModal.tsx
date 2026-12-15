@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { STORE_METADATA } from "@/config/brand";
@@ -10,6 +11,7 @@ import { isInterStateSupply } from "@/utils/invoiceCalculations";
 import { downloadInvoicePdf, shareInvoiceOnWhatsApp } from "@/utils/whatsappPdfShare";
 import { downloadEwayBillJson } from "@/utils/gstExport";
 import { buildUpiPaymentUri, generateUpiQrDataUrl } from "@/utils/upiQr";
+import { getEditRouteForDocument } from "@/utils/documentRoutes";
 import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import {
   SalesInvoicePreview,
@@ -18,15 +20,22 @@ import {
 } from "@/components/invoices/SalesInvoicePreview";
 import { useSendInvoice } from "@/hooks/useSendInvoice";
 import { toast } from "sonner";
-import { Download, Mail, MessageCircle, Printer, Truck } from "lucide-react";
+import { Download, Mail, MessageCircle, Pencil, Printer, Truck } from "lucide-react";
 
 interface TaxInvoiceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   document: BusinessDocument | null;
+  onEdit?: (doc: BusinessDocument) => void;
 }
 
-export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoiceModalProps) {
+export function TaxInvoiceModal({
+  open,
+  onOpenChange,
+  document: doc,
+  onEdit,
+}: TaxInvoiceModalProps) {
+  const navigate = useNavigate();
   const printRef = useRef<HTMLDivElement>(null);
   const { org } = useOrganization();
   const { data: bankAccounts = [] } = useBankAccounts(org?.id);
@@ -221,6 +230,25 @@ export function TaxInvoiceModal({ open, onOpenChange, document: doc }: TaxInvoic
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 sm:pr-6">
+            {(onEdit || getEditRouteForDocument(doc)) && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => {
+                  onOpenChange(false);
+                  if (onEdit) {
+                    onEdit(doc);
+                  } else {
+                    const editRoute = getEditRouteForDocument(doc);
+                    if (editRoute) navigate(editRoute);
+                  }
+                }}
+              >
+                <Pencil className="w-3.5 h-3.5 text-primary" />
+                Edit
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"

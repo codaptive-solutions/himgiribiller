@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
+import { getEditRouteForDocument } from "@/utils/documentRoutes";
 import type { BusinessDocument } from "@/types/documents";
 import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
@@ -12,13 +13,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ClipboardCheck, FilePlus2, Layers, Receipt, Trash2 } from "lucide-react";
+import { ClipboardCheck, FilePlus2, Layers, Pencil, Receipt, Trash2 } from "lucide-react";
 
 export default function Purchases() {
   const navigate = useNavigate();
   const { orgId } = useOrganization();
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<BusinessDocument | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<BusinessDocument | null>(null);
   const [docToDelete, setDocToDelete] = useState<BusinessDocument | null>(null);
   const [deletingDoc, setDeletingDoc] = useState(false);
@@ -40,6 +42,16 @@ export default function Purchases() {
     } finally {
       setDeletingDoc(false);
     }
+  };
+
+  const handleEditDoc = (doc: BusinessDocument) => {
+    const editRoute = getEditRouteForDocument(doc);
+    if (editRoute) {
+      navigate(editRoute);
+      return;
+    }
+    setEditingDoc(doc);
+    setEditorOpen(true);
   };
 
   const load = () => {
@@ -113,6 +125,15 @@ export default function Purchases() {
                           {d.status}
                         </Badge>
                       </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        aria-label={`Edit ${d.documentNumber}`}
+                        onClick={() => handleEditDoc(d)}
+                      >
+                        <Pencil className="w-4 h-4 text-primary" />
+                      </Button>
                       <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setSelectedDoc(d)}>
                         <Receipt className="w-4 h-4 text-primary" />
                       </Button>
@@ -141,7 +162,7 @@ export default function Purchases() {
                       <th className="px-3 py-2.5">Supplier</th>
                       <th className="px-3 py-2.5 text-right">Total</th>
                       <th className="px-3 py-2.5 text-center">Status</th>
-                      <th className="px-3 py-2.5 text-right">View</th>
+                      <th className="px-3 py-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -163,6 +184,15 @@ export default function Purchases() {
                         </td>
                         <td className="px-3 py-2.5 text-right">
                           <div className="inline-flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Edit ${d.documentNumber}`}
+                              onClick={() => handleEditDoc(d)}
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-primary" />
+                              Edit
+                            </Button>
                             <Button size="sm" variant="ghost" onClick={() => setSelectedDoc(d)}>
                               <Receipt className="w-3.5 h-3.5 text-primary" />
                             </Button>
@@ -189,14 +219,19 @@ export default function Purchases() {
 
       <DocumentEditorModal
         open={editorOpen}
-        onOpenChange={setEditorOpen}
+        onOpenChange={(next) => {
+          setEditorOpen(next);
+          if (!next) setEditingDoc(null);
+        }}
         defaultDocType="purchase_invoice"
+        initialDocument={editingDoc}
         onSaved={load}
       />
       <TaxInvoiceModal
         open={Boolean(selectedDoc)}
         onOpenChange={(open) => !open && setSelectedDoc(null)}
         document={selectedDoc}
+        onEdit={handleEditDoc}
       />
       <DeleteConfirmDialog
         open={Boolean(docToDelete)}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
@@ -205,6 +205,7 @@ const DOC_MODE_CONFIG: Record<
       | "proforma_invoice";
     label: string;
     pageTitle: string;
+    editPageTitle: string;
     exitPath: string;
     numberLabel: string;
     dateLabel: string;
@@ -216,6 +217,7 @@ const DOC_MODE_CONFIG: Record<
     docType: "sales_invoice",
     label: "Sales Invoice",
     pageTitle: "Create Sales Invoice",
+    editPageTitle: "Edit Sales Invoice",
     exitPath: "/sales",
     numberLabel: "Sales Invoice No.",
     dateLabel: "Sales Invoice Date",
@@ -226,6 +228,7 @@ const DOC_MODE_CONFIG: Record<
     docType: "purchase_invoice",
     label: "Purchase Invoice",
     pageTitle: "Create Purchase Invoice",
+    editPageTitle: "Edit Purchase Invoice",
     exitPath: "/purchases",
     numberLabel: "Purchase Invoice No.",
     dateLabel: "Purchase Invoice Date",
@@ -236,6 +239,7 @@ const DOC_MODE_CONFIG: Record<
     docType: "quotation",
     label: "Quotation",
     pageTitle: "Create Quotation / Estimate",
+    editPageTitle: "Edit Quotation / Estimate",
     exitPath: "/sales?tab=quotation",
     numberLabel: "Quotation No.",
     dateLabel: "Quotation Date",
@@ -246,6 +250,7 @@ const DOC_MODE_CONFIG: Record<
     docType: "delivery_challan",
     label: "Delivery Challan",
     pageTitle: "Create Delivery Challan",
+    editPageTitle: "Edit Delivery Challan",
     exitPath: "/sales?tab=delivery_challan",
     numberLabel: "Challan No.",
     dateLabel: "Challan Date",
@@ -256,6 +261,7 @@ const DOC_MODE_CONFIG: Record<
     docType: "proforma_invoice",
     label: "Proforma Invoice",
     pageTitle: "Create Proforma Invoice",
+    editPageTitle: "Edit Proforma Invoice",
     exitPath: "/sales?tab=proforma_invoice",
     numberLabel: "Proforma Invoice No.",
     dateLabel: "Proforma Invoice Date",
@@ -273,9 +279,16 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const isPurchase = mode === "purchase";
   const isSales = mode === "sales";
   const navigate = useNavigate();
+  const { documentId: routeDocumentId } = useParams<{ documentId?: string }>();
+  const [searchParams] = useSearchParams();
+  const editDocumentId = routeDocumentId || searchParams.get("edit") || undefined;
+  const isEditingDocument = Boolean(editDocumentId);
   const { user } = useAuth();
   const { org, orgId, isPrimarySeller } = useOrganization();
   const [savingAction, setSavingAction] = useState<null | "save" | "save_and_new">(null);
+  const [editingDocument, setEditingDocument] = useState<BusinessDocument | null>(null);
+  const [loadingEditingDocument, setLoadingEditingDocument] = useState(Boolean(editDocumentId));
+  const hydratedEditIdRef = useRef<string | null>(null);
   const [requireInwardRequest, setRequireInwardRequest] = useState(true);
   const [savedReceiptDoc, setSavedReceiptDoc] = useState<BusinessDocument | null>(null);
   const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
@@ -418,7 +431,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   };
 
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || isEditingDocument) return;
     let cancelled = false;
 
     const refreshNumber = () => {
@@ -438,6 +451,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   }, [
     orgId,
     isSales,
+    isEditingDocument,
     modeConfig.docType,
     quickSettings.invoiceDetails.enablePrefixSequence,
     quickSettings.invoiceDetails.invoicePrefix,
@@ -447,7 +461,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   // Load customer or supplier parties and products
   useEffect(() => {
     if (!orgId) return;
-    setSelectedParty(null);
+    if (!isEditingDocument) {
+      setSelectedParty(null);
+    }
     setRepeatInvoice(false);
     const loader = isPurchase
       ? partiesService.listSuppliers(orgId)
@@ -463,7 +479,196 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     loadProducts();
     window.addEventListener("himgiri_stock_updated", loadProducts);
     return () => window.removeEventListener("himgiri_stock_updated", loadProducts);
-  }, [orgId, isPurchase]);
+  }, [orgId, isPurchase, isEditingDocument]);
+
+  // Load existing document when editing
+  useEffect(() => {
+    if (!orgId || !editDocumentId) {
+      setEditingDocument(null);
+      setLoadingEditingDocument(false);
+      hydratedEditIdRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingEditingDocument(true);
+    documentsService
+      .getDocumentById(orgId, editDocumentId)
+      .then((doc) => {
+        if (cancelled) return;
+        if (!doc) {
+          toast.error("Invoice not found");
+          navigate(modeConfig.exitPath, { replace: true });
+          return;
+        }
+        setEditingDocument(doc);
+        if (hydratedEditIdRef.current === doc.id) return;
+        hydratedEditIdRef.current = doc.id;
+
+        setInvoiceNumber(doc.documentNumber || "1");
+        setOriginalInvoiceNumber(doc.originalInvoiceNumber || "");
+        setInvoiceDate(doc.docDate || new Date().toISOString().split("T")[0]);
+        if (doc.dueDate) {
+          setShowDueDate(true);
+          setDueDate(doc.dueDate);
+          const daysMatch = String(doc.paymentTerms || "").match(/(\d+)/);
+          if (daysMatch) setPaymentTermsDays(daysMatch[1]);
+        } else {
+          setShowDueDate(false);
+        }
+        setPoNumber(doc.referenceNumber || "");
+        setEwayBillNumber(doc.transportDetails?.ewayBillNo || "");
+        setVehicleNumber(doc.transportDetails?.vehicleNumber || "");
+        setNotes(doc.notes || "");
+        setShowNotes(Boolean(doc.notes?.trim()));
+        if (doc.terms !== undefined) {
+          setTerms(doc.terms);
+          setShowTerms(Boolean(doc.terms.trim()));
+        }
+
+        setInvoiceLines(
+          doc.items.map((it, idx) => ({
+            id: it.id || `line-${idx}-${Date.now()}`,
+            productId: it.productId,
+            itemKind: it.itemKind,
+            trackInStockflow: it.trackInStockflow,
+            productName: it.productName,
+            hsn: it.hsn || "",
+            quantity: Number(it.quantity || 1),
+            unit: it.unit || "PCS",
+            rate: Number(it.rate || 0),
+            discountPercent: Number(it.discountPercent || 0),
+            taxRate: it.taxRate ?? 18,
+            customValues: {},
+          }))
+        );
+
+        const lineDiscounts = doc.items.reduce(
+          (sum, it) => sum + Number(it.discountAmount || 0),
+          0
+        );
+        const extraDiscount = Number((Number(doc.discountTotal || 0) - lineDiscounts).toFixed(2));
+        if (extraDiscount > 0.05) {
+          setShowDiscount(true);
+          setDiscountTiming("after_tax");
+          setDiscountMode("flat");
+          setDiscountAmountInput(String(extraDiscount));
+        } else {
+          setShowDiscount(false);
+          setDiscountAmountInput("0");
+        }
+
+        const lineTaxableSum = doc.items.reduce(
+          (sum, it) => sum + Number(it.taxableAmount || 0),
+          0
+        );
+        const extraChargeBase = Number((Number(doc.taxableTotal || 0) - lineTaxableSum).toFixed(2));
+        if (extraChargeBase > 0.05) {
+          setAdditionalCharges([
+            {
+              id: `charge-edit-${Date.now()}`,
+              name: "Additional Charges",
+              amount: String(extraChargeBase),
+              taxRate: "none",
+            },
+          ]);
+        } else {
+          setAdditionalCharges([]);
+        }
+
+        const roundVal = Number(doc.roundOff || 0);
+        setAutoRoundOff(false);
+        if (roundVal !== 0) {
+          setRoundOffSign(roundVal < 0 ? "reduce" : "add");
+          setManualRoundOff(String(Math.abs(roundVal)));
+        } else {
+          setManualRoundOff("0");
+        }
+
+        const paid = Number(doc.paidAmount || 0);
+        setAmountReceived(String(paid));
+        setMarkFullyPaid(doc.grandTotal > 0 && Number(doc.balanceDue || 0) <= 0);
+        const matchedMode = PAYMENT_MODES.find(
+          (m) => m.toLowerCase() === String(doc.paymentMethod || "").trim().toLowerCase()
+        );
+        setPaymentMode(matchedMode || "Cash");
+
+        const partyIdForMap = doc.partyId || `edit-party-${doc.id}`;
+        const fallbackParty: PartyRecord =
+          !doc.partyId && doc.partyName.trim().toLowerCase() === "cash sale"
+            ? CASH_SALE_PARTY
+            : {
+                id: partyIdForMap,
+                org_id: orgId,
+                party_type: doc.partyType || (isPurchase ? "supplier" : "customer"),
+                name: doc.partyName,
+                phone: doc.partyPhone || "",
+                email: doc.partyEmail || "",
+                address: doc.partyAddress || "",
+                city: "",
+                state: "",
+                state_code: String(doc.placeOfSupply || "").match(/^(\d{2})/)?.[1] || "",
+                pincode:
+                  !doc.billingAddress ||
+                  doc.billingAddress.trim() === (doc.partyAddress || "").trim()
+                    ? doc.billingPincode || ""
+                    : "",
+                gstin: doc.partyGstin || "",
+                pan:
+                  doc.partyGstin && doc.partyGstin.trim().length >= 12
+                    ? doc.partyGstin.trim().slice(2, 12)
+                    : "",
+                opening_balance: 0,
+                balance_type: isPurchase ? "payable" : "receivable",
+                is_active: true,
+              };
+        setSelectedParty(fallbackParty);
+
+        if (
+          doc.billingAddress &&
+          doc.billingAddress.trim() !== (doc.partyAddress || "").trim()
+        ) {
+          setPartyShippingMap((prev) => ({
+            ...prev,
+            [partyIdForMap]: {
+              addresses: [
+                {
+                  id: "saved-shipping",
+                  name: doc.partyName,
+                  address: doc.billingAddress || "",
+                  pincode: doc.billingPincode || "",
+                  state: "",
+                  city: "",
+                },
+              ],
+              selectedId: "saved-shipping",
+            },
+          }));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : "Failed to load invoice for editing");
+          navigate(modeConfig.exitPath, { replace: true });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEditingDocument(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, editDocumentId, isPurchase, modeConfig.exitPath, navigate]);
+
+  // Upgrade synthetic loaded party to live customer/supplier record once parties list finishes loading
+  useEffect(() => {
+    if (!editingDocument?.partyId || parties.length === 0) return;
+    const liveParty = parties.find((p) => p.id === editingDocument.partyId);
+    if (liveParty) {
+      setSelectedParty((prev) => (prev?.id === liveParty.id ? liveParty : prev));
+    }
+  }, [editingDocument?.partyId, parties]);
 
   // Close party dropdown when clicking outside
   useEffect(() => {
@@ -964,9 +1169,12 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       return;
     }
 
-    const docType = modeConfig.docType;
+    const docType = editingDocument?.docType || modeConfig.docType;
     const isSyntheticParty =
-      selectedParty.id === "cash-sale-default" || selectedParty.id.startsWith("local-party-");
+      selectedParty.id === "cash-sale-demo" ||
+      selectedParty.id === "cash-sale-default" ||
+      selectedParty.id.startsWith("local-party-") ||
+      selectedParty.id.startsWith("edit-party-");
 
     const mappedItems: DocumentLineItem[] = invoiceLines.map((line, idx) => {
       const calc = invoiceCalc.recalculatedItems[idx];
@@ -1025,54 +1233,75 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
 
     setSavingAction(action);
     try {
-      const saved = await documentsService.saveDocument(
-        {
-          organizationId: orgId,
-          docType,
-          defaultTaxType: "exclusive",
-          documentNumber: invoiceNumber.trim(),
-          referenceNumber: poNumber.trim() || undefined,
-          originalInvoiceNumber: isPurchase
-            ? originalInvoiceNumber.trim() || undefined
+      const payload = {
+        organizationId: orgId,
+        docType,
+        defaultTaxType: "exclusive" as const,
+        documentNumber: invoiceNumber.trim(),
+        referenceNumber: poNumber.trim() || undefined,
+        originalInvoiceNumber: isPurchase
+          ? originalInvoiceNumber.trim() || undefined
+          : undefined,
+        partyId: isSyntheticParty ? undefined : selectedParty.id,
+        partyType: (isPurchase ? "supplier" : "customer") as "supplier" | "customer",
+        partyName: selectedParty.name,
+        partyPhone: selectedParty.phone || "",
+        partyEmail: selectedParty.email || "",
+        partyGstin: selectedParty.gstin || "",
+        partyAddress: selectedParty.address || "",
+        billingAddress: activeShippingAddress?.address || selectedParty.address || "",
+        billingPincode: activeShippingAddress?.pincode || selectedParty.pincode || "",
+        placeOfSupply,
+        docDate: invoiceDate,
+        dueDate: showDueDate ? dueDate : undefined,
+        paymentTerms: showDueDate ? `${paymentTermsDays || 0} Days` : "Due on Receipt",
+        paymentMethod: methodSummary,
+        items: mappedItems,
+        subtotal: invoiceCalc.totals.rawSubtotal,
+        discountTotal: invoiceCalc.totals.totalDiscount,
+        taxableTotal: invoiceCalc.totals.taxableTotal + additionalChargesSummary.base,
+        cgstTotal: invoiceCalc.totals.cgstTotal + (isInterState ? 0 : additionalChargesSummary.tax / 2),
+        sgstTotal: invoiceCalc.totals.sgstTotal + (isInterState ? 0 : additionalChargesSummary.tax / 2),
+        igstTotal: invoiceCalc.totals.igstTotal + (isInterState ? additionalChargesSummary.tax : 0),
+        taxTotal: invoiceCalc.totals.taxTotal + additionalChargesSummary.tax,
+        roundOff: invoiceCalc.totals.roundOff,
+        grandTotal,
+        paidAmount,
+        balanceDue,
+        status,
+        notes: showNotes ? notes.trim() : "",
+        terms: showTerms ? terms.trim() : "",
+        transportDetails:
+          vehicleNumber.trim() || ewayBillNumber.trim() || editingDocument?.transportDetails
+            ? {
+                ...(editingDocument?.transportDetails || {}),
+                vehicleNumber: vehicleNumber.trim() || undefined,
+                ewayBillNo: ewayBillNumber.trim() || undefined,
+              }
             : undefined,
-          partyId: isSyntheticParty ? undefined : selectedParty.id,
-          partyType: isPurchase ? "supplier" : "customer",
-          partyName: selectedParty.name,
-          partyPhone: selectedParty.phone || "",
-          partyEmail: selectedParty.email || "",
-          partyGstin: selectedParty.gstin || "",
-          partyAddress: selectedParty.address || "",
-          billingAddress: activeShippingAddress?.address || selectedParty.address || "",
-          billingPincode: activeShippingAddress?.pincode || selectedParty.pincode || "",
-          placeOfSupply,
-          docDate: invoiceDate,
-          dueDate: showDueDate ? dueDate : undefined,
-          paymentTerms: showDueDate ? `${paymentTermsDays || 0} Days` : "Due on Receipt",
-          paymentMethod: methodSummary,
-          items: mappedItems,
-          subtotal: invoiceCalc.totals.rawSubtotal,
-          discountTotal: invoiceCalc.totals.totalDiscount,
-          taxableTotal: invoiceCalc.totals.taxableTotal + additionalChargesSummary.base,
-          cgstTotal: invoiceCalc.totals.cgstTotal + (isInterState ? 0 : additionalChargesSummary.tax / 2),
-          sgstTotal: invoiceCalc.totals.sgstTotal + (isInterState ? 0 : additionalChargesSummary.tax / 2),
-          igstTotal: invoiceCalc.totals.igstTotal + (isInterState ? additionalChargesSummary.tax : 0),
-          taxTotal: invoiceCalc.totals.taxTotal + additionalChargesSummary.tax,
-          roundOff: invoiceCalc.totals.roundOff,
-          grandTotal,
-          paidAmount,
-          balanceDue,
-          status,
-          notes: showNotes ? notes.trim() : "",
-          terms: showTerms ? terms.trim() : "",
-          transportDetails:
-            vehicleNumber.trim() || ewayBillNumber.trim()
-              ? {
-                  vehicleNumber: vehicleNumber.trim() || undefined,
-                  ewayBillNo: ewayBillNumber.trim() || undefined,
-                }
-              : undefined,
-          created_at: new Date().toISOString(),
-        },
+        created_at: editingDocument?.created_at || new Date().toISOString(),
+      };
+
+      if (editingDocument) {
+        const updated = await documentsService.updateDocument(
+          orgId,
+          editingDocument.id,
+          payload,
+          user?.id,
+          {
+            previousDocument: editingDocument,
+            catalogProducts: products,
+            isPrimarySeller,
+          }
+        );
+        toast.success(`${modeConfig.label} #${updated.documentNumber} updated`);
+        setEditingDocument(updated);
+        setSavedReceiptDoc(updated);
+        return;
+      }
+
+      const saved = await documentsService.saveDocument(
+        payload,
         user?.id,
         {
           createInwardRequest: isPurchase && requireInwardRequest,
@@ -1205,8 +1434,17 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
             <span>Exit</span>
           </Button>
           <h1 className="text-sm sm:text-base font-bold truncate">
-            {isSales && repeatInvoice ? "Create Automated Sales Invoice" : modeConfig.pageTitle}
+            {isEditingDocument
+              ? modeConfig.editPageTitle
+              : isSales && repeatInvoice
+              ? "Create Automated Sales Invoice"
+              : modeConfig.pageTitle}
           </h1>
+          {isEditingDocument && (
+            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-mono font-semibold shrink-0">
+              Editing #{invoiceNumber}
+            </span>
+          )}
         </div>
 
         {/* Center Edit / Preview Toggle */}
@@ -1278,7 +1516,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
           >
             <Settings className="w-4 h-4" />
           </Button>
-          {!repeatInvoice && (
+          {!repeatInvoice && !isEditingDocument && (
             <Button
               type="button"
               variant="outline"
@@ -1294,10 +1532,16 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
             type="button"
             size="sm"
             className="h-8 text-xs"
-            disabled={savingAction !== null}
+            disabled={savingAction !== null || loadingEditingDocument}
             onClick={() => void handleSaveInvoice("save")}
           >
-            {savingAction === "save" ? "Saving..." : "Save"}
+            {savingAction === "save"
+              ? isEditingDocument
+                ? "Updating..."
+                : "Saving..."
+              : isEditingDocument
+              ? "Update Invoice"
+              : "Save"}
           </Button>
           <Button
             type="button"
@@ -1316,7 +1560,11 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       <div className="flex flex-1 min-h-0">
         {/* Main Invoice Canvas */}
         <main className="flex-1 p-3 sm:p-4 overflow-y-auto">
-          {viewMode === "preview" ? (
+          {loadingEditingDocument ? (
+            <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card p-12 text-center text-xs text-muted-foreground">
+              Loading invoice details for editing...
+            </div>
+          ) : viewMode === "preview" ? (
             <SalesInvoicePreview
               mode={mode}
               org={org}
@@ -1598,7 +1846,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       Invoice Details
                     </span>
                     <div className="flex items-center gap-2.5">
-                      {isSales && (
+                      {isSales && !isEditingDocument && (
                         <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                           <Switch
                             checked={repeatInvoice}
