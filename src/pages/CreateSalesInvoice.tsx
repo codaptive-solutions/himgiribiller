@@ -13,6 +13,7 @@ import {
 import type { BusinessDocument, DocumentLineItem, DocumentStatus } from "@/types/documents";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
+import { resolveStepsCount } from "@/utils/stepPricing";
 import {
   EWB_NUMBER_MAX_LENGTH,
   sanitizeEwbNumberInput,
@@ -43,6 +44,7 @@ import { SelectPaymentQrModal } from "@/components/invoices/SelectPaymentQrModal
 import { SignatureModal } from "@/components/invoices/SignatureModal";
 import {
   SalesInvoicePreview,
+  type PreviewInvoiceLine,
   type PreviewShippingAddress,
 } from "@/components/invoices/SalesInvoicePreview";
 import { SavedReceiptPreviewModal } from "@/components/invoices/SavedReceiptPreviewModal";
@@ -774,6 +776,41 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     Number((invoiceCalc.totals.grandTotal - effectivePaidAmount).toFixed(2))
   );
 
+  const previewLines = useMemo<PreviewInvoiceLine[]>(() => {
+    const productById = new Map(products.map((p) => [p.id, p]));
+    return invoiceLines.map((line, idx) => {
+      const calc = invoiceCalc.recalculatedItems[idx];
+      const matched = line.productId ? productById.get(line.productId) : undefined;
+      return {
+        id: line.id,
+        productName: line.productName,
+        hsn: line.hsn,
+        quantity: line.quantity,
+        unit: line.unit,
+        rate: line.rate,
+        discountPercent: line.discountPercent,
+        taxRate: line.taxRate,
+        lineTotal: calc?.lineTotal ?? Number((line.quantity * line.rate).toFixed(2)),
+        taxableAmount: calc?.taxableAmount,
+        discountAmount: calc?.discountAmount,
+        cgstAmount: calc?.cgstAmount,
+        sgstAmount: calc?.sgstAmount,
+        igstAmount: calc?.igstAmount,
+        steps: resolveStepsCount(line.productName, matched?.steps),
+        stepRate: selectedParty?.step_rate ? Number(selectedParty.step_rate) : null,
+      };
+    });
+  }, [invoiceLines, invoiceCalc.recalculatedItems, products, selectedParty?.step_rate]);
+
+  const previewPlaceOfSupply = useMemo(() => {
+    if (selectedParty?.state_code && selectedParty?.state) {
+      return `${selectedParty.state_code}-${selectedParty.state}`;
+    }
+    if (selectedParty?.state) return selectedParty.state;
+    if (org?.state_code && org?.state) return `${org.state_code}-${org.state}`;
+    return org?.state || "";
+  }, [selectedParty?.state_code, selectedParty?.state, org?.state_code, org?.state]);
+
   const selectedQrPayload = useMemo(
     () =>
       buildUpiPaymentUri(selectedQrAccount, invoiceCalc.totals.grandTotal, {
@@ -1291,21 +1328,10 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               poNumber={poNumber}
               ewayBillNumber={ewayBillNumber}
               vehicleNumber={vehicleNumber}
+              placeOfSupply={previewPlaceOfSupply}
               party={selectedParty}
               shippingAddress={previewShippingAddress}
-              lines={invoiceLines.map((line, idx) => ({
-                id: line.id,
-                productName: line.productName,
-                hsn: line.hsn,
-                quantity: line.quantity,
-                unit: line.unit,
-                rate: line.rate,
-                discountPercent: line.discountPercent,
-                taxRate: line.taxRate,
-                lineTotal:
-                  invoiceCalc.recalculatedItems[idx]?.lineTotal ??
-                  Number((line.quantity * line.rate).toFixed(2)),
-              }))}
+              lines={previewLines}
               subtotal={invoiceCalc.totals.rawSubtotal}
               taxableTotal={invoiceCalc.totals.taxableTotal}
               cgstTotal={invoiceCalc.totals.cgstTotal}
@@ -3019,19 +3045,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         org={org}
         party={selectedParty}
         shippingAddress={previewShippingAddress}
-        previewLines={invoiceLines.map((line, idx) => ({
-          id: line.id,
-          productName: line.productName,
-          hsn: line.hsn,
-          quantity: line.quantity,
-          unit: line.unit,
-          rate: line.rate,
-          discountPercent: line.discountPercent,
-          taxRate: line.taxRate,
-          lineTotal:
-            invoiceCalc.recalculatedItems[idx]?.lineTotal ??
-            Number((line.quantity * line.rate).toFixed(2)),
-        }))}
+        previewLines={previewLines}
         additionalCharges={additionalCharges}
         additionalChargesBase={additionalChargesSummary.base}
         additionalChargesTax={additionalChargesSummary.tax}

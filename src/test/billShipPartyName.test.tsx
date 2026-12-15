@@ -276,10 +276,10 @@ describe("Bill To and Ship To Party Name Display", () => {
 
     renderWithProviders(<TaxInvoiceModal open={true} onOpenChange={vi.fn()} document={doc} />);
 
-    expect(screen.getByText("Bill To")).toBeInTheDocument();
-    expect(screen.getByText("Ship To")).toBeInTheDocument();
+    expect(screen.getByText("BILL TO")).toBeInTheDocument();
+    expect(screen.getByText("SHIP TO")).toBeInTheDocument();
     expect(screen.getAllByText("KIESHNA ENTERPRISES")).toHaveLength(2);
-    expect(screen.getByText(/Plot 9, Bhiwandi Industrial Area - 421302/)).toBeInTheDocument();
+    expect(screen.getByText(/Plot 9, Bhiwandi Industrial Area, 421302/)).toBeInTheDocument();
   });
 
   it("displays party name on both Bill To and Ship To in SavedReceiptPreviewModal", () => {
@@ -340,6 +340,6 @@ describe("Bill To and Ship To Party Name Display", () => {
     expect(screen.getByText("BILL TO")).toBeInTheDocument();
     expect(screen.getByText("SHIP TO")).toBeInTheDocument();
     expect(screen.getAllByText("KIESHNA ENTERPRISES")).toHaveLength(2);
-    expect(screen.getByText("Plot 9, Bhiwandi Industrial Area")).toBeInTheDocument();
+    expect(screen.getByText(/Plot 9, Bhiwandi Industrial Area, 421302/)).toBeInTheDocument();
   });
 });

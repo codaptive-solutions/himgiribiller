@@ -88,13 +88,44 @@ export function SavedReceiptPreviewModal({
     city: "",
     state: "",
     state_code: "",
-    pincode: savedDoc.billingPincode || "",
+    pincode:
+      !savedDoc.billingAddress ||
+      savedDoc.billingAddress.trim() === (savedDoc.partyAddress || "").trim()
+        ? savedDoc.billingPincode || ""
+        : "",
     gstin: savedDoc.partyGstin || "",
-    pan: "",
+    pan:
+      savedDoc.partyGstin && savedDoc.partyGstin.trim().length >= 12
+        ? savedDoc.partyGstin.trim().slice(2, 12)
+        : "",
     opening_balance: 0,
     balance_type: "receivable",
     is_active: true,
   };
+
+  const resolvedPreviewLines: PreviewInvoiceLine[] =
+    previewLines.length > 0
+      ? previewLines
+      : savedDoc.items.map((it, idx) => ({
+          id: it.id || `saved-item-${idx}`,
+          productName: it.productName,
+          hsn: it.hsn || "",
+          quantity: it.quantity,
+          unit: it.unit || "PCS",
+          rate: it.rate,
+          discountPercent: it.discountPercent,
+          taxRate: it.taxRate,
+          lineTotal: it.lineTotal,
+          taxableAmount: it.taxableAmount,
+          discountAmount: it.discountAmount,
+          cgstAmount: it.cgstAmount,
+          sgstAmount: it.sgstAmount,
+          igstAmount: it.igstAmount,
+          steps: it.steps,
+          stepRate: it.stepRate,
+          altQty: it.altQty,
+          altUnit: it.altUnit,
+        }));
 
   const effectiveShipping: PreviewShippingAddress | null =
     shippingAddress ||
@@ -198,9 +229,12 @@ export function SavedReceiptPreviewModal({
                 poNumber={poNumber}
                 ewayBillNumber={ewayBillNumber}
                 vehicleNumber={vehicleNumber}
+                lrNumber={savedDoc.transportDetails?.lrNumber}
+                transMode={savedDoc.transportDetails?.transMode}
+                placeOfSupply={savedDoc.placeOfSupply}
                 party={effectiveParty}
                 shippingAddress={effectiveShipping}
-                lines={previewLines}
+                lines={resolvedPreviewLines}
                 subtotal={savedDoc.subtotal}
                 taxableTotal={savedDoc.taxableTotal}
                 cgstTotal={savedDoc.cgstTotal}
