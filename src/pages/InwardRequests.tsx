@@ -265,12 +265,12 @@ export default function InwardRequests() {
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-          <TabsList>
-            <TabsTrigger value="all">All ({counts.all})</TabsTrigger>
-            <TabsTrigger value="pending">Pending ({counts.pending})</TabsTrigger>
-            <TabsTrigger value="completed">Approved ({counts.completed})</TabsTrigger>
-            <TabsTrigger value="rejected">Rejected ({counts.rejected})</TabsTrigger>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="w-full sm:w-auto">
+          <TabsList className="w-full sm:w-auto justify-start overflow-x-auto no-scrollbar h-auto">
+            <TabsTrigger value="all" className="shrink-0">All ({counts.all})</TabsTrigger>
+            <TabsTrigger value="pending" className="shrink-0">Pending ({counts.pending})</TabsTrigger>
+            <TabsTrigger value="completed" className="shrink-0">Approved ({counts.completed})</TabsTrigger>
+            <TabsTrigger value="rejected" className="shrink-0">Rejected ({counts.rejected})</TabsTrigger>
           </TabsList>
         </Tabs>
 

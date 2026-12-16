@@ -33,7 +33,7 @@ export default function NetworkHub() {
       </div>
 
       <Tabs defaultValue="inward">
-        <TabsList>
+        <TabsList className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex h-auto p-1">
           <TabsTrigger value="inward">
             Inward Bills ({inwardInvoices.length})
           </TabsTrigger>

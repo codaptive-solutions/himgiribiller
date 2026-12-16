@@ -174,7 +174,7 @@ export default function Parties() {
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as PartyType)}>
-        <TabsList>
+        <TabsList className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex h-auto p-1">
           <TabsTrigger value="customer">Customers ({customers.length})</TabsTrigger>
           <TabsTrigger value="supplier">Suppliers ({suppliers.length})</TabsTrigger>
         </TabsList>

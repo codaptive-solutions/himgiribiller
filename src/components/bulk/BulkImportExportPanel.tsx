@@ -676,8 +676,8 @@ export function BulkImportExportPanel({
         value={modeTab}
         onValueChange={(v) => setModeTab(v as "export" | "import")}
       >
-        <TabsList>
-          <TabsTrigger value="export" className="gap-1.5">
+        <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto h-auto p-1">
+          <TabsTrigger value="export" className="gap-1.5 py-2 sm:py-1.5">
             <Download className="w-3.5 h-3.5" />
             Bulk Export ({exportPackage.recordCount})
           </TabsTrigger>
@@ -859,7 +859,7 @@ export function BulkImportExportPanel({
             <p className="text-[11px] text-muted-foreground">
               Text-safe formatting preserves GSTINs, phone numbers, barcodes &amp; 14-digit EWB numbers.
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
               {entityDef.exportFormats.map((fmt) => {
                 const meta = FORMAT_META[fmt];
                 const Icon = meta.icon;
@@ -895,7 +895,7 @@ export function BulkImportExportPanel({
                     Download a pre-formatted template with sample rows &amp; field instructions, or edit an exported file directly.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 shrink-0 w-full sm:w-auto">
                   {entityDef.templateFormats.map((fmt) => (
                     <Button
                       key={fmt}

@@ -211,8 +211,8 @@ export function CreateInwardRequestModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="px-5 py-4 border-b border-border shrink-0">
+        <DialogContent className="max-w-4xl max-h-[90dvh] flex flex-col p-0 overflow-hidden">
+          <DialogHeader className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-border shrink-0">
             <DialogTitle className="text-base font-bold flex items-center gap-2">
               <PackageCheck className="w-4 h-4 text-primary" />
               New Inventory Inward Request

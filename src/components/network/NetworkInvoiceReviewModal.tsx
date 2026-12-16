@@ -68,8 +68,8 @@ export function NetworkInvoiceReviewModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0 gap-0">
-        <DialogHeader className="p-5 sm:p-6 border-b border-border bg-gradient-to-r from-primary/10 via-primary/5 to-transparent">
+      <DialogContent className="max-w-3xl max-h-[92dvh] overflow-y-auto p-0 gap-0">
+        <DialogHeader className="p-4 sm:p-6 border-b border-border bg-gradient-to-r from-primary/10 via-primary/5 to-transparent">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-primary/15 text-primary">
