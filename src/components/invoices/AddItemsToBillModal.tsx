@@ -310,9 +310,9 @@ export function AddItemsToBillModal({
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
                 <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                  <SelectTrigger className="h-9 w-40 text-xs">
+                  <SelectTrigger className="h-9 flex-1 sm:w-40 min-w-[140px] text-xs">
                     <SelectValue placeholder="Select Category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -372,10 +372,10 @@ export function AddItemsToBillModal({
           </div>
 
           {/* Items Table */}
-          <div className="px-5 pt-3 flex-1 min-h-0 flex flex-col">
+          <div className="px-3 sm:px-5 pt-3 flex-1 min-h-0 flex flex-col">
             <div className="rounded-lg border border-border overflow-hidden flex-1 min-h-0 flex flex-col">
-              <div className="flex-1 min-h-[140px] max-h-[300px] overflow-y-auto">
-                <table className="w-full text-xs border-collapse">
+              <div className="flex-1 min-h-[140px] max-h-[300px] overflow-auto">
+                <table className="w-full min-w-[540px] text-xs border-collapse">
                   <thead className="sticky top-0 z-10 bg-muted border-b border-border text-[11px] font-semibold text-foreground">
                     <tr>
                       <th className="px-3 py-2.5 text-left">Item Name</th>
@@ -508,7 +508,7 @@ export function AddItemsToBillModal({
               </div>
 
               {/* Selected Summary Strip */}
-              <div className="px-3 py-2 border-t border-border bg-muted/20 flex items-center justify-between text-xs shrink-0">
+              <div className="px-3 py-2 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
                 {scanMode ? (
                   <span className="text-muted-foreground font-medium">
                     {selectedCount} Item(s) Selected
@@ -524,7 +524,7 @@ export function AddItemsToBillModal({
                       : `Show ${selectedCount} Item(s) Selected`}
                   </button>
                 )}
-                <div className="flex items-center gap-12 font-mono font-semibold">
+                <div className="flex items-center gap-4 sm:gap-12 font-mono font-semibold ml-auto">
                   <span>{formatINR(totalSelectedAmount)}</span>
                   <span className="w-16 text-right">{totalSelectedQty}</span>
                 </div>

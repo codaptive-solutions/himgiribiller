@@ -222,9 +222,9 @@ export default function Settings() {
             <span>Enable Security Watermark Overlay</span>
             <Switch checked={wmEnabled} onCheckedChange={setWmEnabled} />
           </div>
-          <div className="flex gap-2">
-            <Input value={wmText} onChange={(e) => setWmText(e.target.value)} placeholder="Enter watermark text" />
-            <Button size="sm" onClick={handleSaveWatermark}>Apply</Button>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input value={wmText} onChange={(e) => setWmText(e.target.value)} placeholder="Enter watermark text" className="min-w-0" />
+            <Button size="sm" className="sm:shrink-0" onClick={handleSaveWatermark}>Apply</Button>
           </div>
         </CardContent>
       </Card>
@@ -275,13 +275,14 @@ export default function Settings() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
-            <form onSubmit={handleCreateInviteKey} className="flex gap-2">
+            <form onSubmit={handleCreateInviteKey} className="flex flex-col sm:flex-row gap-2">
               <Input
                 value={newKeyCode}
                 onChange={(e) => setNewKeyCode(e.target.value.toUpperCase())}
                 placeholder="Enter new invite key code"
+                className="min-w-0"
               />
-              <Button type="submit" size="sm">Create Key</Button>
+              <Button type="submit" size="sm" className="sm:shrink-0">Create Key</Button>
             </form>
             <div className="space-y-2">
               {inviteKeys.map((k) => (

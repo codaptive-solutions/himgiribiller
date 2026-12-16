@@ -73,13 +73,13 @@ export function BulkImportExportModal({
                 Download templates, export Excel/PDF/CSV/JSON, or bulk import with live validation.
               </DialogDescription>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {selectableEntities.length > 1 && (
                 <Select
                   value={entityType}
                   onValueChange={(v) => setEntityType(v as BulkEntityType)}
                 >
-                  <SelectTrigger className="h-8 text-xs w-44">
+                  <SelectTrigger className="h-8 text-xs flex-1 min-w-[150px] sm:flex-none sm:w-44">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

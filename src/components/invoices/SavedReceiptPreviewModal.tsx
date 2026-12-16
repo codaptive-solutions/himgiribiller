@@ -212,7 +212,7 @@ export function SavedReceiptPreviewModal({
           if (!next) onClose();
         }}
       >
-        <DialogContent className="print-invoice-dialog max-w-5xl max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden [&>button]:hidden">
+        <DialogContent className="print-invoice-dialog max-w-5xl max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden [&>button]:hidden">
           {/* Action Toolbar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-5 py-3 border-b border-border bg-muted/40 print:hidden shrink-0">
             <div className="flex items-center gap-2 min-w-0">

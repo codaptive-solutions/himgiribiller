@@ -285,9 +285,9 @@ export function CustomizeInvoiceModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-6xl w-[96vw] max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent className="max-w-6xl w-[calc(100vw-1rem)] sm:w-[96vw] max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <DialogHeader className="px-5 py-3.5 border-b border-border shrink-0">
+        <DialogHeader className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-border shrink-0">
           <div className="flex items-center gap-2 pr-8">
             <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <Paintbrush className="w-4 h-4" />
@@ -303,11 +303,11 @@ export function CustomizeInvoiceModal({
         </DialogHeader>
 
         {/* Split Pane Body */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
           {/* Left Controls */}
-          <div className="lg:col-span-5 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-border bg-background">
+          <div className="lg:col-span-5 flex flex-col lg:min-h-0 border-b lg:border-b-0 lg:border-r border-border bg-background">
             {/* Section Tabs */}
-            <div className="grid grid-cols-4 gap-1 p-2 border-b border-border bg-muted/30 shrink-0">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-2 border-b border-border bg-muted/30 shrink-0">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
@@ -700,7 +700,7 @@ export function CustomizeInvoiceModal({
           </div>
 
           {/* Right Live Preview */}
-          <div className="lg:col-span-7 flex flex-col min-h-0 bg-muted/30">
+          <div className="lg:col-span-7 flex flex-col min-h-[420px] lg:min-h-0 bg-muted/30">
             <div className="px-4 py-2 border-b border-border bg-muted/40 flex items-center justify-between text-[11px] text-muted-foreground shrink-0">
               <span className="font-semibold text-foreground">Live Invoice Preview</span>
               <span>Updates immediately across Preview, PDF &amp; Print A4</span>
@@ -712,7 +712,7 @@ export function CustomizeInvoiceModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border bg-background flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 sm:px-5 py-3 border-t border-border bg-background flex flex-wrap items-center justify-between gap-2 shrink-0">
           <Button
             type="button"
             variant="ghost"

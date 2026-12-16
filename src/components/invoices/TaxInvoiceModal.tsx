@@ -282,7 +282,7 @@ export function TaxInvoiceModal({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="print-invoice-dialog max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
+      <DialogContent className="print-invoice-dialog max-w-4xl max-h-[92dvh] flex flex-col p-0 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 sm:px-5 py-3 border-b border-border bg-muted/40 print:hidden">
           <div className="pr-8">
             <h2 className="text-sm font-black">

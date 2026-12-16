@@ -1817,7 +1817,7 @@ function InlineCalendarPopover({
   }
 
   return (
-    <div className="absolute right-0 top-full mt-1.5 z-50 w-72 rounded-xl border border-border bg-popover p-3.5 shadow-xl space-y-3">
+    <div className="absolute right-0 top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3.5 shadow-xl space-y-3">
       <p className="text-xs font-semibold text-center">Select Date</p>
 
       <div className="flex items-center justify-between gap-2">

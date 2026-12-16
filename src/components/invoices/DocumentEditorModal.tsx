@@ -530,7 +530,7 @@ export function DocumentEditorModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing
@@ -872,7 +872,7 @@ export function DocumentEditorModal({
                   {showTransport ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 </button>
                 {showTransport && (
-                  <div className="grid grid-cols-2 gap-2.5 p-3 pt-1 border-t border-border">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 pt-1 border-t border-border">
                     <div className="space-y-1">
                       <Label>
                         Vehicle No.{" "}
@@ -961,7 +961,7 @@ export function DocumentEditorModal({
                         className="font-mono"
                       />
                     </div>
-                    <div className="space-y-1 col-span-2">
+                    <div className="space-y-1 sm:col-span-2">
                       <Label>Transporter GSTIN / ID</Label>
                       <Input
                         value={transporterId}

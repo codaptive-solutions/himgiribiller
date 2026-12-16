@@ -1789,7 +1789,7 @@ export function CreateNewItemModal({
 
       {/* Side Panel: Find HSN Code */}
       {findHsnOpen && (
-        <aside className="fixed inset-y-0 right-0 z-[80] w-80 sm:w-96 bg-background border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-150">
+        <aside className="fixed inset-y-0 right-0 z-[80] w-[min(100vw,24rem)] sm:w-96 bg-background border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-150">
           <div className="px-4 py-3.5 border-b border-border flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Barcode className="w-4 h-4 text-primary" />
@@ -1857,7 +1857,7 @@ export function CreateNewItemModal({
 
       {/* Side Panel: Find SAC Code */}
       {findSacOpen && (
-        <aside className="fixed inset-y-0 right-0 z-[80] w-80 sm:w-96 bg-background border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-150">
+        <aside className="fixed inset-y-0 right-0 z-[80] w-[min(100vw,24rem)] sm:w-96 bg-background border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-150">
           <div className="px-4 py-3.5 border-b border-border flex items-center justify-between">
             <h3 className="text-sm font-bold">SAC Code</h3>
             <button

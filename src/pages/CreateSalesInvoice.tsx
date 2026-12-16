@@ -1468,9 +1468,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   };
 
   return (
-    <div className="min-h-screen bg-muted/20 flex flex-col">
+    <div className="min-h-screen bg-muted/20 flex flex-col overflow-x-clip">
       {/* Top Sticky Header */}
-      <header className="sticky top-0 z-30 bg-background border-b border-border px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-background border-b border-border px-2.5 sm:px-5 min-h-14 py-1.5 sm:py-0 pt-safe flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Button
             type="button"
@@ -1527,7 +1527,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         </div>
 
         {/* Right Header Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center flex-wrap justify-end gap-1.5 sm:gap-2 shrink-0 max-w-full">
           {isPurchase && (
             <>
               <input
@@ -1550,8 +1550,13 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                 className="h-8 px-2.5 gap-1.5 text-xs border-orange-400 text-orange-600 hover:bg-orange-50 hover:text-orange-700"
                 onClick={() => phoneUploadRef.current?.click()}
               >
-                <Camera className="w-3.5 h-3.5" />
-                <span>{phoneUploadFile ? `Uploaded: ${phoneUploadFile}` : "Upload using Phone"}</span>
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden md:inline">
+                  {phoneUploadFile ? `Uploaded: ${phoneUploadFile}` : "Upload using Phone"}
+                </span>
+                <span className="md:hidden">
+                  {phoneUploadFile ? "Uploaded" : "Upload"}
+                </span>
               </Button>
             </>
           )}
@@ -1619,15 +1624,17 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       {/* Main Workspace */}
       <div className="flex flex-1 min-h-0">
         {/* Main Invoice Canvas */}
-        <main className="flex-1 p-3 sm:p-4 overflow-y-auto">
+        <main className="flex-1 p-2.5 sm:p-4 pb-20 sm:pb-6 overflow-y-auto overflow-x-hidden min-w-0">
           {loadingEditingDocument ? (
             <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card p-12 text-center text-xs text-muted-foreground">
               Loading invoice details for editing...
             </div>
           ) : viewMode === "preview" ? (
-            <SalesInvoicePreview {...currentPreviewData} design={invoiceDesign} />
+            <div className="overflow-x-auto pb-1">
+              <SalesInvoicePreview {...currentPreviewData} design={invoiceDesign} />
+            </div>
           ) : (
-            <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card shadow-sm">
+            <div className="max-w-7xl mx-auto rounded-xl border border-border bg-card shadow-sm overflow-hidden min-w-0">
               {/* Top 2-column grid: Bill To (+ Ship To when party selected) + Invoice Details */}
               <div className="grid grid-cols-1 lg:grid-cols-12 border-b border-border">
                 {/* Bill To / Ship To */}
@@ -2396,7 +2403,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                         }
                         className="p-2.5"
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="sticky left-2.5 z-10 flex items-center gap-2 w-[calc(100vw-3.25rem)] sm:w-full sm:static">
                           <button
                             type="button"
                             onClick={() => {
@@ -2464,7 +2471,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                   <div className="p-4">
                     {showNotes ? (
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <Label className="text-xs text-muted-foreground">Notes</Label>
                           <button
                             type="button"
@@ -2497,7 +2504,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                   <div className="p-4">
                     {showTerms ? (
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-muted-foreground font-medium">
                             Terms &amp; Conditions
                           </span>
@@ -2679,7 +2686,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                     ) : (
                       <div className="space-y-2">
                         {additionalCharges.map((charge) => (
-                          <div key={charge.id} className="flex items-center gap-2">
+                          <div key={charge.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                             <Input
                               value={charge.name}
                               onChange={(e) => {
@@ -2692,7 +2699,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                                 );
                               }}
                               placeholder="Enter charge"
-                              className="h-8 text-xs flex-1 min-w-0"
+                              className="h-8 text-xs flex-1 min-w-[140px]"
                             />
                             <div className="flex items-center w-24 shrink-0">
                               <span className="h-8 px-2 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
@@ -2724,7 +2731,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                                 )
                               }
                             >
-                              <SelectTrigger className="h-8 w-[142px] text-xs shrink-0">
+                              <SelectTrigger className="h-8 flex-1 min-w-[130px] sm:flex-none sm:w-[142px] text-xs">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -2797,14 +2804,14 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       </span>
                     </div>
                     {showDiscount ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                         <Select
                           value={discountTiming}
                           onValueChange={(val) =>
                             setDiscountTiming(val as "before_tax" | "after_tax")
                           }
                         >
-                          <SelectTrigger className="h-8 flex-1 min-w-0 text-xs">
+                          <SelectTrigger className="h-8 w-full sm:w-auto sm:flex-1 sm:min-w-0 text-xs">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -2813,7 +2820,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           </SelectContent>
                         </Select>
 
-                        <div className="flex items-center w-24 shrink-0">
+                        <div className="flex items-center flex-1 min-w-[84px] sm:flex-none sm:w-24 sm:shrink-0">
                           <Input
                             type="number"
                             min="0"
@@ -2837,7 +2844,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           </span>
                         </div>
 
-                        <div className="flex items-center w-28 shrink-0">
+                        <div className="flex items-center flex-1 min-w-[96px] sm:flex-none sm:w-28 sm:shrink-0">
                           <span className="h-8 px-2 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
                             ₹
                           </span>
@@ -2888,7 +2895,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                   </div>
 
                   <div className="p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-3 min-h-[32px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 min-h-[32px]">
                       <label className="flex items-center gap-2 cursor-pointer">
                         <Checkbox
                           checked={autoRoundOff}
@@ -2897,7 +2904,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                         <span>Auto Round Off</span>
                       </label>
                       {!autoRoundOff ? (
-                        <div className="flex items-center w-48">
+                        <div className="flex items-center w-full sm:w-48">
                           <Select
                             value={roundOffSign}
                             onValueChange={(v) => setRoundOffSign(v as "add" | "reduce")}
@@ -2927,9 +2934,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       ) : null}
                     </div>
 
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
                       <span className="text-sm font-bold">Total Amount:</span>
-                      <div className="flex items-center w-48">
+                      <div className="flex items-center w-full sm:w-48">
                         <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-muted-foreground">
                           ₹
                         </span>
@@ -2949,7 +2956,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
 
                   {modeConfig.hasPaymentSection && (
                     <div className="p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-medium">
                           {isPurchase ? "Total Amount Paid" : "Total Amount Received"}
                         </span>
@@ -2976,7 +2983,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           className="h-9 rounded-none text-xs font-mono"
                         />
                         <Select value={paymentMode} onValueChange={setPaymentMode}>
-                          <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
+                          <SelectTrigger className="h-9 w-24 sm:w-32 rounded-l-none border-l-0 text-xs shrink-0">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -3020,7 +3027,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                                 )
                               }
                             >
-                              <SelectTrigger className="h-9 w-32 rounded-l-none border-l-0 text-xs shrink-0">
+                              <SelectTrigger className="h-9 w-24 sm:w-32 rounded-l-none border-l-0 text-xs shrink-0">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -3047,7 +3054,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                         </div>
                       ))}
 
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
                           className={cn(
                             "flex items-center gap-2",
