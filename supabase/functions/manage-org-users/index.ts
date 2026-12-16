@@ -369,6 +369,26 @@ async function provisionStoreAndOwner(
     targetOrgId = createdOrg.id;
     targetStoreName = createdOrg.name;
 
+    if (requestedDomain) {
+      const vercelToken = Deno.env.get("VERCEL_API_TOKEN") || "";
+      const vercelProjectId = Deno.env.get("VERCEL_PROJECT_ID") || "";
+      const vercelTeamId = Deno.env.get("VERCEL_TEAM_ID") || "";
+      if (vercelToken && vercelProjectId) {
+        const teamParam = vercelTeamId ? `?teamId=${encodeURIComponent(vercelTeamId)}` : "";
+        await fetch(
+          `https://api.vercel.com/v10/projects/${encodeURIComponent(vercelProjectId)}/domains${teamParam}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${vercelToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ name: requestedDomain }),
+          }
+        ).catch(() => null);
+      }
+    }
+
     if (params.seedInitialBranding && !isHimgiriStore) {
       const words = storeName.split(/\s+/).filter(Boolean);
       const monogram =

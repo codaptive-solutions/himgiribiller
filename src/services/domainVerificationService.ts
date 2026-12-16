@@ -33,6 +33,8 @@ export interface DomainVerificationResult {
   checkedAt: string;
   org?: Partial<OrgData>;
   records: DnsRecordSpec[];
+  vercelSynced?: boolean;
+  vercelSyncDetail?: string;
 }
 
 export const DEFAULT_CNAME_TARGET = "cname.vercel-dns.com";
@@ -232,7 +234,12 @@ export const domainVerificationService = {
     existingStatus?: DomainVerificationStatus;
     existingDomain?: string;
     onOrgPatched?: (patch: Partial<OrgData>) => Promise<unknown> | void;
-  }): Promise<{ orgPatch: Partial<OrgData>; records: DnsRecordSpec[]; vercelSynced?: boolean }> {
+  }): Promise<{
+    orgPatch: Partial<OrgData>;
+    records: DnsRecordSpec[];
+    vercelSynced?: boolean;
+    vercelSyncDetail?: string;
+  }> {
     const cleanDomain = normalizeCustomDomain(params.domain);
     if (!isValidCustomDomain(cleanDomain)) {
       throw new Error(
@@ -295,6 +302,8 @@ export const domainVerificationService = {
             dnsTarget: orgRow.custom_domain_dns_target,
           }),
           vercelSynced: Boolean(fnData.vercelSync?.ok),
+          vercelSyncDetail:
+            typeof fnData.vercelSync?.detail === "string" ? fnData.vercelSync.detail : undefined,
         };
       }
 
@@ -461,6 +470,9 @@ export const domainVerificationService = {
           checkedAt: orgRow.custom_domain_last_checked_at || new Date().toISOString(),
           org: orgPatch,
           records: enriched,
+          vercelSynced: Boolean(fnData.vercelSync?.ok),
+          vercelSyncDetail:
+            typeof fnData.vercelSync?.detail === "string" ? fnData.vercelSync.detail : undefined,
         };
       }
 
@@ -548,6 +560,7 @@ export const domainVerificationService = {
         : lastError || "DNS records could not be verified yet.",
       checkedAt: nowIso,
       org: orgPatch,
+      vercelSynced: false,
       records: records.map((rec) =>
         rec.id === "routing"
           ? { ...rec, matched: routingMatched, observed: observedRouting }

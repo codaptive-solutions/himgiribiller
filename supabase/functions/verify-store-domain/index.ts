@@ -121,12 +121,17 @@ async function queryDohRecords(
 async function syncVercelProjectDomain(
   method: "POST" | "DELETE",
   domain: string
-): Promise<{ attempted: boolean; ok: boolean; detail?: string }> {
+): Promise<{ attempted: boolean; ok: boolean; reason?: string; detail?: string }> {
   const token = Deno.env.get("VERCEL_API_TOKEN") || "";
   const projectId = Deno.env.get("VERCEL_PROJECT_ID") || "";
   const teamId = Deno.env.get("VERCEL_TEAM_ID") || "";
   if (!token || !projectId) {
-    return { attempted: false, ok: false };
+    return {
+      attempted: false,
+      ok: false,
+      reason: "missing_vercel_secrets",
+      detail: "Set VERCEL_API_TOKEN and VERCEL_PROJECT_ID in Supabase Edge Function secrets to auto-attach domains.",
+    };
   }
 
   const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
@@ -145,10 +150,26 @@ async function syncVercelProjectDomain(
       ...(method === "POST" ? { body: JSON.stringify({ name: domain }) } : {}),
     });
     const body = await resp.json().catch(() => ({}));
+
+    if (method === "POST" && !resp.ok) {
+      // Check if domain is already attached to THIS project vs another project
+      const checkResp = await fetch(
+        `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(domain)}${teamParam}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      ).catch(() => null);
+      if (checkResp?.ok) {
+        return {
+          attempted: true,
+          ok: true,
+          detail: "Attached to Vercel project.",
+        };
+      }
+    }
+
     return {
       attempted: true,
-      ok: resp.ok || resp.status === 409,
-      detail: body?.error?.message || (resp.ok ? "Synced with Vercel" : `HTTP ${resp.status}`),
+      ok: resp.ok,
+      detail: body?.error?.message || (resp.ok ? "Synced with Vercel project." : `HTTP ${resp.status}`),
     };
   } catch (err) {
     return {
@@ -419,11 +440,16 @@ serve(async (req) => {
 
       if (updErr) return json({ error: updErr.message }, 400);
 
+      const vercelSync = verified
+        ? await syncVercelProjectDomain("POST", domain)
+        : { attempted: false, ok: false, detail: "Verify DNS first before attaching to Vercel." };
+
       return json({
         ok: true,
         verified,
         status: nextStatus,
         org: updated,
+        vercelSync,
         checks: {
           routing: {
             type: routingType,
@@ -441,7 +467,9 @@ serve(async (req) => {
           },
         },
         message: verified
-          ? `Domain "${domain}" is verified and connected.`
+          ? vercelSync.ok
+            ? `Domain "${domain}" is verified and attached to Vercel.`
+            : `DNS verified for "${domain}". Next: add "${domain}" in Vercel Project -> Settings -> Domains (or configure VERCEL_API_TOKEN & VERCEL_PROJECT_ID).`
           : lastError,
       });
     }

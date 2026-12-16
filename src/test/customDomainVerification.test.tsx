@@ -282,6 +282,9 @@ describe("Custom Domain Assignment, DNS Records & Live Verification", () => {
     await waitFor(() => {
       expect(within(dialog).getByText("Verified & Connected")).toBeInTheDocument();
       expect(within(dialog).getAllByText("Matched")).toHaveLength(2);
+      expect(
+        within(dialog).getByText(/Hosting Binding Required on Vercel/i)
+      ).toBeInTheDocument();
     });
 
     // Standalone CustomDomainManager also renders clean verified state

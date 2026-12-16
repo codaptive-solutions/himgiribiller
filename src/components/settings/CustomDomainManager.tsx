@@ -10,6 +10,7 @@ import {
   type DomainVerificationStatus,
 } from "@/services/domainVerificationService";
 import { buildStorePortalUrl, normalizeCustomDomain } from "@/utils/storeBrandUrl";
+import { HIMGIRI_VERCEL_HOST } from "@/config/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,6 +103,10 @@ export function CustomDomainManager({
   const [configuring, setConfiguring] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [vercelSyncState, setVercelSyncState] = useState<{
+    synced: boolean | null;
+    detail?: string;
+  }>({ synced: null });
 
   useEffect(() => {
     setDomainInput(customDomain || "");
@@ -177,6 +182,10 @@ export function CustomDomainManager({
       });
       applyPatchLocally(res.orgPatch);
       setRecords(res.records);
+      setVercelSyncState({
+        synced: typeof res.vercelSynced === "boolean" ? res.vercelSynced : null,
+        detail: res.vercelSyncDetail,
+      });
       toast.success(
         regenerateToken
           ? "Verification token regenerated. Update your TXT record and verify."
@@ -205,6 +214,10 @@ export function CustomDomainManager({
       });
       if (result.org) applyPatchLocally(result.org);
       setRecords(result.records);
+      setVercelSyncState({
+        synced: typeof result.vercelSynced === "boolean" ? result.vercelSynced : null,
+        detail: result.vercelSyncDetail,
+      });
       if (result.verified) {
         toast.success(result.message);
       } else {
@@ -414,6 +427,44 @@ export function CustomDomainManager({
               </span>
             </div>
           )}
+
+          {activeDomain &&
+            normalizeCustomDomain(activeDomain) !== HIMGIRI_VERCEL_HOST &&
+            vercelSyncState.synced !== true && (
+              <div className="px-3.5 py-2.5 bg-amber-500/10 border-b border-amber-500/25 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                    Hosting Binding Required on Vercel (Avoids{" "}
+                    <span className="font-mono">404: DEPLOYMENT_NOT_FOUND</span>)
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[10px]"
+                    onClick={() => void handleCopy(activeDomain, "domain name")}
+                  >
+                    <Copy className="w-3 h-3 mr-1" />
+                    Copy {activeDomain}
+                  </Button>
+                </div>
+                <p className="leading-relaxed text-amber-800 dark:text-amber-200/90">
+                  After DNS resolves to Vercel, Vercel also needs{" "}
+                  <strong className="font-mono">{activeDomain}</strong> attached in{" "}
+                  <strong>Vercel -&gt; Project -&gt; Settings -&gt; Domains</strong>. (To automate
+                  this for all future stores, set{" "}
+                  <span className="font-mono">VERCEL_API_TOKEN</span> &amp;{" "}
+                  <span className="font-mono">VERCEL_PROJECT_ID</span> in Supabase Edge Function
+                  secrets.)
+                </p>
+                {vercelSyncState.detail && (
+                  <p className="text-[10px] font-mono opacity-80">
+                    Sync status: {vercelSyncState.detail}
+                  </p>
+                )}
+              </div>
+            )}
 
           {/* Desktop & Scrollable Mobile Table */}
           <div className="overflow-x-auto">
