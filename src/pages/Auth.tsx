@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { BrandLogo } from "@/components/common/BrandLogo";
+import CredSmartLogo from "@/assets/credsmart-logo.jpg";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +23,7 @@ import {
   type PublicStoreBrandingPayload,
 } from "@/utils/storeBrandUrl";
 import { toast } from "sonner";
-import { ArrowRight, Building2, Globe, KeyRound, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowRight, Building2, CheckCircle2, Globe, KeyRound, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 
 interface AuthProps {
   brandSlug?: string;
@@ -159,7 +160,7 @@ export default function Auth({ brandSlug: propBrandSlug }: AuthProps) {
     ? [portalStore.legal_name || portalStore.name, portalStore.gstin ? `GSTIN ${portalStore.gstin}` : ""]
         .filter(Boolean)
         .join(" • ")
-    : `${PLATFORM_METADATA.name} Multi-Store Billing Platform (${PLATFORM_METADATA.domain})`;
+    : `${PLATFORM_METADATA.legalName} • ${PLATFORM_METADATA.domain}`;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,17 +204,37 @@ export default function Auth({ brandSlug: propBrandSlug }: AuthProps) {
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center gap-2">
-          <BrandLogo
-            size="lg"
-            customName={brandName}
-            customLogoUrl={activeBrand.logo_url ?? ""}
-            customTagline={activeBrand.tagline}
-            badgeText={activeBrand.badge_text ?? "GST & Network"}
-            showBadge={activeBrand.show_badge ?? true}
-            showTagline={activeBrand.show_tagline ?? true}
-            useMonogramOnly={activeBrand.use_monogram_when_no_logo}
-            monogramText={activeBrand.monogram || getBrandInitials(brandName)}
-          />
+          {!portalStore && !portalMode.isCustomDomainHost ? (
+            <div className="flex flex-col items-center gap-2">
+              <div className="rounded-2xl border border-border/60 bg-white px-5 py-2.5 shadow-elevation-1">
+                <img
+                  src={CredSmartLogo}
+                  alt={PLATFORM_METADATA.appName}
+                  className="h-12 sm:h-14 w-auto object-contain"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-black tracking-tight text-foreground">
+                  {PLATFORM_METADATA.appName}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/25">
+                  by CredAlert
+                </span>
+              </div>
+            </div>
+          ) : (
+            <BrandLogo
+              size="lg"
+              customName={brandName}
+              customLogoUrl={activeBrand.logo_url ?? ""}
+              customTagline={activeBrand.tagline}
+              badgeText={activeBrand.badge_text ?? "GST & Network"}
+              showBadge={activeBrand.show_badge ?? true}
+              showTagline={activeBrand.show_tagline ?? true}
+              useMonogramOnly={activeBrand.use_monogram_when_no_logo}
+              monogramText={activeBrand.monogram || getBrandInitials(brandName)}
+            />
+          )}
           {brandLegalLine && (
             <p className="text-xs text-muted-foreground max-w-sm">
               {brandLegalLine}
@@ -377,25 +398,68 @@ export default function Auth({ brandSlug: propBrandSlug }: AuthProps) {
         </Card>
 
         {!portalStore && !portalMode.isCustomDomainHost && (
-          <Card className="border-primary/25 bg-primary/[0.03]">
-            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5 text-left">
-                <div className="text-sm font-bold flex items-center gap-1.5 text-foreground">
-                  <Building2 className="w-4 h-4 text-primary shrink-0" />
-                  Launch your Store on {PLATFORM_METADATA.name}
+          <Card className="border-primary/25 bg-gradient-to-br from-primary/[0.04] via-background to-orange-500/[0.04] shadow-sm">
+            <CardContent className="p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-0.5 text-left">
+                  <div className="text-sm font-black flex items-center gap-1.5 text-foreground">
+                    <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                    Get Your Store on CredSmart by CredAlert
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Launch an isolated POS &amp; Invoicing portal with your own branding &amp; custom domain (Tool Owner approval).
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Request access for your shop or business with custom branding &amp; domain (Tool Owner approval).
-                </p>
+                <Button size="sm" asChild className="shrink-0 gap-1.5">
+                  <Link to="/request-access">
+                    Request Store Access
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </Button>
               </div>
-              <Button variant="outline" size="sm" asChild className="shrink-0 gap-1.5 border-primary/30 text-primary hover:bg-primary/10">
-                <Link to="/request-access">
-                  Request Store Access
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </Button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  Custom domain (billing.yourshop.com)
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  Zero-bleed store branding &amp; theme
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  GST invoices, E-Way Bill &amp; GSTR
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  Bulk Excel &amp; lossless PDF tools
+                </span>
+              </div>
+              <div className="pt-1 border-t border-border/60 flex items-center justify-between text-[10px] text-muted-foreground">
+                <span>Powered by {PLATFORM_METADATA.legalName}</span>
+                <a
+                  href={PLATFORM_METADATA.websiteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-primary hover:underline"
+                >
+                  credsmart.online
+                </a>
+              </div>
             </CardContent>
           </Card>
+        )}
+
+        {portalStore && !portalStore.branding.is_custom_scratch && !isHimgiriPortal && (
+          <div className="text-center text-[11px] text-muted-foreground">
+            Powered by{" "}
+            <a
+              href={PLATFORM_METADATA.portalUrl}
+              className="font-semibold text-foreground hover:text-primary underline-offset-2 hover:underline"
+            >
+              {PLATFORM_METADATA.legalName}
+            </a>
+          </div>
         )}
       </div>
     </div>

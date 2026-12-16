@@ -127,7 +127,7 @@ function setMockLocation(hostname: string, pathname = "/auth", search = "") {
   });
 }
 
-describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approval", () => {
+describe("CredSmart Platform Split, Custom Domain Isolation & Tool Owner Approval", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -147,9 +147,9 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
     });
   });
 
-  it("classifies codaptive.online as platform admin host and external hosts as store portals", async () => {
+  it("classifies billing.credsmart.online as platform admin host and external hosts as store portals", async () => {
     expect(
-      detectPortalHostMode({ hostname: "codaptive.online", pathname: "/auth", search: "" })
+      detectPortalHostMode({ hostname: "billing.credsmart.online", pathname: "/auth", search: "" })
     ).toMatchObject({
       mode: "platform",
       isCustomDomainHost: false,
@@ -158,7 +158,7 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
 
     expect(
       detectPortalHostMode({
-        hostname: "www.codaptive.online",
+        hostname: "www.credsmart.online",
         pathname: "/request-access",
         search: "",
       })
@@ -169,7 +169,7 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
 
     expect(
       detectPortalHostMode({
-        hostname: "codaptive.online",
+        hostname: "billing.credsmart.online",
         pathname: "/s/alpha-traders/auth",
         search: "",
       })
@@ -217,9 +217,9 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
     await expect(
       domainVerificationService.configureDomain({
         orgId: shop.storeOwner.orgId,
-        domain: "codaptive.online",
+        domain: "billing.credsmart.online",
       })
-    ).rejects.toThrow(/reserved for the Codaptive Platform/i);
+    ).rejects.toThrow(/reserved for the CredSmart Platform/i);
 
     await expect(
       domainVerificationService.configureDomain({
@@ -246,27 +246,29 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
     expect(himgiriVerify.status).toBe("verified");
   });
 
-  it("renders Codaptive platform on codaptive.online, isolates custom domains with zero Himgiri bleed, and preserves Himgiri on its Vercel URL", async () => {
+  it("renders CredSmart branding & promotion on billing.credsmart.online, isolates custom domains with zero bleed, and preserves Himgiri on its Vercel URL", async () => {
     // Pollute active snapshot with Himgiri defaults first to confirm custom domains never inherit stale cache
     writeActiveBrandSnapshot(createDefaultBrandingPreset(), "stale-himgiri");
 
-    // 1) codaptive.online shows Codaptive Biller + Request Store Access CTA (never Himgiri / B2B Invite Signup)
-    setMockLocation("codaptive.online", "/auth");
-    const codaptiveAuth = render(
+    // 1) billing.credsmart.online shows CredSmart Billing logo, promotion & Request Store Access CTA (never Himgiri / B2B Invite Signup)
+    setMockLocation("billing.credsmart.online", "/auth");
+    const credsmartAuth = render(
       <MemoryRouter initialEntries={["/auth"]}>
         <Auth />
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(within(codaptiveAuth.container).getByText("Codaptive Biller")).toBeInTheDocument();
-      expect(within(codaptiveAuth.container).getByText("Codaptive Platform Access")).toBeInTheDocument();
+      expect(within(credsmartAuth.container).getByText("CredSmart Billing")).toBeInTheDocument();
+      expect(within(credsmartAuth.container).getByText("CredSmart Platform Access")).toBeInTheDocument();
+      expect(within(credsmartAuth.container).getByAltText("CredSmart Billing")).toBeInTheDocument();
+      expect(within(credsmartAuth.container).getByText(/Get Your Store on CredSmart by CredAlert/i)).toBeInTheDocument();
       expect(
-        within(codaptiveAuth.container).getByRole("link", { name: /request store access/i })
+        within(credsmartAuth.container).getByRole("link", { name: /request store access/i })
       ).toHaveAttribute("href", "/request-access");
-      expect(within(codaptiveAuth.container).queryByText("Himgiri Ladders")).not.toBeInTheDocument();
-      expect(within(codaptiveAuth.container).queryByText(/B2B Invite Signup/i)).not.toBeInTheDocument();
+      expect(within(credsmartAuth.container).queryByText("Himgiri Ladders")).not.toBeInTheDocument();
+      expect(within(credsmartAuth.container).queryByText(/B2B Invite Signup/i)).not.toBeInTheDocument();
     });
-    codaptiveAuth.unmount();
+    credsmartAuth.unmount();
 
     // 2) Provision a custom store with its own domain & scratch branding
     const customStore = await usersService.createStoreOwner({
@@ -304,7 +306,7 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
       expect(within(customAuth.container).getByText("Kaveri Smart Billing")).toBeInTheDocument();
       expect(within(customAuth.container).getByText("Kaveri Portal Login")).toBeInTheDocument();
       expect(within(customAuth.container).queryByText("Himgiri Biller")).not.toBeInTheDocument();
-      expect(within(customAuth.container).queryByText("Codaptive Biller")).not.toBeInTheDocument();
+      expect(within(customAuth.container).queryByText("CredSmart Billing")).not.toBeInTheDocument();
       expect(within(customAuth.container).queryByText(/B2B Invite Signup/i)).not.toBeInTheDocument();
     });
     customAuth.unmount();
@@ -366,13 +368,16 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
     expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it("lets businesses submit Request Store Access on codaptive.online and lets Tool Owner approve or reject them cleanly", async () => {
-    setMockLocation("codaptive.online", "/request-access");
+  it("lets businesses submit Request Store Access on billing.credsmart.online with CredSmart promo and lets Tool Owner approve or reject them cleanly", async () => {
+    setMockLocation("billing.credsmart.online", "/request-access");
     const reqPage = render(
       <MemoryRouter initialEntries={["/request-access"]}>
         <RequestStoreAccess />
       </MemoryRouter>
     );
+
+    expect(screen.getByText(/Why Launch Your Store on CredSmart by CredAlert/i)).toBeInTheDocument();
+    expect(screen.getByAltText("CredSmart Billing")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/owner full name/i), {
       target: { value: "Rajesh Verma" },
@@ -408,7 +413,7 @@ describe("Codaptive Platform Split, Custom Domain Isolation & Tool Owner Approva
     });
 
     // Open Tool Owner Store Owners console
-    setMockLocation("codaptive.online", "/store-owners");
+    setMockLocation("billing.credsmart.online", "/store-owners");
     render(
       <MemoryRouter>
         <StoreOwnerManagementSection />

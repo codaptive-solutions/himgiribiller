@@ -1,7 +1,8 @@
 -- =============================================================================
--- HIMGIRI BILLER -> CODAPTIVE PLATFORM MIGRATION 015
--- 1) Keeps codaptive.online as neutral Platform Admin host and binds
---    himgiribiller-ochre.vercel.app strictly to the Himgiri Store.
+-- HIMGIRI BILLER -> CREDSMART PLATFORM MIGRATION 015
+-- 1) Reserves billing.credsmart.online (and CredSmart / Codaptive platform hosts)
+--    for the CredSmart Platform Admin Portal and binds himgiribiller-ochre.vercel.app
+--    exclusively to the Himgiri Store.
 -- 2) Adds public.store_access_requests + submit_store_access_request RPC
 --    with Tool Owner approval workflow & RLS isolation.
 -- =============================================================================
@@ -13,6 +14,9 @@ SET
   custom_domain_status = 'unconfigured',
   updated_at = now()
 WHERE lower(btrim(COALESCE(custom_domain, ''))) IN (
+  'billing.credsmart.online',
+  'credsmart.online',
+  'www.credsmart.online',
   'codaptive.online',
   'www.codaptive.online',
   'admin.codaptive.online',
@@ -161,6 +165,9 @@ BEGIN
 
   IF v_domain <> '' THEN
     IF v_domain IN (
+      'billing.credsmart.online',
+      'credsmart.online',
+      'www.credsmart.online',
       'codaptive.online',
       'admin.codaptive.online',
       'app.codaptive.online',
@@ -168,7 +175,7 @@ BEGIN
       'localhost',
       '127.0.0.1'
     ) THEN
-      RAISE EXCEPTION 'Domain "%" is reserved by the platform.', v_domain;
+      RAISE EXCEPTION 'Domain "%" is reserved by the CredSmart platform.', v_domain;
     END IF;
 
     IF EXISTS (

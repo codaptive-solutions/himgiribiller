@@ -40,7 +40,7 @@ interface StoreAccessRequestsPanelProps {
 
 function generateInitialPassword(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  let out = "Codaptive#";
+  let out = "CredSmart#";
   for (let i = 0; i < 6; i++) {
     out += chars[Math.floor(Math.random() * chars.length)];
   }
@@ -180,7 +180,7 @@ export function StoreAccessRequestsPanel({ onApproved }: StoreAccessRequestsPane
             <CardDescription className="text-xs">
               Review applications submitted from{" "}
               <span className="font-mono text-foreground">{PLATFORM_METADATA.domain}/request-access</span>{" "}
-              and provision isolated Store Owners with custom branding &amp; domains.
+              and provision isolated {PLATFORM_METADATA.name} Store Owners with custom branding &amp; domains.
             </CardDescription>
           </div>
           <Button

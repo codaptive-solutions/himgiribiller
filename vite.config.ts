@@ -28,11 +28,11 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "icons/*.svg"],
       manifest: {
-        name: "Codaptive Biller — Multi-Store GST Invoicing",
-        short_name: "Codaptive Biller",
+        name: "CredSmart Billing — POS & Invoicing Billbook by CredAlert",
+        short_name: "CredSmart",
         description:
-          "Multi-Store GST Invoicing, Custom Brand Portals & Wholesale Billing Platform on codaptive.online.",
-        theme_color: "#2563eb",
+          "CredSmart POS & Invoicing Billbook by CredAlert — Multi-Store GST Invoicing & Custom Brand Portals on billing.credsmart.online.",
+        theme_color: "#1d4ed8",
         background_color: "#f8f9fa",
         display: "standalone",
         orientation: "portrait",

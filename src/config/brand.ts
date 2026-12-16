@@ -1,6 +1,9 @@
 export const HIMGIRI_VERCEL_HOST = "himgiribiller-ochre.vercel.app";
 
 export const PLATFORM_HOSTS = [
+  "billing.credsmart.online",
+  "credsmart.online",
+  "www.credsmart.online",
   "codaptive.online",
   "www.codaptive.online",
   "admin.codaptive.online",
@@ -11,16 +14,18 @@ export const PLATFORM_HOSTS = [
 ] as const;
 
 export const PLATFORM_METADATA = {
-  domain: "codaptive.online",
-  name: "Codaptive",
-  appName: "Codaptive Biller",
-  legalName: "Codaptive Platforms",
-  tagline: "Multi-Store GST Invoicing & Wholesale Billing Platform",
-  shortName: "Codaptive",
-  monogram: "CO",
-  accentHex: "#2563eb",
-  supportEmail: "support@codaptive.online",
-  websiteUrl: "https://codaptive.online",
+  domain: "billing.credsmart.online",
+  name: "CredSmart",
+  appName: "CredSmart Billing",
+  legalName: "CredSmart by CredAlert",
+  tagline: "POS & Invoicing Billbook by CredAlert",
+  shortName: "CredSmart",
+  monogram: "CS",
+  accentHex: "#1d4ed8",
+  secondaryHex: "#f97316",
+  supportEmail: "support@credsmart.online",
+  websiteUrl: "https://credsmart.online",
+  portalUrl: "https://billing.credsmart.online",
 } as const;
 
 export const STORE_METADATA = {
@@ -154,18 +159,18 @@ export function createPlatformDefaultBrandingPreset(): BrandingSettingsValue {
     logo_url: "",
     favicon_url: "",
     tagline: PLATFORM_METADATA.tagline,
-    badge_text: "Platform",
+    badge_text: "by CredAlert",
     monogram: PLATFORM_METADATA.monogram,
     use_monogram_when_no_logo: true,
     show_badge: true,
     show_tagline: true,
-    document_title: `${PLATFORM_METADATA.appName} — Multi-Store GST Invoicing Platform`,
-    auth_heading: "Codaptive Platform Access",
-    auth_subheading: "Sign in to manage stores on codaptive.online or apply for access.",
+    document_title: `${PLATFORM_METADATA.appName} — ${PLATFORM_METADATA.tagline}`,
+    auth_heading: "CredSmart Platform Access",
+    auth_subheading: `Sign in to manage stores on ${PLATFORM_METADATA.domain} or apply for your own store portal.`,
     whatsapp_footer: "",
     support_email: PLATFORM_METADATA.supportEmail,
     support_phone: "",
-    website: PLATFORM_METADATA.websiteUrl,
+    website: PLATFORM_METADATA.portalUrl,
     is_custom_scratch: false,
   };
 }

@@ -242,7 +242,7 @@ export const domainVerificationService = {
 
     if ((PLATFORM_HOSTS as readonly string[]).includes(cleanDomain)) {
       throw new Error(
-        `"${cleanDomain}" is reserved for the Codaptive Platform Admin Portal.`
+        `"${cleanDomain}" is reserved for the CredSmart Platform Admin Portal.`
       );
     }
 
@@ -367,7 +367,7 @@ export const domainVerificationService = {
     }
 
     if ((PLATFORM_HOSTS as readonly string[]).includes(cleanDomain)) {
-      throw new Error(`"${cleanDomain}" is reserved for the Codaptive Platform Admin Portal.`);
+      throw new Error(`"${cleanDomain}" is reserved for the CredSmart Platform Admin Portal.`);
     }
 
     const token = (params.verificationToken || "").trim() || generateDomainVerificationToken();

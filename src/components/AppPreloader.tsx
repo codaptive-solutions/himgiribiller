@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useBrandingSettings } from "@/hooks/useStoreSettings";
 import { useOrganization } from "@/hooks/useOrganization";
 import Logo from "@/assets/logo.svg";
+import CredSmartLogo from "@/assets/credsmart-logo.jpg";
 import {
   createPlatformDefaultBrandingPreset,
   createStoreDefaultBrandingPreset,
@@ -101,7 +102,9 @@ export const AppPreloader = ({ children }: AppPreloaderProps) => {
     const appTagline =
       resolvedBrand.tagline ??
       (resolvedBrand.is_custom_scratch ? "" : platformFallback.tagline);
+    const isPlatformSplash = !orgId && portalMode.mode === "platform";
     const showMonogram =
+      !isPlatformSplash &&
       (Boolean(resolvedBrand.use_monogram_when_no_logo) || !resolvedBrand.logo_url) &&
       resolvedBrand.store_name !== "Himgiri Biller";
     const initials = (resolvedBrand.monogram || getBrandInitials(appTitle))
@@ -114,6 +117,14 @@ export const AppPreloader = ({ children }: AppPreloaderProps) => {
           {showMonogram ? (
             <div className="w-20 h-20 rounded-2xl bg-primary text-primary-foreground shadow-elevation-2 flex items-center justify-center animate-pulse text-2xl font-black">
               {initials}
+            </div>
+          ) : isPlatformSplash ? (
+            <div className="rounded-2xl bg-white border border-border/60 px-5 py-3 shadow-elevation-2 flex items-center justify-center animate-pulse">
+              <img
+                src={CredSmartLogo}
+                alt={appTitle}
+                className="h-14 sm:h-16 w-auto object-contain"
+              />
             </div>
           ) : (
             <div className="w-28 h-20 rounded-2xl bg-white border border-border/60 p-2 shadow-elevation-2 flex items-center justify-center animate-pulse">

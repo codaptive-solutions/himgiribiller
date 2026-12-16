@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BrandLogo } from "@/components/common/BrandLogo";
+import CredSmartLogo from "@/assets/credsmart-logo.jpg";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 
 export default function RequestStoreAccess() {
-  const platformBrand = createPlatformDefaultBrandingPreset();
+  const _platformBrand = createPlatformDefaultBrandingPreset();
 
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
@@ -109,18 +109,20 @@ export default function RequestStoreAccess() {
     <div className="min-h-screen bg-background py-8 px-4 flex flex-col items-center">
       <div className="w-full max-w-2xl space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-col items-start gap-1">
-            <BrandLogo
-              size="md"
-              customName={platformBrand.store_name}
-              customLogoUrl=""
-              customTagline={platformBrand.tagline}
-              badgeText={platformBrand.badge_text}
-              showBadge
-              showTagline
-              useMonogramOnly
-              monogramText={platformBrand.monogram}
-            />
+          <div className="flex flex-col items-start gap-1.5">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl border border-border/60 bg-white px-3 py-1.5 shadow-sm">
+                <img
+                  src={CredSmartLogo}
+                  alt={PLATFORM_METADATA.appName}
+                  className="h-9 sm:h-11 w-auto object-contain"
+                />
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">{PLATFORM_METADATA.appName}</p>
+                <p className="text-[11px] text-muted-foreground">{_platformBrand.tagline}</p>
+              </div>
+            </div>
             <span className="text-[11px] text-muted-foreground">
               Official Store Onboarding Portal •{" "}
               <span className="font-mono font-medium text-foreground">{PLATFORM_METADATA.domain}</span>
@@ -134,6 +136,41 @@ export default function RequestStoreAccess() {
             </Link>
           </Button>
         </div>
+
+        {!submittedRequest && (
+          <Card className="border-primary/25 bg-gradient-to-r from-primary/[0.05] via-background to-orange-500/[0.05]">
+            <CardContent className="p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs sm:text-sm font-black text-foreground flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-primary" />
+                  Why Launch Your Store on {PLATFORM_METADATA.legalName}?
+                </p>
+                <a
+                  href={PLATFORM_METADATA.websiteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] font-semibold text-primary hover:underline"
+                >
+                  credsmart.online
+                </a>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-muted-foreground">
+                <div className="rounded-lg border border-border/60 bg-background/80 p-2.5">
+                  <p className="font-bold text-foreground">100% Own Store Brand</p>
+                  <p>Connect your domain (billing.yourshop.com) with zero third-party brand bleed.</p>
+                </div>
+                <div className="rounded-lg border border-border/60 bg-background/80 p-2.5">
+                  <p className="font-bold text-foreground">GST, E-Way &amp; Bulk Tools</p>
+                  <p>Tax invoices, GSTR reports, NIC JSON, plus fast Excel &amp; PDF import/export.</p>
+                </div>
+                <div className="rounded-lg border border-border/60 bg-background/80 p-2.5">
+                  <p className="font-bold text-foreground">Tool Owner Approved</p>
+                  <p>Dedicated Store Owner login &amp; verified DNS onboarding support.</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {submittedRequest ? (
           <Card className="shadow-elevation-2 border-emerald-500/30">
@@ -404,6 +441,20 @@ export default function RequestStoreAccess() {
             </CardContent>
           </Card>
         )}
+
+        <div className="text-center text-[11px] text-muted-foreground pt-2">
+          Powered by{" "}
+          <a
+            href={PLATFORM_METADATA.websiteUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-foreground hover:text-primary hover:underline"
+          >
+            {PLATFORM_METADATA.legalName}
+          </a>{" "}
+          • Admin Portal at{" "}
+          <span className="font-mono">{PLATFORM_METADATA.domain}</span>
+        </div>
       </div>
     </div>
   );

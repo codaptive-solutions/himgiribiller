@@ -119,7 +119,7 @@ export const ThemeManager = ({
       } else if (org && isHimgiriOrganization(org)) {
         document.title = `${STORE_METADATA.appName} — ${STORE_METADATA.name} GST Invoicing & B2B Network`;
       } else {
-        document.title = `${PLATFORM_METADATA.appName} — Multi-Store GST Invoicing Platform`;
+        document.title = `${PLATFORM_METADATA.appName} — ${PLATFORM_METADATA.tagline}`;
       }
 
       const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

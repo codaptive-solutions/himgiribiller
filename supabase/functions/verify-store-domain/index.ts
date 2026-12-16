@@ -219,6 +219,9 @@ serve(async (req) => {
       }
 
       const PLATFORM_RESERVED = [
+        "billing.credsmart.online",
+        "credsmart.online",
+        "www.credsmart.online",
         "codaptive.online",
         "www.codaptive.online",
         "admin.codaptive.online",
@@ -226,7 +229,7 @@ serve(async (req) => {
       ];
       if (PLATFORM_RESERVED.includes(domain)) {
         return json(
-          { error: `"${domain}" is reserved for the Codaptive Platform Admin Portal.` },
+          { error: `"${domain}" is reserved for the CredSmart Platform Admin Portal.` },
           400
         );
       }

@@ -210,6 +210,9 @@ async function buildStoreOwnerDirectory(adminClient: any) {
 }
 
 const PLATFORM_RESERVED_HOSTS = new Set([
+  "billing.credsmart.online",
+  "credsmart.online",
+  "www.credsmart.online",
   "codaptive.online",
   "www.codaptive.online",
   "admin.codaptive.online",
@@ -294,7 +297,7 @@ async function provisionStoreAndOwner(
     if (requestedDomain && PLATFORM_RESERVED_HOSTS.has(requestedDomain)) {
       return {
         status: 400,
-        error: `Domain "${requestedDomain}" is reserved for the Codaptive Platform.`,
+        error: `Domain "${requestedDomain}" is reserved for the CredSmart Platform Admin Portal.`,
       };
     }
 
