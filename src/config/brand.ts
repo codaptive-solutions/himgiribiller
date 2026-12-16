@@ -44,19 +44,185 @@ export const COLOR_SCHEMES = [
 
 export type ColorSchemeId = (typeof COLOR_SCHEMES)[number]["id"];
 
+export type BrandFontPreset = "inter" | "roboto" | "poppins" | "system";
+
+export const BRAND_FONT_OPTIONS: Array<{ id: BrandFontPreset; label: string; cssStack: string }> = [
+  { id: "inter", label: "Inter Clean", cssStack: '"Inter", "Roboto", sans-serif' },
+  { id: "roboto", label: "Roboto Crisp", cssStack: '"Roboto", "Inter", sans-serif' },
+  { id: "poppins", label: "Modern Rounded", cssStack: '"Poppins", "Inter", system-ui, sans-serif' },
+  { id: "system", label: "Native System", cssStack: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
+];
+
 export interface BrandingSettingsValue {
   store_name: string;
+  legal_name?: string;
   logo_url?: string;
+  favicon_url?: string;
   tagline: string;
+  badge_text?: string;
+  monogram?: string;
+  use_monogram_when_no_logo?: boolean;
+  show_badge?: boolean;
+  show_tagline?: boolean;
+  document_title?: string;
+  auth_heading?: string;
+  auth_subheading?: string;
+  whatsapp_footer?: string;
+  support_email?: string;
+  support_phone?: string;
+  website?: string;
+  is_custom_scratch?: boolean;
 }
 
 export interface ThemeSettingsValue {
-  color_scheme: ColorSchemeId | string;
+  color_scheme: ColorSchemeId | "custom" | string;
+  custom_primary_hex?: string;
   radius: number;
+  font_family?: BrandFontPreset;
 }
 
 export interface WatermarkSettingsValue {
   enabled: boolean;
   text: string;
   opacity: number;
+}
+
+const ACTIVE_BRAND_SNAPSHOT_KEY = "himgiri_biller_active_brand_snapshot";
+
+export function getBrandInitials(name?: string | null): string {
+  const cleaned = (name || "").trim();
+  if (!cleaned) return "MB";
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0] || ""}${words[1][0] || ""}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}
+
+export function createDefaultBrandingPreset(): BrandingSettingsValue {
+  return {
+    store_name: STORE_METADATA.appName,
+    legal_name: STORE_METADATA.legalName,
+    logo_url: "",
+    favicon_url: "",
+    tagline: STORE_METADATA.motto,
+    badge_text: "Biller",
+    monogram: "HB",
+    use_monogram_when_no_logo: false,
+    show_badge: true,
+    show_tagline: true,
+    document_title: `${STORE_METADATA.appName} — ${STORE_METADATA.name} GST Invoicing & B2B Network`,
+    auth_heading: "Biller & B2B Network Access",
+    auth_subheading: `Sign in as ${STORE_METADATA.name} Admin or register as a B2B Partner using an Invite Key.`,
+    whatsapp_footer: "",
+    support_email: STORE_METADATA.email,
+    support_phone: STORE_METADATA.phone,
+    website: "",
+    is_custom_scratch: false,
+  };
+}
+
+export function createBlankBrandingPreset(storeName = ""): BrandingSettingsValue {
+  const cleanName = storeName.trim();
+  return {
+    store_name: cleanName,
+    legal_name: "",
+    logo_url: "",
+    favicon_url: "",
+    tagline: "",
+    badge_text: "",
+    monogram: getBrandInitials(cleanName || "Brand"),
+    use_monogram_when_no_logo: true,
+    show_badge: false,
+    show_tagline: false,
+    document_title: cleanName ? `${cleanName} — Billing & Invoicing` : "Custom Billing Suite",
+    auth_heading: cleanName ? `${cleanName} Sign In` : "Sign In to Workspace",
+    auth_subheading: "Sign in with your account credentials or register with a partner invite key.",
+    whatsapp_footer: "",
+    support_email: "",
+    support_phone: "",
+    website: "",
+    is_custom_scratch: true,
+  };
+}
+
+export function normalizeHexColor(hex?: string | null): string | null {
+  const raw = (hex || "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+    const [, r, g, b] = raw;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return null;
+}
+
+export function hexToHslTriplet(hex: string): string | null {
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return null;
+  const r = parseInt(normalized.slice(1, 3), 16) / 255;
+  const g = parseInt(normalized.slice(3, 5), 16) / 255;
+  const b = parseInt(normalized.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      case b:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  return `${(h * 360).toFixed(1)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%`;
+}
+
+export function getContrastForegroundHsl(hex: string): string {
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return "0 0% 100%";
+  const r = parseInt(normalized.slice(1, 3), 16);
+  const g = parseInt(normalized.slice(3, 5), 16);
+  const b = parseInt(normalized.slice(5, 7), 16);
+  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+  return yiq >= 165 ? "222.2 47.4% 11.2%" : "0 0% 100%";
+}
+
+export function writeActiveBrandSnapshot(snapshot: Partial<BrandingSettingsValue>) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(ACTIVE_BRAND_SNAPSHOT_KEY, JSON.stringify(snapshot));
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("himgiri_brand_updated", { detail: snapshot }));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function readActiveBrandSnapshot(): BrandingSettingsValue {
+  const fallback = createDefaultBrandingPreset();
+  try {
+    if (typeof localStorage === "undefined") return fallback;
+    const raw = localStorage.getItem(ACTIVE_BRAND_SNAPSHOT_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      return { ...fallback, ...parsed };
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
 }

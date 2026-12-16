@@ -6,13 +6,20 @@ import { STORE_METADATA } from "@/config/brand";
 export const ACTIVE_ORG_KEY = "himgiri_biller_active_org_id";
 export const REGISTERED_ORGS_CACHE_KEY = "himgiri_biller_registered_orgs_cache";
 
-export type OrgRole = "store_owner" | "admin" | "manager" | "accountant" | "b2b_partner";
+export type OrgRole =
+  | "tool_owner"
+  | "store_owner"
+  | "admin"
+  | "manager"
+  | "accountant"
+  | "b2b_partner";
 
 export interface OrgData {
   id: string;
   name: string;
   legal_name?: string;
   address: string;
+  city?: string;
   phone: string;
   email: string;
   gstin: string;
@@ -37,12 +44,17 @@ interface OrgContextValue {
   orgId: string | null;
   organizations: OrgData[];
   userRole: OrgRole | null;
+  isToolOwner: boolean;
   isPrimarySeller: boolean;
   isAdminOrManager: boolean;
   loading: boolean;
   refresh: () => Promise<void>;
   switchOrganization: (id: string) => Promise<void>;
-  createOrganization: (input: Partial<OrgData> & { name: string }) => Promise<OrgData | null>;
+  createOrganization: (
+    input: Partial<OrgData> & { name: string },
+    initialRole?: OrgRole
+  ) => Promise<OrgData | null>;
+  updateOrganization: (id: string, patch: Partial<OrgData>) => Promise<OrgData | null>;
 }
 
 const OrgContext = createContext<OrgContextValue>({
@@ -50,20 +62,26 @@ const OrgContext = createContext<OrgContextValue>({
   orgId: null,
   organizations: [],
   userRole: null,
+  isToolOwner: false,
   isPrimarySeller: false,
   isAdminOrManager: false,
   loading: true,
   refresh: async () => {},
   switchOrganization: async () => {},
   createOrganization: async () => null,
+  updateOrganization: async () => null,
 });
 
-function cacheOrgRegistry(orgs: OrgData[]) {
+export function saveLocalOrgRegistry(orgs: OrgData[]) {
   try {
     localStorage.setItem(REGISTERED_ORGS_CACHE_KEY, JSON.stringify(orgs));
   } catch {
     // ignore
   }
+}
+
+function cacheOrgRegistry(orgs: OrgData[]) {
+  saveLocalOrgRegistry(orgs);
 }
 
 export function getLocalOrgRegistry(): OrgData[] {
@@ -131,6 +149,25 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const holdsToolOwner = Object.values(nextRoleMap).includes("tool_owner");
+      if (holdsToolOwner) {
+        const { data: allOrgs } = await supabase
+          .from("organizations")
+          .select("*")
+          .order("created_at", { ascending: true });
+        if (Array.isArray(allOrgs) && allOrgs.length > 0) {
+          const seen = new Set(list.map((item) => item.id));
+          for (const extraOrg of allOrgs as OrgData[]) {
+            if (!seen.has(extraOrg.id)) {
+              list.push(extraOrg);
+            }
+            if (!nextRoleMap[extraOrg.id]) {
+              nextRoleMap[extraOrg.id] = "tool_owner";
+            }
+          }
+        }
+      }
+
       setOrganizations(list);
       setRoleMap(nextRoleMap);
       cacheOrgRegistry(list);
@@ -153,14 +190,17 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   }, [loadOrganizations]);
 
   const switchOrganization = async (id: string) => {
-    const next = organizations.find((o) => o.id === id);
+    const next = organizations.find((o) => o.id === id) || getLocalOrgRegistry().find((o) => o.id === id);
     if (!next) return;
     setOrg(next);
     localStorage.setItem(ACTIVE_ORG_KEY, next.id);
     window.dispatchEvent(new CustomEvent("himgiri_org_changed", { detail: { orgId: next.id } }));
   };
 
-  const createOrganization = async (input: Partial<OrgData> & { name: string }) => {
+  const createOrganization = async (
+    input: Partial<OrgData> & { name: string },
+    initialRole: OrgRole = "store_owner"
+  ) => {
     if (!user) return null;
     const gstin = (input.gstin || "").trim().toUpperCase();
     const stateCode =
@@ -180,6 +220,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         state: input.state || STORE_METADATA.stateName,
         state_code: stateCode,
         pincode: input.pincode || "",
+        logo_url: input.logo_url || "",
         invoice_prefix: input.invoice_prefix || "INV",
         tax_rate: input.tax_rate ?? STORE_METADATA.defaultGstRate,
         business_type: input.business_type || "Wholesale Hardware & Ladders",
@@ -196,7 +237,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     const { error: memErr } = await supabase.from("organization_memberships").insert({
       user_id: user.id,
       org_id: created.id,
-      role: "store_owner",
+      role: initialRole,
       is_active: true,
     });
 
@@ -207,10 +248,71 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     return created as OrgData;
   };
 
+  const updateOrganization = async (id: string, patch: Partial<OrgData>): Promise<OrgData | null> => {
+    if (!id) return null;
+    const allowedPatch: Record<string, unknown> = {
+      ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.legal_name !== undefined ? { legal_name: patch.legal_name.trim() } : {}),
+      ...(patch.gstin !== undefined ? { gstin: patch.gstin.trim().toUpperCase() } : {}),
+      ...(patch.pan !== undefined ? { pan: patch.pan.trim().toUpperCase() } : {}),
+      ...(patch.phone !== undefined ? { phone: patch.phone.trim() } : {}),
+      ...(patch.email !== undefined ? { email: patch.email.trim() } : {}),
+      ...(patch.address !== undefined ? { address: patch.address.trim() } : {}),
+      ...(patch.city !== undefined ? { city: patch.city.trim() } : {}),
+      ...(patch.state !== undefined ? { state: patch.state.trim() } : {}),
+      ...(patch.state_code !== undefined ? { state_code: patch.state_code.trim() } : {}),
+      ...(patch.pincode !== undefined ? { pincode: patch.pincode.trim() } : {}),
+      ...(patch.logo_url !== undefined ? { logo_url: patch.logo_url } : {}),
+      ...(patch.invoice_prefix !== undefined ? { invoice_prefix: patch.invoice_prefix.trim().toUpperCase() || "INV" } : {}),
+      ...(patch.tax_rate !== undefined ? { tax_rate: Number(patch.tax_rate) } : {}),
+      ...(patch.business_type !== undefined ? { business_type: patch.business_type.trim() } : {}),
+      ...(patch.bank_name !== undefined ? { bank_name: patch.bank_name.trim() } : {}),
+      ...(patch.account_number !== undefined ? { account_number: patch.account_number.trim() } : {}),
+      ...(patch.ifsc !== undefined ? { ifsc: patch.ifsc.trim().toUpperCase() } : {}),
+      ...(patch.account_holder !== undefined ? { account_holder: patch.account_holder.trim() } : {}),
+      ...(patch.upi_id !== undefined ? { upi_id: patch.upi_id.trim() } : {}),
+      updated_at: new Date().toISOString(),
+    };
+
+    let updatedOrg: OrgData | null = null;
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from("organizations")
+        .update(allowedPatch)
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (error) {
+        throw new Error(error.message);
+      }
+      updatedOrg = data as OrgData;
+    }
+
+    const applyUpdate = (item: OrgData): OrgData =>
+      item.id === id ? (updatedOrg || { ...item, ...patch }) : item;
+
+    setOrganizations((prev) => {
+      const next = prev.map(applyUpdate);
+      cacheOrgRegistry(next);
+      return next;
+    });
+    setOrg((prev) => (prev && prev.id === id ? applyUpdate(prev) : prev));
+    const localRegs = getLocalOrgRegistry();
+    if (localRegs.some((r) => r.id === id)) {
+      cacheOrgRegistry(localRegs.map(applyUpdate));
+    }
+    return updatedOrg || (org?.id === id ? { ...org, ...patch } : null);
+  };
+
   const userRole = org ? roleMap[org.id] || null : null;
+  const isToolOwner =
+    userRole === "tool_owner" || Object.values(roleMap).includes("tool_owner");
   const isPrimarySeller = Boolean(org?.is_primary_seller);
   const isAdminOrManager =
-    userRole === "store_owner" || userRole === "admin" || userRole === "manager";
+    userRole === "tool_owner" ||
+    userRole === "store_owner" ||
+    userRole === "admin" ||
+    userRole === "manager";
 
   return (
     <OrgContext.Provider
@@ -219,12 +321,14 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         orgId: org?.id || null,
         organizations,
         userRole,
+        isToolOwner,
         isPrimarySeller,
         isAdminOrManager,
         loading,
         refresh: loadOrganizations,
         switchOrganization,
         createOrganization,
+        updateOrganization,
       }}
     >
       {children}

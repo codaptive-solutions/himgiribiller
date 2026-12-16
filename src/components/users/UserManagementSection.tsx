@@ -158,7 +158,9 @@ export function UserManagementSection({
     const activeCount = users.filter((u) => u.isActive).length;
     const ownerCount = users.filter((u) => u.isActive && u.role === "store_owner").length;
     const adminOrMgrCount = users.filter(
-      (u) => u.isActive && ["store_owner", "admin", "manager"].includes(u.role)
+      (u) =>
+        u.isActive &&
+        ["tool_owner", "store_owner", "admin", "manager"].includes(u.role)
     ).length;
     return { total: users.length, activeCount, ownerCount, adminOrMgrCount };
   }, [users]);
@@ -347,7 +349,13 @@ export function UserManagementSection({
                 const isSoleOwner = u.role === "store_owner" && u.isActive && stats.ownerCount <= 1;
                 const canModifyTarget =
                   canManage &&
-                  !(u.role === "store_owner" && userRole && userRole !== "store_owner");
+                  !(u.role === "tool_owner" && userRole && userRole !== "tool_owner") &&
+                  !(
+                    u.role === "store_owner" &&
+                    userRole &&
+                    userRole !== "store_owner" &&
+                    userRole !== "tool_owner"
+                  );
 
                 return (
                   <div

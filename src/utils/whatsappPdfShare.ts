@@ -1,8 +1,22 @@
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import type { BusinessDocument } from "@/types/documents";
-import { STORE_METADATA } from "@/config/brand";
+import { readActiveBrandSnapshot, STORE_METADATA } from "@/config/brand";
 import { numberToIndianRupees } from "@/utils/numberToWords";
+
+function getShareBrandIdentity() {
+  const brand = readActiveBrandSnapshot();
+  const isScratch = Boolean(brand.is_custom_scratch);
+  const name = brand.store_name?.trim() || (isScratch ? "Invoice" : STORE_METADATA.name);
+  const legal = brand.legal_name?.trim() || (isScratch ? "" : STORE_METADATA.legalName);
+  const gst = isScratch ? "" : STORE_METADATA.gstNumber;
+  const address = isScratch ? "" : STORE_METADATA.address;
+  const fileTag = name
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toUpperCase() || "INVOICE";
+  return { name, legal, gst, address, fileTag, footerNote: brand.whatsapp_footer?.trim() || "" };
+}
 
 export async function captureElementToA4PdfBlob(element: HTMLElement): Promise<Blob> {
   const captureId = `pdf-capture-${Date.now()}`;
@@ -96,12 +110,18 @@ export async function generateInvoicePdfBlob(
     }
   }
 
+  const shareBrand = getShareBrandIdentity();
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   pdf.setFontSize(16);
-  pdf.text(STORE_METADATA.name, 14, 18);
+  pdf.text(shareBrand.name, 14, 18);
   pdf.setFontSize(9);
-  pdf.text(`${STORE_METADATA.legalName} | GSTIN: ${STORE_METADATA.gstNumber}`, 14, 24);
-  pdf.text(STORE_METADATA.address, 14, 29);
+  const subParts = [shareBrand.legal, shareBrand.gst ? `GSTIN: ${shareBrand.gst}` : ""].filter(Boolean);
+  if (subParts.length > 0) {
+    pdf.text(subParts.join(" | "), 14, 24);
+  }
+  if (shareBrand.address) {
+    pdf.text(shareBrand.address, 14, 29);
+  }
 
   pdf.setFontSize(12);
   pdf.text(`Invoice: ${doc.documentNumber}`, 14, 40);
@@ -158,21 +178,25 @@ export async function generateInvoicePdfBlob(
 }
 
 export async function downloadInvoicePdf(doc: BusinessDocument, element?: HTMLElement | null) {
+  const shareBrand = getShareBrandIdentity();
   const blob = await generateInvoicePdfBlob(doc, element);
-  triggerBlobDownload(blob, `${doc.documentNumber}_HIMGIRI.pdf`);
+  triggerBlobDownload(blob, `${doc.documentNumber}_${shareBrand.fileTag}.pdf`);
 }
 
 export function shareInvoiceOnWhatsApp(doc: BusinessDocument) {
+  const shareBrand = getShareBrandIdentity();
   const phoneDigits = (doc.partyPhone || "").replace(/[^0-9]/g, "");
   const formattedPhone = phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits;
+  const headerLine = shareBrand.legal ? `${shareBrand.name} (${shareBrand.legal})` : shareBrand.name;
   const text = encodeURIComponent(
-    `*${STORE_METADATA.name} (${STORE_METADATA.legalName})*\n` +
+    `*${headerLine}*\n` +
       `Tax Invoice: *${doc.documentNumber}*\n` +
       `Date: ${doc.docDate}\n` +
       `Party: ${doc.partyName}\n` +
       `Taxable: ₹${doc.taxableTotal.toFixed(2)} | GST: ₹${doc.taxTotal.toFixed(2)}\n` +
       `*Grand Total: ₹${doc.grandTotal.toFixed(2)}*\n` +
-      `Status: ${doc.status.toUpperCase()}`
+      `Status: ${doc.status.toUpperCase()}` +
+      (shareBrand.footerNote ? `\n${shareBrand.footerNote}` : "")
   );
   const base = formattedPhone
     ? `https://wa.me/${formattedPhone}?text=${text}`

@@ -3,12 +3,21 @@ import {
   isSupabaseConfigured,
   supabase,
 } from "@/integrations/supabase/client";
-import type { OrgRole } from "@/hooks/useOrganization";
+import {
+  getLocalOrgRegistry,
+  saveLocalOrgRegistry,
+  type OrgData,
+  type OrgRole,
+} from "@/hooks/useOrganization";
+import { STORE_METADATA } from "@/config/brand";
 import { generateSafeUuid } from "@/lib/utils";
 import type {
   CreateOrgUserInput,
+  CreateStoreOwnerInput,
   OrgUserRecord,
+  StoreOwnerRecord,
   UpdateOrgUserInput,
+  UpdateStoreOwnerInput,
 } from "@/types/users";
 
 const LOCAL_USERS_PREFIX = "himgiri_biller_org_users_";
@@ -50,6 +59,17 @@ export function notifyOrgUsersChanged(orgId: string) {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("himgiri_org_users_changed", { detail: { orgId } }));
   }
+}
+
+export function notifyStoreOwnersChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("himgiri_store_owners_changed"));
+  }
+}
+
+export interface StoreOwnerDirectory {
+  stores: OrgData[];
+  storeOwners: StoreOwnerRecord[];
 }
 
 async function parseInvokeFailure(
@@ -529,5 +549,467 @@ export const usersService = {
     }
 
     notifyOrgUsersChanged(orgId);
+  },
+
+  async listStoreOwners(actor?: ActorUserContext): Promise<StoreOwnerDirectory> {
+    if (!isSupabaseConfigured || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      const stores = getLocalOrgRegistry();
+      const seenKeys = new Set<string>();
+      const storeOwners: StoreOwnerRecord[] = [];
+      for (const store of stores) {
+        const users = getLocalUsers(store.id);
+        for (const u of users) {
+          if (u.role === "store_owner") {
+            const k = `${store.id}:${u.userId}`;
+            if (!seenKeys.has(k)) {
+              seenKeys.add(k);
+              storeOwners.push({
+                membershipId: u.membershipId,
+                userId: u.userId,
+                orgId: store.id,
+                storeName: store.name,
+                storeLegalName: store.legal_name,
+                storeGstin: store.gstin,
+                storePhone: store.phone,
+                storeIsPrimarySeller: store.is_primary_seller,
+                fullName: u.fullName,
+                email: u.email,
+                phone: u.phone,
+                role: "store_owner",
+                isActive: u.isActive,
+                approvalStatus: u.approvalStatus,
+                createdAt: u.createdAt,
+                lastSignInAt: u.lastSignInAt,
+                isLocalOnly: u.isLocalOnly,
+              });
+            }
+          }
+        }
+      }
+      if (actor?.userId && actor.role === "store_owner" && stores[0]) {
+        const firstStore = stores[0];
+        const k = `${firstStore.id}:${actor.userId}`;
+        if (!seenKeys.has(k)) {
+          storeOwners.push({
+            membershipId: `local-mem-${actor.userId}`,
+            userId: actor.userId,
+            orgId: firstStore.id,
+            storeName: firstStore.name,
+            storeLegalName: firstStore.legal_name,
+            storeGstin: firstStore.gstin,
+            storePhone: firstStore.phone,
+            storeIsPrimarySeller: firstStore.is_primary_seller,
+            fullName: (actor.fullName || "").trim() || "Store Owner",
+            email: (actor.email || "").trim(),
+            phone: (actor.phone || "").trim(),
+            role: "store_owner",
+            isActive: true,
+            approvalStatus: "approved",
+            createdAt: new Date().toISOString(),
+            isLocalOnly: true,
+          });
+        }
+      }
+      return { stores, storeOwners };
+    }
+
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-org-users", {
+      body: { action: "list_store_owners" },
+    });
+    if (!fnErr && fnData?.ok && Array.isArray(fnData.storeOwners)) {
+      return {
+        stores: (fnData.stores || []) as OrgData[],
+        storeOwners: fnData.storeOwners as StoreOwnerRecord[],
+      };
+    }
+    if (fnErr || fnData?.error) {
+      const parsed = await parseInvokeFailure(fnErr, fnData);
+      if (!parsed.unavailable) throw new Error(parsed.message);
+    }
+
+    // Fallback direct RLS query when migration 011 is applied
+    const [{ data: stores, error: storeErr }, { data: memberships, error: memErr }] =
+      await Promise.all([
+        supabase.from("organizations").select("*").order("created_at", { ascending: true }),
+        supabase
+          .from("organization_memberships")
+          .select("*")
+          .eq("role", "store_owner")
+          .order("created_at", { ascending: true }),
+      ]);
+    if (storeErr) throw new Error(storeErr.message);
+    if (memErr) throw new Error(memErr.message);
+
+    const storeMap = new Map<string, OrgData>();
+    for (const s of (stores || []) as OrgData[]) storeMap.set(s.id, s);
+
+    const userIds = Array.from(new Set((memberships || []).map((m: any) => m.user_id)));
+    const profileMap = new Map<string, any>();
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabase.from("profiles").select("*").in("user_id", userIds);
+      for (const p of profiles || []) profileMap.set(p.user_id, p);
+    }
+
+    const storeOwners: StoreOwnerRecord[] = (memberships || []).map((m: any) => {
+      const st = storeMap.get(m.org_id);
+      const prof = profileMap.get(m.user_id);
+      const email = String(prof?.email || "").trim();
+      return {
+        membershipId: m.id,
+        userId: m.user_id,
+        orgId: m.org_id,
+        storeName: st?.name || "Store",
+        storeLegalName: st?.legal_name,
+        storeGstin: st?.gstin,
+        storePhone: st?.phone,
+        storeIsPrimarySeller: Boolean(st?.is_primary_seller),
+        fullName: String(prof?.full_name || (email ? email.split("@")[0] : "Store Owner")).trim(),
+        email,
+        phone: String(prof?.phone || "").trim(),
+        role: "store_owner",
+        isActive: Boolean(m.is_active),
+        approvalStatus: prof?.approval_status || "approved",
+        createdAt: m.created_at,
+      };
+    });
+
+    return { stores: (stores || []) as OrgData[], storeOwners };
+  },
+
+  async createStoreOwner(
+    input: CreateStoreOwnerInput,
+    actor?: ActorUserContext
+  ): Promise<{ storeOwner: StoreOwnerRecord; attachedExisting?: boolean }> {
+    const ownerName = input.ownerName.trim();
+    const ownerEmail = normalizeEmail(input.ownerEmail);
+    const ownerPhone = (input.ownerPhone || "").trim();
+    const ownerPassword = input.ownerPassword || "";
+
+    if (!ownerName) throw new Error("Store Owner full name is required.");
+    if (!ownerEmail || !isValidEmail(ownerEmail)) {
+      throw new Error("Please enter a valid Store Owner email address.");
+    }
+    if (input.mode === "new_store" && !(input.storeName || "").trim()) {
+      throw new Error("Store / business name is required.");
+    }
+    if (input.mode === "existing_store" && !input.orgId) {
+      throw new Error("Please select a target store.");
+    }
+
+    if (!isSupabaseConfigured || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      if (ownerPassword.length < 6) {
+        throw new Error("Password must be at least 6 characters.");
+      }
+
+      const localStores = getLocalOrgRegistry();
+      let targetStore: OrgData | undefined;
+      if (input.mode === "new_store") {
+        const cleanStoreName = (input.storeName || "").trim();
+        const gstin = (input.storeGstin || "").trim().toUpperCase();
+        targetStore = {
+          id: `local-org-${generateSafeUuid()}`,
+          name: cleanStoreName,
+          legal_name: (input.storeLegalName || "").trim() || cleanStoreName,
+          gstin,
+          pan: gstin.length >= 12 ? gstin.slice(2, 12) : "",
+          phone: (input.storePhone || "").trim() || ownerPhone,
+          email: (input.storeEmail || "").trim() || ownerEmail,
+          address: (input.storeAddress || "").trim(),
+          state: (input.storeState || "").trim() || STORE_METADATA.stateName,
+          state_code:
+            (input.storeStateCode || "").trim() ||
+            (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : STORE_METADATA.stateCode),
+          invoice_prefix: "INV",
+          logo_url: "",
+          tax_rate: STORE_METADATA.defaultGstRate,
+          business_type: (input.businessType || "").trim() || "Wholesale & Retail",
+          is_primary_seller: Boolean(input.isPrimarySeller),
+        };
+        saveLocalOrgRegistry([...localStores, targetStore]);
+      } else {
+        targetStore = localStores.find((s) => s.id === input.orgId);
+        if (!targetStore) {
+          targetStore = {
+            id: input.orgId || `local-org-${generateSafeUuid()}`,
+            name: (input.storeName || "").trim() || "Store Workspace",
+            gstin: "",
+            pan: "",
+            phone: ownerPhone,
+            email: ownerEmail,
+            address: "",
+            state: STORE_METADATA.stateName,
+            state_code: STORE_METADATA.stateCode,
+            invoice_prefix: "INV",
+            logo_url: "",
+            tax_rate: STORE_METADATA.defaultGstRate,
+            business_type: "Wholesale & Retail",
+          };
+          saveLocalOrgRegistry([...localStores, targetStore]);
+        }
+      }
+
+      const existingUsers = getLocalUsers(targetStore.id);
+      if (existingUsers.some((u) => u.email.toLowerCase() === ownerEmail && u.isActive)) {
+        throw new Error("This email is already an active Store Owner or user for the selected store.");
+      }
+
+      const nowIso = new Date().toISOString();
+      const userId = `local-user-${generateSafeUuid()}`;
+      const membershipId = `local-mem-${generateSafeUuid()}`;
+
+      saveLocalUsers(targetStore.id, [
+        ...existingUsers,
+        {
+          membershipId,
+          userId,
+          orgId: targetStore.id,
+          fullName: ownerName,
+          email: ownerEmail,
+          phone: ownerPhone,
+          role: "store_owner",
+          isActive: true,
+          approvalStatus: "approved",
+          createdAt: nowIso,
+          isLocalOnly: true,
+        },
+      ]);
+
+      const storeOwner: StoreOwnerRecord = {
+        membershipId,
+        userId,
+        orgId: targetStore.id,
+        storeName: targetStore.name,
+        storeLegalName: targetStore.legal_name,
+        storeGstin: targetStore.gstin,
+        storePhone: targetStore.phone,
+        storeIsPrimarySeller: targetStore.is_primary_seller,
+        fullName: ownerName,
+        email: ownerEmail,
+        phone: ownerPhone,
+        role: "store_owner",
+        isActive: true,
+        approvalStatus: "approved",
+        createdAt: nowIso,
+        isLocalOnly: true,
+      };
+      notifyOrgUsersChanged(targetStore.id);
+      notifyStoreOwnersChanged();
+      return { storeOwner };
+    }
+
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-org-users", {
+      body: {
+        action: "create_store_owner",
+        ...input,
+      },
+    });
+    if (!fnErr && fnData?.ok && fnData.storeOwner) {
+      notifyOrgUsersChanged(fnData.storeOwner.orgId);
+      notifyStoreOwnersChanged();
+      return {
+        storeOwner: fnData.storeOwner as StoreOwnerRecord,
+        attachedExisting: Boolean(fnData.attachedExisting),
+      };
+    }
+    if (fnErr || fnData?.error) {
+      const parsed = await parseInvokeFailure(fnErr, fnData);
+      if (!parsed.unavailable) throw new Error(parsed.message);
+    }
+
+    // Fallback without Edge Function
+    if (ownerPassword.length < 6) {
+      throw new Error("Password must be at least 6 characters.");
+    }
+
+    let targetOrgId = input.orgId || "";
+    let targetStoreName = input.storeName?.trim() || "Store";
+    if (input.mode === "new_store") {
+      const gstin = (input.storeGstin || "").trim().toUpperCase();
+      const { data: createdOrg, error: orgErr } = await supabase
+        .from("organizations")
+        .insert({
+          name: targetStoreName,
+          legal_name: input.storeLegalName?.trim() || targetStoreName,
+          gstin,
+          pan: gstin.length >= 12 ? gstin.slice(2, 12) : "",
+          phone: (input.storePhone || "").trim() || ownerPhone,
+          email: (input.storeEmail || "").trim() || ownerEmail,
+          address: (input.storeAddress || "").trim(),
+          state: (input.storeState || "").trim() || STORE_METADATA.stateName,
+          state_code:
+            (input.storeStateCode || "").trim() ||
+            (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : STORE_METADATA.stateCode),
+          business_type: (input.businessType || "").trim() || "Wholesale & Retail",
+          is_primary_seller: Boolean(input.isPrimarySeller),
+          created_by: actor?.userId || null,
+        })
+        .select("*")
+        .single();
+      if (orgErr || !createdOrg) {
+        throw new Error(orgErr?.message || "Failed to create store organization.");
+      }
+      targetOrgId = createdOrg.id;
+      targetStoreName = createdOrg.name;
+    }
+
+    const userRes = await this.createUser(
+      targetOrgId,
+      {
+        fullName: ownerName,
+        email: ownerEmail,
+        phone: ownerPhone,
+        password: ownerPassword,
+        role: "store_owner",
+      },
+      { ...actor, orgName: targetStoreName }
+    );
+
+    const storeOwner: StoreOwnerRecord = {
+      membershipId: userRes.user.membershipId,
+      userId: userRes.user.userId,
+      orgId: targetOrgId,
+      storeName: targetStoreName,
+      storeGstin: input.storeGstin?.trim().toUpperCase(),
+      fullName: userRes.user.fullName,
+      email: userRes.user.email,
+      phone: userRes.user.phone,
+      role: "store_owner",
+      isActive: true,
+      approvalStatus: "approved",
+      createdAt: userRes.user.createdAt,
+    };
+    notifyStoreOwnersChanged();
+    return { storeOwner, attachedExisting: userRes.attachedExisting };
+  },
+
+  async updateStoreOwner(
+    orgId: string,
+    userId: string,
+    patch: UpdateStoreOwnerInput
+  ): Promise<StoreOwnerRecord> {
+    const localUsers = getLocalUsers(orgId);
+    const localTarget = localUsers.find((u) => u.userId === userId && u.isLocalOnly);
+
+    if (
+      localTarget ||
+      !isSupabaseConfigured ||
+      (typeof navigator !== "undefined" && !navigator.onLine)
+    ) {
+      const updatedUser = await this.updateUser(orgId, userId, {
+        fullName: patch.fullName,
+        phone: patch.phone,
+        isActive: patch.isActive,
+        newPassword: patch.newPassword,
+      });
+      const stores = getLocalOrgRegistry();
+      let matchedStore = stores.find((s) => s.id === orgId);
+      if (matchedStore && (patch.storeName !== undefined || patch.storeGstin !== undefined)) {
+        const nextStores = stores.map((s) =>
+          s.id === orgId
+            ? {
+                ...s,
+                ...(patch.storeName !== undefined ? { name: patch.storeName.trim() } : {}),
+                ...(patch.storeGstin !== undefined
+                  ? { gstin: patch.storeGstin.trim().toUpperCase() }
+                  : {}),
+              }
+            : s
+        );
+        saveLocalOrgRegistry(nextStores);
+        matchedStore = nextStores.find((s) => s.id === orgId);
+      }
+      notifyStoreOwnersChanged();
+      return {
+        membershipId: updatedUser.membershipId,
+        userId: updatedUser.userId,
+        orgId,
+        storeName: matchedStore?.name || "Store",
+        storeGstin: matchedStore?.gstin,
+        fullName: updatedUser.fullName,
+        email: updatedUser.email,
+        phone: updatedUser.phone,
+        role: "store_owner",
+        isActive: updatedUser.isActive,
+        approvalStatus: updatedUser.approvalStatus,
+        createdAt: updatedUser.createdAt,
+        isLocalOnly: updatedUser.isLocalOnly,
+      };
+    }
+
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-org-users", {
+      body: {
+        action: "update_store_owner",
+        orgId,
+        userId,
+        ...patch,
+      },
+    });
+    if (!fnErr && fnData?.ok && fnData.storeOwner) {
+      notifyOrgUsersChanged(orgId);
+      notifyStoreOwnersChanged();
+      return fnData.storeOwner as StoreOwnerRecord;
+    }
+    if (fnErr || fnData?.error) {
+      const parsed = await parseInvokeFailure(fnErr, fnData);
+      if (!parsed.unavailable) throw new Error(parsed.message);
+    }
+
+    await this.updateUser(orgId, userId, {
+      fullName: patch.fullName,
+      phone: patch.phone,
+      isActive: patch.isActive,
+      newPassword: patch.newPassword,
+    });
+    if (patch.storeName !== undefined || patch.storeGstin !== undefined) {
+      await supabase
+        .from("organizations")
+        .update({
+          ...(patch.storeName !== undefined ? { name: patch.storeName.trim() } : {}),
+          ...(patch.storeGstin !== undefined
+            ? { gstin: patch.storeGstin.trim().toUpperCase() }
+            : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", orgId);
+    }
+    notifyStoreOwnersChanged();
+    const refreshed = await this.listStoreOwners();
+    const found = refreshed.storeOwners.find(
+      (so) => so.orgId === orgId && so.userId === userId
+    );
+    if (!found) throw new Error("Store Owner could not be reloaded.");
+    return found;
+  },
+
+  async removeStoreOwner(orgId: string, userId: string): Promise<void> {
+    if (!orgId || !userId) return;
+    const localUsers = getLocalUsers(orgId);
+    const localTarget = localUsers.find((u) => u.userId === userId && u.isLocalOnly);
+
+    if (
+      localTarget ||
+      !isSupabaseConfigured ||
+      (typeof navigator !== "undefined" && !navigator.onLine)
+    ) {
+      await this.removeUser(orgId, userId);
+      notifyStoreOwnersChanged();
+      return;
+    }
+
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-org-users", {
+      body: { action: "remove_store_owner", orgId, userId },
+    });
+    if (!fnErr && fnData?.ok) {
+      notifyOrgUsersChanged(orgId);
+      notifyStoreOwnersChanged();
+      return;
+    }
+    if (fnErr || fnData?.error) {
+      const parsed = await parseInvokeFailure(fnErr, fnData);
+      if (!parsed.unavailable) throw new Error(parsed.message);
+    }
+
+    await this.removeUser(orgId, userId);
+    notifyStoreOwnersChanged();
   },
 };

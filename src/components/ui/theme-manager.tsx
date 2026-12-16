@@ -1,19 +1,91 @@
 import { useEffect } from "react";
-import { useThemeSettings } from "@/hooks/useStoreSettings";
-import { COLOR_SCHEMES } from "@/config/brand";
+import { useBrandingSettings, useThemeSettings } from "@/hooks/useStoreSettings";
+import {
+  BRAND_FONT_OPTIONS,
+  COLOR_SCHEMES,
+  getBrandInitials,
+  getContrastForegroundHsl,
+  hexToHslTriplet,
+  normalizeHexColor,
+  STORE_METADATA,
+} from "@/config/brand";
+
+function buildMonogramFaviconUri(initials: string, bgHex: string): string {
+  const safeInitials = (initials || "B").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2) || "B";
+  const safeColor = normalizeHexColor(bgHex) || "#f97316";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${safeColor}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="28">${safeInitials}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
 export const ThemeManager = ({ orgId }: { orgId?: string | null }) => {
   const { data: settings } = useThemeSettings(orgId);
+  const { data: branding } = useBrandingSettings(orgId);
 
   useEffect(() => {
     const scheme = settings?.color_scheme || "himgiri";
     const radius = settings?.radius ?? 0.5;
     const root = window.document.documentElement;
 
-    root.classList.remove(...COLOR_SCHEMES.map((c) => `theme-${c.id}`));
+    root.classList.remove(...COLOR_SCHEMES.map((c) => `theme-${c.id}`), "theme-custom");
     root.classList.add(`theme-${scheme}`);
     root.style.setProperty("--radius", `${radius}rem`);
-  }, [settings]);
+
+    const customHex = normalizeHexColor(settings?.custom_primary_hex);
+    if (scheme === "custom" && customHex) {
+      const hsl = hexToHslTriplet(customHex);
+      if (hsl) {
+        root.style.setProperty("--primary", hsl);
+        root.style.setProperty("--ring", hsl);
+        root.style.setProperty("--primary-foreground", getContrastForegroundHsl(customHex));
+      }
+    } else {
+      root.style.removeProperty("--primary");
+      root.style.removeProperty("--ring");
+      root.style.removeProperty("--primary-foreground");
+    }
+
+    const fontPreset = BRAND_FONT_OPTIONS.find((f) => f.id === settings?.font_family);
+    if (fontPreset && fontPreset.id !== "inter") {
+      document.body.style.fontFamily = fontPreset.cssStack;
+    } else {
+      document.body.style.removeProperty("font-family");
+    }
+
+    const schemeHex =
+      (scheme === "custom" && customHex) ||
+      COLOR_SCHEMES.find((c) => c.id === scheme)?.hex ||
+      "#ea580c";
+
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute("content", schemeHex);
+    }
+
+    if (typeof document !== "undefined") {
+      if (branding?.document_title?.trim()) {
+        document.title = branding.document_title.trim();
+      } else if (branding?.store_name?.trim() && branding.store_name !== STORE_METADATA.appName) {
+        document.title = `${branding.store_name.trim()} — GST Invoicing & B2B Network`;
+      } else {
+        document.title = `${STORE_METADATA.appName} — ${STORE_METADATA.name} GST Invoicing & B2B Network`;
+      }
+
+      const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (iconLink) {
+        const customIcon = branding?.favicon_url?.trim() || branding?.logo_url?.trim();
+        if (customIcon) {
+          iconLink.href = customIcon;
+        } else if (branding?.use_monogram_when_no_logo || branding?.is_custom_scratch) {
+          iconLink.href = buildMonogramFaviconUri(
+            branding.monogram || getBrandInitials(branding.store_name),
+            schemeHex
+          );
+        } else {
+          iconLink.href = "/favicon.svg";
+        }
+      }
+    }
+  }, [settings, branding]);
 
   return null;
 };

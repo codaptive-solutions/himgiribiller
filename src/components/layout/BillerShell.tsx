@@ -19,7 +19,7 @@ import { NetworkInboxDrawer } from "@/components/network/NetworkInboxDrawer";
 import { NetworkInvoiceReviewModal } from "@/components/network/NetworkInvoiceReviewModal";
 import { getOfflineQueueCount } from "@/utils/offlineQueue";
 import { flushOfflineMutations } from "@/utils/offlineSyncRunner";
-import { canManageOrgUsers } from "@/types/users";
+import { canManageOrgUsers, canManageStoreOwners } from "@/types/users";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -28,6 +28,7 @@ import {
   Building2,
   ChevronDown,
   ClipboardCheck,
+  Crown,
   FileCheck2,
   FilePlus2,
   FileSpreadsheet,
@@ -56,8 +57,16 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
-  const { org, organizations, switchOrganization, isPrimarySeller, isAdminOrManager, userRole } =
-    useOrganization();
+  const {
+    org,
+    organizations,
+    switchOrganization,
+    isToolOwner,
+    isPrimarySeller,
+    isAdminOrManager,
+    userRole,
+  } = useOrganization();
+  const canSeeStoreOwners = isToolOwner || canManageStoreOwners(userRole);
   useStockflowInventorySync({ enableAutoPoll: true });
   const {
     pendingCount,
@@ -134,8 +143,11 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     { to: "/eway-bill", label: "e-Way Bills", shortLabel: "E-Way", icon: Truck },
     { to: "/gst-reports", label: "GST Reports", shortLabel: "Reports", icon: Layers },
     { to: "/import-export", label: "Bulk Import / Export", shortLabel: "Bulk", icon: ArrowUpDown },
-    ...(isAdminOrManager || !userRole
+    ...(isAdminOrManager || canSeeStoreOwners || !userRole
       ? [{ to: "/users", label: "Users & Access", shortLabel: "Users", icon: UserCog }]
+      : []),
+    ...(canSeeStoreOwners
+      ? [{ to: "/store-owners", label: "Store Owners", shortLabel: "Owners", icon: Crown }]
       : []),
     { to: "/settings", label: "Branding & Keys", shortLabel: "Settings", icon: Settings },
   ];
@@ -212,10 +224,16 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
               <UserPlus className="w-3.5 h-3.5 text-muted-foreground" />
               <span>New Party</span>
             </DropdownMenuItem>
-            {canManageOrgUsers(userRole) && (
+            {(canManageOrgUsers(userRole) || canSeeStoreOwners) && (
               <DropdownMenuItem onClick={() => goTo("/users?new=1")} className="gap-2">
                 <UserCog className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>New User</span>
+              </DropdownMenuItem>
+            )}
+            {canSeeStoreOwners && (
+              <DropdownMenuItem onClick={() => goTo("/store-owners?new=1")} className="gap-2">
+                <Crown className="w-3.5 h-3.5 text-purple-600" />
+                <span>New Store &amp; Owner</span>
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>

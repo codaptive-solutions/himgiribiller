@@ -1,7 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import {
+  createDefaultBrandingPreset,
   STORE_METADATA,
+  writeActiveBrandSnapshot,
   type BrandingSettingsValue,
   type ThemeSettingsValue,
   type WatermarkSettingsValue,
@@ -45,14 +47,12 @@ function writeLocalSetting<T>(key: string, value: T) {
   }
 }
 
-const DEFAULT_BRANDING: BrandingSettingsValue = {
-  store_name: STORE_METADATA.appName,
-  tagline: STORE_METADATA.motto,
-};
+const DEFAULT_BRANDING: BrandingSettingsValue = createDefaultBrandingPreset();
 
 const DEFAULT_THEME: ThemeSettingsValue = {
   color_scheme: "himgiri",
   radius: 0.5,
+  font_family: "inter",
 };
 
 const DEFAULT_WATERMARK: WatermarkSettingsValue = {
@@ -61,9 +61,37 @@ const DEFAULT_WATERMARK: WatermarkSettingsValue = {
   opacity: 0.06,
 };
 
+function readScopedLocalSetting<T>(orgId: string | null | undefined, key: string, fallback: T): T {
+  if (orgId) {
+    try {
+      const scoped = localStorage.getItem(`${LOCAL_SETTINGS_PREFIX}${orgId}_${key}`);
+      if (scoped) return normalizeSettingValue(JSON.parse(scoped), fallback);
+    } catch {
+      // fall through to global local key
+    }
+  }
+  return readLocalSetting<T>(key, fallback);
+}
+
+function writeScopedLocalSetting<T>(orgId: string | null | undefined, key: string, value: T) {
+  if (orgId) {
+    try {
+      localStorage.setItem(`${LOCAL_SETTINGS_PREFIX}${orgId}_${key}`, JSON.stringify(value));
+    } catch {
+      // ignore quota errors
+    }
+  }
+  writeLocalSetting(key, value);
+}
+
 async function fetchStoreSetting<T>(orgId: string | null | undefined, settingKey: string, fallback: T): Promise<T> {
-  const localFallback = readLocalSetting<T>(settingKey, fallback);
-  if (!isSupabaseConfigured || !orgId) return localFallback;
+  const localFallback = readScopedLocalSetting<T>(orgId, settingKey, fallback);
+  if (!isSupabaseConfigured || !orgId) {
+    if (settingKey === "branding") {
+      writeActiveBrandSnapshot(localFallback as unknown as BrandingSettingsValue);
+    }
+    return localFallback;
+  }
 
   try {
     const { data, error } = await supabase
@@ -73,9 +101,17 @@ async function fetchStoreSetting<T>(orgId: string | null | undefined, settingKey
       .eq("setting_key", settingKey)
       .maybeSingle();
 
-    if (error || !data?.setting_value) return localFallback;
+    if (error || !data?.setting_value) {
+      if (settingKey === "branding") {
+        writeActiveBrandSnapshot(localFallback as unknown as BrandingSettingsValue);
+      }
+      return localFallback;
+    }
     const merged = normalizeSettingValue(data.setting_value, fallback);
-    writeLocalSetting(settingKey, merged);
+    writeScopedLocalSetting(orgId, settingKey, merged);
+    if (settingKey === "branding") {
+      writeActiveBrandSnapshot(merged as unknown as BrandingSettingsValue);
+    }
     return merged;
   } catch {
     return localFallback;
@@ -83,7 +119,10 @@ async function fetchStoreSetting<T>(orgId: string | null | undefined, settingKey
 }
 
 async function upsertStoreSetting<T>(orgId: string | null | undefined, settingKey: string, value: T): Promise<T> {
-  writeLocalSetting(settingKey, value);
+  writeScopedLocalSetting(orgId, settingKey, value);
+  if (settingKey === "branding") {
+    writeActiveBrandSnapshot(value as unknown as BrandingSettingsValue);
+  }
   if (!isSupabaseConfigured || !orgId) return value;
 
   const { error } = await supabase

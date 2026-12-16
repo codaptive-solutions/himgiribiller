@@ -7,6 +7,7 @@ const corsHeaders = {
 };
 
 const VALID_ROLES = new Set([
+  "tool_owner",
   "store_owner",
   "admin",
   "manager",
@@ -108,6 +109,79 @@ async function buildMemberRecords(adminClient: any, orgId: string) {
   });
 }
 
+async function buildStoreOwnerDirectory(adminClient: any) {
+  const { data: stores, error: storesErr } = await adminClient
+    .from("organizations")
+    .select("*")
+    .order("created_at", { ascending: true });
+  if (storesErr) throw new Error(storesErr.message);
+
+  const { data: memberships, error: memErr } = await adminClient
+    .from("organization_memberships")
+    .select("*")
+    .eq("role", "store_owner")
+    .order("created_at", { ascending: true });
+  if (memErr) throw new Error(memErr.message);
+
+  const storeMap = new Map<string, any>();
+  for (const s of stores || []) storeMap.set(s.id, s);
+
+  const userIds = Array.from(new Set((memberships || []).map((m: any) => m.user_id)));
+  const profileMap = new Map<string, any>();
+  if (userIds.length > 0) {
+    const { data: profiles } = await adminClient
+      .from("profiles")
+      .select("*")
+      .in("user_id", userIds);
+    for (const p of profiles || []) profileMap.set(p.user_id, p);
+  }
+
+  const authResults = await Promise.all(
+    userIds.map((uid: string) =>
+      adminClient.auth.admin.getUserById(uid).catch(() => ({ data: { user: null } }))
+    )
+  );
+  const authMap = new Map<string, any>();
+  for (const res of authResults) {
+    const u = res?.data?.user;
+    if (u?.id) authMap.set(u.id, u);
+  }
+
+  const storeOwners = (memberships || []).map((m: any) => {
+    const store = storeMap.get(m.org_id);
+    const prof = profileMap.get(m.user_id);
+    const authUser = authMap.get(m.user_id);
+    const email = String(prof?.email || authUser?.email || "").trim();
+    const metaName = authUser?.user_metadata?.full_name;
+    const metaPhone = authUser?.user_metadata?.phone;
+    const fullName = String(
+      prof?.full_name || metaName || (email ? email.split("@")[0] : "Store Owner")
+    ).trim();
+    const phone = String(prof?.phone || metaPhone || authUser?.phone || "").trim();
+
+    return {
+      membershipId: m.id,
+      userId: m.user_id,
+      orgId: m.org_id,
+      storeName: store?.name || "Store",
+      storeLegalName: store?.legal_name || "",
+      storeGstin: store?.gstin || "",
+      storePhone: store?.phone || "",
+      storeIsPrimarySeller: Boolean(store?.is_primary_seller),
+      fullName,
+      email,
+      phone,
+      role: "store_owner",
+      isActive: Boolean(m.is_active),
+      approvalStatus: prof?.approval_status || "approved",
+      createdAt: m.created_at,
+      lastSignInAt: authUser?.last_sign_in_at || null,
+    };
+  });
+
+  return { stores: stores || [], storeOwners };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -136,6 +210,273 @@ serve(async (req) => {
     const action = String(body?.action || "").trim();
     const orgId = String(body?.orgId || "").trim();
 
+    const { data: toolOwnerMembership } = await adminClient
+      .from("organization_memberships")
+      .select("id")
+      .eq("user_id", caller.id)
+      .eq("role", "tool_owner")
+      .eq("is_active", true)
+      .limit(1)
+      .maybeSingle();
+
+    const callerIsToolOwner = Boolean(toolOwnerMembership);
+
+    // -------------------------------------------------------------------------
+    // Platform-wide Tool Owner Actions (create & manage Stores + Store Owners)
+    // -------------------------------------------------------------------------
+    if (action === "list_store_owners") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only Tool Owners can view and manage all Store Owners." }, 403);
+      }
+      const directory = await buildStoreOwnerDirectory(adminClient);
+      return json({ ok: true, ...directory });
+    }
+
+    if (action === "create_store_owner") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only a Tool Owner can create or assign Store Owners." }, 403);
+      }
+
+      const mode = String(body?.mode || (orgId ? "existing_store" : "new_store"));
+      const ownerName = typeof body?.ownerName === "string" ? body.ownerName.trim() : "";
+      const ownerEmail = normalizeEmail(body?.ownerEmail);
+      const ownerPhone = normalizePhone(body?.ownerPhone);
+      const ownerPassword = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
+
+      if (!ownerName) return json({ error: "Store Owner full name is required." }, 400);
+      if (!ownerEmail || !isValidEmail(ownerEmail)) {
+        return json({ error: "Please enter a valid Store Owner email address." }, 400);
+      }
+
+      let targetOrgId = orgId;
+      let targetStoreName = "";
+
+      if (mode === "new_store") {
+        const storeName = typeof body?.storeName === "string" ? body.storeName.trim() : "";
+        if (!storeName) return json({ error: "Store / business name is required." }, 400);
+        const gstin =
+          typeof body?.storeGstin === "string" ? body.storeGstin.trim().toUpperCase() : "";
+        const stateName =
+          typeof body?.storeState === "string" && body.storeState.trim()
+            ? body.storeState.trim()
+            : "Uttar Pradesh";
+        const stateCode =
+          typeof body?.storeStateCode === "string" && body.storeStateCode.trim()
+            ? body.storeStateCode.trim()
+            : /^\d{2}/.test(gstin)
+            ? gstin.slice(0, 2)
+            : "09";
+
+        const { data: createdOrg, error: orgCreateErr } = await adminClient
+          .from("organizations")
+          .insert({
+            name: storeName,
+            legal_name:
+              (typeof body?.storeLegalName === "string" && body.storeLegalName.trim()) ||
+              storeName,
+            gstin,
+            pan: gstin.length >= 12 ? gstin.slice(2, 12) : "",
+            phone: normalizePhone(body?.storePhone) || ownerPhone,
+            email: normalizeEmail(body?.storeEmail) || ownerEmail,
+            address: typeof body?.storeAddress === "string" ? body.storeAddress.trim() : "",
+            state: stateName,
+            state_code: stateCode,
+            business_type:
+              (typeof body?.businessType === "string" && body.businessType.trim()) ||
+              "Wholesale & Retail",
+            is_primary_seller: Boolean(body?.isPrimarySeller),
+            created_by: caller.id,
+          })
+          .select("id, name")
+          .single();
+
+        if (orgCreateErr || !createdOrg) {
+          return json({ error: orgCreateErr?.message || "Failed to create store." }, 400);
+        }
+        targetOrgId = createdOrg.id;
+        targetStoreName = createdOrg.name;
+      } else {
+        if (!targetOrgId) {
+          return json({ error: "Please select an existing store." }, 400);
+        }
+        const { data: existingStore } = await adminClient
+          .from("organizations")
+          .select("id, name")
+          .eq("id", targetOrgId)
+          .maybeSingle();
+        if (!existingStore) {
+          return json({ error: "Selected store not found." }, 404);
+        }
+        targetStoreName = existingStore.name;
+      }
+
+      let authUser = await findAuthUserByEmail(adminClient, ownerEmail);
+      let attachedExisting = false;
+      if (!authUser) {
+        if (ownerPassword.length < 6) {
+          return json({ error: "Password must be at least 6 characters." }, 400);
+        }
+        const { data: createdAuth, error: createErr } = await adminClient.auth.admin.createUser({
+          email: ownerEmail,
+          password: ownerPassword,
+          email_confirm: true,
+          user_metadata: {
+            full_name: ownerName,
+            phone: ownerPhone || null,
+          },
+        });
+        if (createErr || !createdAuth?.user) {
+          return json(
+            { error: createErr?.message || "Failed to create Store Owner account." },
+            400
+          );
+        }
+        authUser = createdAuth.user;
+      } else {
+        attachedExisting = true;
+      }
+
+      await adminClient.from("profiles").upsert(
+        {
+          user_id: authUser.id,
+          full_name: ownerName,
+          phone: ownerPhone || null,
+          email: ownerEmail,
+          company_name: targetStoreName,
+          approval_status: "approved",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" }
+      );
+
+      const { error: memUpsertErr } = await adminClient
+        .from("organization_memberships")
+        .upsert(
+          {
+            user_id: authUser.id,
+            org_id: targetOrgId,
+            role: "store_owner",
+            is_active: true,
+            invited_by: caller.id,
+          },
+          { onConflict: "user_id,org_id" }
+        );
+
+      if (memUpsertErr) {
+        return json({ error: memUpsertErr.message }, 400);
+      }
+
+      const directory = await buildStoreOwnerDirectory(adminClient);
+      const createdRecord =
+        directory.storeOwners.find(
+          (so: any) => so.orgId === targetOrgId && so.userId === authUser.id
+        ) || null;
+      return json({
+        ok: true,
+        storeOwner: createdRecord,
+        attachedExisting,
+        stores: directory.stores,
+      });
+    }
+
+    if (action === "update_store_owner") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only Tool Owners can modify Store Owners." }, 403);
+      }
+      const targetUserId = String(body?.userId || "").trim();
+      if (!orgId || !targetUserId) {
+        return json({ error: "orgId and userId are required." }, 400);
+      }
+
+      const { data: targetMem } = await adminClient
+        .from("organization_memberships")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+
+      if (!targetMem) {
+        return json({ error: "Store Owner membership not found." }, 404);
+      }
+
+      if (body?.isActive !== undefined) {
+        await adminClient
+          .from("organization_memberships")
+          .update({ is_active: Boolean(body.isActive) })
+          .eq("id", targetMem.id);
+      }
+
+      const storePatch: Record<string, unknown> = {};
+      if (typeof body?.storeName === "string" && body.storeName.trim()) {
+        storePatch.name = body.storeName.trim();
+      }
+      if (typeof body?.storeGstin === "string") {
+        storePatch.gstin = body.storeGstin.trim().toUpperCase();
+      }
+      if (Object.keys(storePatch).length > 0) {
+        storePatch.updated_at = new Date().toISOString();
+        await adminClient.from("organizations").update(storePatch).eq("id", orgId);
+      }
+
+      const ownerName = typeof body?.fullName === "string" ? body.fullName.trim() : undefined;
+      const ownerPhone = typeof body?.phone === "string" ? body.phone.trim() : undefined;
+      const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+      if (newPassword && newPassword.length < 6) {
+        return json({ error: "New password must be at least 6 characters." }, 400);
+      }
+
+      if (ownerName !== undefined || ownerPhone !== undefined) {
+        await adminClient.from("profiles").upsert(
+          {
+            user_id: targetUserId,
+            ...(ownerName !== undefined ? { full_name: ownerName } : {}),
+            ...(ownerPhone !== undefined ? { phone: ownerPhone || null } : {}),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" }
+        );
+      }
+
+      if (newPassword || ownerName !== undefined || ownerPhone !== undefined) {
+        const authPatch: Record<string, unknown> = {};
+        if (newPassword) authPatch.password = newPassword;
+        if (ownerName !== undefined || ownerPhone !== undefined) {
+          authPatch.user_metadata = {
+            ...(ownerName !== undefined ? { full_name: ownerName } : {}),
+            ...(ownerPhone !== undefined ? { phone: ownerPhone || null } : {}),
+          };
+        }
+        await adminClient.auth.admin.updateUserById(targetUserId, authPatch);
+      }
+
+      const directory = await buildStoreOwnerDirectory(adminClient);
+      const updatedRecord =
+        directory.storeOwners.find(
+          (so: any) => so.orgId === orgId && so.userId === targetUserId
+        ) || null;
+      return json({ ok: true, storeOwner: updatedRecord, stores: directory.stores });
+    }
+
+    if (action === "remove_store_owner") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only Tool Owners can remove Store Owners." }, 403);
+      }
+      const targetUserId = String(body?.userId || "").trim();
+      if (!orgId || !targetUserId) {
+        return json({ error: "orgId and userId are required." }, 400);
+      }
+      if (targetUserId === caller.id) {
+        return json({ error: "You cannot remove your own account." }, 400);
+      }
+      const { error: delErr } = await adminClient
+        .from("organization_memberships")
+        .delete()
+        .eq("org_id", orgId)
+        .eq("user_id", targetUserId);
+      if (delErr) return json({ error: delErr.message }, 400);
+      return json({ ok: true, removedUserId: targetUserId });
+    }
+
     if (!orgId) {
       return json({ error: "orgId is required." }, 400);
     }
@@ -148,13 +489,15 @@ serve(async (req) => {
       .eq("is_active", true)
       .maybeSingle();
 
-    if (callerMemErr || !callerMembership) {
+    if ((callerMemErr || !callerMembership) && !callerIsToolOwner) {
       return json({ error: "You are not an active member of this organization." }, 403);
     }
 
-    const callerRole = String(callerMembership.role || "");
-    const canView = ["store_owner", "admin", "manager"].includes(callerRole);
-    const canManage = ["store_owner", "admin"].includes(callerRole);
+    const callerRole = callerIsToolOwner
+      ? "tool_owner"
+      : String(callerMembership?.role || "");
+    const canView = ["tool_owner", "store_owner", "admin", "manager"].includes(callerRole);
+    const canManage = ["tool_owner", "store_owner", "admin"].includes(callerRole);
 
     if (action === "list") {
       if (!canView) {
@@ -190,8 +533,11 @@ serve(async (req) => {
       if (!VALID_ROLES.has(role)) {
         return json({ error: "Invalid user role selected." }, 400);
       }
-      if (role === "store_owner" && callerRole !== "store_owner") {
-        return json({ error: "Only a Store Owner can assign the Store Owner role." }, 403);
+      if (role === "tool_owner" && callerRole !== "tool_owner") {
+        return json({ error: "Only a Tool Owner can assign the Tool Owner role." }, 403);
+      }
+      if (role === "store_owner" && !["tool_owner", "store_owner"].includes(callerRole)) {
+        return json({ error: "Only a Tool Owner or Store Owner can assign the Store Owner role." }, 403);
       }
 
       let authUser = await findAuthUserByEmail(adminClient, email);
@@ -298,14 +644,24 @@ serve(async (req) => {
         return json({ error: "Invalid user role selected." }, 400);
       }
       if (
+        (targetMem.role === "tool_owner" || nextRole === "tool_owner") &&
+        callerRole !== "tool_owner"
+      ) {
+        return json({ error: "Only a Tool Owner can assign or modify the Tool Owner role." }, 403);
+      }
+      if (
         (targetMem.role === "store_owner" || nextRole === "store_owner") &&
-        callerRole !== "store_owner" &&
+        !["tool_owner", "store_owner"].includes(callerRole) &&
         nextRole !== targetMem.role
       ) {
-        return json({ error: "Only a Store Owner can assign or change Store Owner role." }, 403);
+        return json({ error: "Only a Tool Owner or Store Owner can assign or change Store Owner role." }, 403);
       }
-      if (targetMem.role === "store_owner" && callerRole !== "store_owner" && !nextActive) {
-        return json({ error: "Only a Store Owner can deactivate a Store Owner." }, 403);
+      if (
+        targetMem.role === "store_owner" &&
+        !["tool_owner", "store_owner"].includes(callerRole) &&
+        !nextActive
+      ) {
+        return json({ error: "Only a Tool Owner or Store Owner can deactivate a Store Owner." }, 403);
       }
       if (targetUserId === caller.id && !nextActive) {
         return json({ error: "You cannot deactivate your own active account." }, 400);
@@ -399,8 +755,11 @@ serve(async (req) => {
       if (!targetMem) {
         return json({ error: "Team member not found." }, 404);
       }
-      if (targetMem.role === "store_owner" && callerRole !== "store_owner") {
-        return json({ error: "Only a Store Owner can remove another Store Owner." }, 403);
+      if (targetMem.role === "tool_owner" && callerRole !== "tool_owner") {
+        return json({ error: "Only a Tool Owner can remove another Tool Owner." }, 403);
+      }
+      if (targetMem.role === "store_owner" && !["tool_owner", "store_owner"].includes(callerRole)) {
+        return json({ error: "Only a Tool Owner or Store Owner can remove another Store Owner." }, 403);
       }
       if (targetMem.role === "store_owner" && targetMem.is_active) {
         const { count: ownerCount } = await adminClient

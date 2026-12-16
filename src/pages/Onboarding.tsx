@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { STORE_METADATA } from "@/config/brand";
+import { getBrandInitials, readActiveBrandSnapshot, STORE_METADATA } from "@/config/brand";
 import { productsService } from "@/services/productsService";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -26,6 +26,9 @@ export default function Onboarding() {
   const [seedCatalog, setSeedCatalog] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const brand = readActiveBrandSnapshot();
+  const [roleChoice, setRoleChoice] = useState<"store_owner" | "tool_owner">("store_owner");
+
   if (!user) return <Navigate to="/auth" replace />;
   if (org) return <Navigate to="/" replace />;
 
@@ -33,17 +36,20 @@ export default function Onboarding() {
     e.preventDefault();
     setLoading(true);
     try {
-      const created = await createOrganization({
-        name,
-        legal_name: legalName,
-        gstin,
-        phone,
-        email: user.email || "",
-        address,
-        state: STORE_METADATA.stateName,
-        state_code: gstin.slice(0, 2) || STORE_METADATA.stateCode,
-        is_primary_seller: isPrimarySeller,
-      });
+      const created = await createOrganization(
+        {
+          name,
+          legal_name: legalName,
+          gstin,
+          phone,
+          email: user.email || "",
+          address,
+          state: STORE_METADATA.stateName,
+          state_code: gstin.slice(0, 2) || STORE_METADATA.stateCode,
+          is_primary_seller: isPrimarySeller,
+        },
+        roleChoice
+      );
       if (created && seedCatalog) {
         await productsService.seedHimgiriCatalog(created.id);
       }
@@ -110,9 +116,21 @@ export default function Onboarding() {
               </div>
               <Switch checked={seedCatalog} onCheckedChange={setSeedCatalog} />
             </div>
+            <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border">
+              <div>
+                <p className="font-bold">Tool Owner Console Role</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Initialize this account as Tool Owner so you can create and manage Store Owners across organizations.
+                </p>
+              </div>
+              <Switch
+                checked={roleChoice === "tool_owner"}
+                onCheckedChange={(checked) => setRoleChoice(checked ? "tool_owner" : "store_owner")}
+              />
+            </div>
             <Button type="submit" className="w-full" disabled={loading}>
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              Launch Himgiri Biller
+              Launch {brand.store_name?.trim() || getBrandInitials(name) !== "MB" ? name || brand.store_name : STORE_METADATA.appName}
             </Button>
           </form>
         </CardContent>

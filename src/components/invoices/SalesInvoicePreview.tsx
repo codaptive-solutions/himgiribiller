@@ -8,6 +8,7 @@ import {
   type InvoiceDesignSettings,
 } from "@/hooks/useStoreSettings";
 import { formatINR } from "@/lib/utils";
+import { getBrandInitials, readActiveBrandSnapshot } from "@/config/brand";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { getTransModeLabel } from "@/utils/ewayBillValidation";
 import type { EwayTransMode } from "@/types/ewayBill";
@@ -247,12 +248,22 @@ export function SalesInvoicePreview({
     .map((line) => line.trim())
     .filter(Boolean);
 
+  const brandSnapshot = readActiveBrandSnapshot();
   const rawLegalName = org?.legal_name?.trim() || "";
   const rawBrandName = org?.name?.trim() || "";
+  const fallbackSellerTitle = brandSnapshot.is_custom_scratch
+    ? brandSnapshot.store_name?.trim() || "Business Name"
+    : "Himgiri Ladders";
   const sellerDisplayName =
     resolvedDesign.sellerNameMode === "brand_only"
-      ? rawBrandName || rawLegalName || "Himgiri Ladders"
-      : rawLegalName || rawBrandName || "Himgiri Ladders";
+      ? rawBrandName || rawLegalName || fallbackSellerTitle
+      : rawLegalName || rawBrandName || fallbackSellerTitle;
+  const effectiveSellerLogo = org?.logo_url || brandSnapshot.logo_url || "";
+  const hideDefaultHimgiriLogo =
+    Boolean(brandSnapshot.use_monogram_when_no_logo || brandSnapshot.is_custom_scratch) &&
+    !effectiveSellerLogo;
+  const sellerMonogram =
+    (brandSnapshot.monogram || getBrandInitials(sellerDisplayName)).slice(0, 2).toUpperCase();
   const sellerSubName =
     resolvedDesign.sellerNameMode === "legal_and_brand" &&
     rawLegalName &&
@@ -596,13 +607,21 @@ export function SalesInvoicePreview({
             className={`md:col-span-6 print:col-span-6 p-3 border-b md:border-b-0 print:border-b-0 md:border-r print:border-r ${isMinimal || isModern ? "border-slate-300" : "border-slate-500"} flex items-start gap-3`}
             style={outerFrameStyle}
           >
-            {resolvedDesign.showLogo && (
-              <img
-                src={org?.logo_url || HimgiriLogo}
-                alt={sellerDisplayName}
-                className="h-14 w-14 object-contain shrink-0 border border-slate-200 p-0.5 bg-white"
-              />
-            )}
+            {resolvedDesign.showLogo &&
+              (hideDefaultHimgiriLogo ? (
+                <div
+                  className="h-14 w-14 shrink-0 border border-slate-300 bg-slate-900 text-white flex items-center justify-center font-black text-lg tracking-tight"
+                  style={useCustomAccent ? { backgroundColor: palette.primaryHex } : undefined}
+                >
+                  {sellerMonogram}
+                </div>
+              ) : (
+                <img
+                  src={effectiveSellerLogo || HimgiriLogo}
+                  alt={sellerDisplayName}
+                  className="h-14 w-14 object-contain shrink-0 border border-slate-200 p-0.5 bg-white"
+                />
+              ))}
             <div className={`min-w-0 space-y-0.5 ${tableFontClass} leading-snug`}>
               <h2
                 className="text-sm sm:text-base font-bold text-slate-950 uppercase tracking-tight leading-tight"
@@ -806,13 +825,13 @@ export function SalesInvoicePreview({
               aria-hidden="true"
               className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
             >
-              {resolvedDesign.watermarkText.trim() ? (
+              {resolvedDesign.watermarkText.trim() || hideDefaultHimgiriLogo ? (
                 <span className="text-2xl sm:text-4xl font-black uppercase tracking-widest text-slate-900 opacity-[0.06] -rotate-12 text-center px-4">
-                  {resolvedDesign.watermarkText.trim()}
+                  {resolvedDesign.watermarkText.trim() || sellerDisplayName}
                 </span>
               ) : (
                 <img
-                  src={org?.logo_url || HimgiriLogo}
+                  src={effectiveSellerLogo || HimgiriLogo}
                   alt=""
                   className="w-48 h-48 object-contain opacity-[0.06]"
                 />

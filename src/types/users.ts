@@ -32,6 +32,54 @@ export interface UpdateOrgUserInput {
   newPassword?: string;
 }
 
+export interface StoreOwnerRecord {
+  membershipId: string;
+  userId: string;
+  orgId: string;
+  storeName: string;
+  storeLegalName?: string;
+  storeGstin?: string;
+  storePhone?: string;
+  storeIsPrimarySeller?: boolean;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: "store_owner";
+  isActive: boolean;
+  approvalStatus: "pending" | "approved" | "rejected";
+  createdAt: string;
+  lastSignInAt?: string | null;
+  isLocalOnly?: boolean;
+}
+
+export interface CreateStoreOwnerInput {
+  mode: "new_store" | "existing_store";
+  orgId?: string;
+  storeName?: string;
+  storeLegalName?: string;
+  storeGstin?: string;
+  storePhone?: string;
+  storeEmail?: string;
+  storeAddress?: string;
+  storeState?: string;
+  storeStateCode?: string;
+  businessType?: string;
+  isPrimarySeller?: boolean;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone?: string;
+  ownerPassword: string;
+}
+
+export interface UpdateStoreOwnerInput {
+  fullName?: string;
+  phone?: string;
+  isActive?: boolean;
+  newPassword?: string;
+  storeName?: string;
+  storeGstin?: string;
+}
+
 export interface OrgRoleMeta {
   value: OrgRole;
   label: string;
@@ -40,6 +88,13 @@ export interface OrgRoleMeta {
 }
 
 export const ORG_ROLE_OPTIONS: OrgRoleMeta[] = [
+  {
+    value: "tool_owner",
+    label: "Tool Owner",
+    shortDesc:
+      "Platform super owner. Create and manage stores, Store Owners, white-label branding, and all users.",
+    badgeClass: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30",
+  },
   {
     value: "store_owner",
     label: "Store Owner",
@@ -81,15 +136,20 @@ export const ORG_ROLE_META: Record<OrgRole, OrgRoleMeta> = ORG_ROLE_OPTIONS.redu
 );
 
 export function canManageOrgUsers(role: OrgRole | null | undefined): boolean {
-  return !role || role === "store_owner" || role === "admin";
+  return !role || role === "tool_owner" || role === "store_owner" || role === "admin";
+}
+
+export function canManageStoreOwners(role: OrgRole | null | undefined): boolean {
+  return role === "tool_owner";
 }
 
 export function canAssignOrgRole(
   actorRole: OrgRole | null | undefined,
   targetRole: OrgRole
 ): boolean {
-  if (!actorRole || actorRole === "store_owner") return true;
-  if (actorRole === "admin") return targetRole !== "store_owner";
+  if (!actorRole || actorRole === "tool_owner") return true;
+  if (actorRole === "store_owner") return targetRole !== "tool_owner";
+  if (actorRole === "admin") return targetRole !== "tool_owner" && targetRole !== "store_owner";
   return false;
 }
 

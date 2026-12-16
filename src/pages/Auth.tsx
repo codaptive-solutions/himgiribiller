@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { STORE_METADATA } from "@/config/brand";
+import { readActiveBrandSnapshot, STORE_METADATA } from "@/config/brand";
 import { toast } from "sonner";
 import { KeyRound, Loader2, ShieldCheck } from "lucide-react";
 
@@ -26,6 +26,12 @@ export default function Auth() {
   const [regPassword, setRegPassword] = useState("");
   const [inviteKey, setInviteKey] = useState("");
 
+  const brand = readActiveBrandSnapshot();
+  const brandName = brand.store_name?.trim() || STORE_METADATA.appName;
+  const brandLegalLine = brand.is_custom_scratch
+    ? [brand.legal_name, brand.support_email || brand.website].filter(Boolean).join(" • ")
+    : `${brand.legal_name || STORE_METADATA.legalName} • GSTIN ${STORE_METADATA.gstNumber}`;
+
   if (user) {
     return <Navigate to="/" replace />;
   }
@@ -38,7 +44,7 @@ export default function Auth() {
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("Welcome back to Himgiri Biller");
+      toast.success(`Welcome back to ${brandName}`);
     }
   };
 
@@ -58,7 +64,7 @@ export default function Auth() {
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("B2B Partner account created & connected to Himgiri Network!");
+      toast.success(`B2B Partner account created & connected to ${brandName}!`);
     }
   };
 
@@ -66,10 +72,12 @@ export default function Auth() {
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center gap-2">
-          <BrandLogo size="lg" badgeText="GST & Network" />
-          <p className="text-xs text-muted-foreground max-w-sm">
-            {STORE_METADATA.legalName} • GSTIN {STORE_METADATA.gstNumber}
-          </p>
+          <BrandLogo size="lg" badgeText={brand.badge_text ?? "GST & Network"} />
+          {brandLegalLine && (
+            <p className="text-xs text-muted-foreground max-w-sm">
+              {brandLegalLine}
+            </p>
+          )}
         </div>
 
         {!isConfigured && (
@@ -82,10 +90,11 @@ export default function Auth() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-primary" />
-              Biller &amp; B2B Network Access
+              {brand.auth_heading?.trim() || "Biller & B2B Network Access"}
             </CardTitle>
             <CardDescription>
-              Sign in as Himgiri Ladders Admin or register as a B2B Partner using an Invite Key.
+              {brand.auth_subheading?.trim() ||
+                "Sign in with your account or register as a B2B Partner using an Invite Key."}
             </CardDescription>
           </CardHeader>
           <CardContent>

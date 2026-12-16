@@ -26,6 +26,7 @@ import EwayBillHub from "@/pages/EwayBillHub";
 import GstReports from "@/pages/GstReports";
 import BulkImportExport from "@/pages/BulkImportExport";
 import Users from "@/pages/Users";
+import StoreOwners from "@/pages/StoreOwners";
 import Settings from "@/pages/Settings";
 
 const queryClient = new QueryClient({
@@ -260,9 +261,19 @@ export default function App() {
                   <Route
                     path="/users"
                     element={
-                      <ProtectedRoute allowedRoles={["store_owner", "admin", "manager"]}>
+                      <ProtectedRoute allowedRoles={["tool_owner", "store_owner", "admin", "manager"]}>
                         <BillerShell>
                           <Users />
+                        </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/store-owners"
+                    element={
+                      <ProtectedRoute allowedRoles={["tool_owner"]}>
+                        <BillerShell>
+                          <StoreOwners />
                         </BillerShell>
                       </ProtectedRoute>
                     }

@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { readActiveBrandSnapshot } from "@/config/brand";
 import type { OrgRole } from "@/hooks/useOrganization";
 import { usersService, type ActorUserContext } from "@/services/usersService";
 import {
@@ -102,7 +103,8 @@ export function CreateEditUserModal({
 
   const handleCopyCredentials = async () => {
     if (!email.trim() || !password) return;
-    const text = `Himgiri Biller Login (${orgName || "Workspace"})\nEmail: ${email.trim().toLowerCase()}\nPassword: ${password}\nRole: ${roleMeta.label}`;
+    const brandName = readActiveBrandSnapshot().store_name?.trim() || orgName || "Workspace";
+    const text = `${brandName} Login (${orgName || "Workspace"})\nEmail: ${email.trim().toLowerCase()}\nPassword: ${password}\nRole: ${roleMeta.label}`;
     try {
       await navigator.clipboard.writeText(text);
       toast.success("Login credentials copied to clipboard");
@@ -260,9 +262,11 @@ export function CreateEditUserModal({
                 onValueChange={(val) => setRole(val as OrgRole)}
                 disabled={
                   isEditing &&
-                  userToEdit?.role === "store_owner" &&
-                  actor?.role &&
-                  actor.role !== "store_owner"
+                  Boolean(actor?.role) &&
+                  ((userToEdit?.role === "tool_owner" && actor?.role !== "tool_owner") ||
+                    (userToEdit?.role === "store_owner" &&
+                      actor?.role !== "store_owner" &&
+                      actor?.role !== "tool_owner"))
                 }
               >
                 <SelectTrigger className="h-9 text-xs">
