@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useBrandingSettings } from "@/hooks/useStoreSettings";
 import { useOrganization } from "@/hooks/useOrganization";
 import Logo from "@/assets/logo.svg";
-import { getBrandInitials, STORE_METADATA } from "@/config/brand";
+import { createStoreDefaultBrandingPreset, getBrandInitials, STORE_METADATA } from "@/config/brand";
+import { extractStoreTargetFromLocation, resolvePublicStoreBranding } from "@/utils/storeBrandUrl";
 
 interface AppPreloaderProps {
   children: React.ReactNode;
@@ -10,8 +11,23 @@ interface AppPreloaderProps {
 
 export const AppPreloader = ({ children }: AppPreloaderProps) => {
   const [isLoading, setIsLoading] = useState(true);
-  const { orgId } = useOrganization();
-  const { data: branding, isLoading: brandingLoading } = useBrandingSettings(orgId);
+  const { org, orgId } = useOrganization();
+  const [urlBranding, setUrlBranding] = useState<ReturnType<typeof createStoreDefaultBrandingPreset> | null>(null);
+  const { data: branding, isLoading: brandingLoading } = useBrandingSettings(
+    orgId,
+    org ? createStoreDefaultBrandingPreset(org) : undefined
+  );
+
+  useEffect(() => {
+    const target = extractStoreTargetFromLocation();
+    if (!orgId && (target.slug || target.domain)) {
+      resolvePublicStoreBranding(target).then((res) => {
+        if (res?.branding) setUrlBranding(res.branding);
+      });
+    }
+  }, [orgId]);
+
+  const effectiveBranding = !orgId && urlBranding ? urlBranding : branding;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -31,12 +47,15 @@ export const AppPreloader = ({ children }: AppPreloaderProps) => {
 
   if (isLoading) {
     const appTitle =
-      branding?.store_name?.trim() ||
-      (branding?.is_custom_scratch ? "Custom Workspace" : STORE_METADATA.appName);
+      effectiveBranding?.store_name?.trim() ||
+      (effectiveBranding?.is_custom_scratch ? "Custom Workspace" : STORE_METADATA.appName);
     const appTagline =
-      branding?.tagline ?? (branding?.is_custom_scratch ? "" : STORE_METADATA.motto);
-    const showMonogram = Boolean(branding?.use_monogram_when_no_logo) && !branding?.logo_url;
-    const initials = (branding?.monogram || getBrandInitials(appTitle)).slice(0, 2).toUpperCase();
+      effectiveBranding?.tagline ?? (effectiveBranding?.is_custom_scratch ? "" : STORE_METADATA.motto);
+    const showMonogram =
+      Boolean(effectiveBranding?.use_monogram_when_no_logo) && !effectiveBranding?.logo_url;
+    const initials = (effectiveBranding?.monogram || getBrandInitials(appTitle))
+      .slice(0, 2)
+      .toUpperCase();
 
     return (
       <div className="fixed inset-0 bg-background flex flex-col items-center justify-center z-50">
@@ -48,7 +67,7 @@ export const AppPreloader = ({ children }: AppPreloaderProps) => {
           ) : (
             <div className="w-28 h-20 rounded-2xl bg-white border border-border/60 p-2 shadow-elevation-2 flex items-center justify-center animate-pulse">
               <img
-                src={branding?.logo_url || Logo}
+                src={effectiveBranding?.logo_url || Logo}
                 alt={appTitle}
                 className="w-full h-full object-contain"
               />

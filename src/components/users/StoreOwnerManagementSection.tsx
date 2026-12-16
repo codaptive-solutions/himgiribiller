@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization, type OrgData } from "@/hooks/useOrganization";
 import { usersService } from "@/services/usersService";
+import { buildStorePortalUrl } from "@/utils/storeBrandUrl";
 import type { StoreOwnerRecord } from "@/types/users";
 import { CreateStoreOwnerModal } from "@/components/users/CreateStoreOwnerModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
@@ -21,9 +23,13 @@ import {
   ArrowRightLeft,
   Building2,
   CheckCircle2,
+  Copy,
   Crown,
+  ExternalLink,
+  Link2,
   Loader2,
   Mail,
+  Paintbrush,
   Pencil,
   Phone,
   Plus,
@@ -42,6 +48,7 @@ interface StoreOwnerManagementSectionProps {
 export function StoreOwnerManagementSection({
   initialCreateOpen = false,
 }: StoreOwnerManagementSectionProps) {
+  const navigate = useNavigate();
   const { user, profile } = useAuth();
   const { orgId, userRole, isToolOwner, switchOrganization, refresh: refreshOrgs } = useOrganization();
   const canManage = isToolOwner || userRole === "tool_owner";
@@ -171,6 +178,12 @@ export function StoreOwnerManagementSection({
   const handleSwitchStore = async (targetOrgId: string, storeName: string) => {
     await switchOrganization(targetOrgId);
     toast.success(`Switched active workspace to "${storeName}"`);
+  };
+
+  const handleCustomizeStoreBrand = async (targetOrgId: string, storeName: string) => {
+    await switchOrganization(targetOrgId);
+    toast.success(`Opened Branding Studio for "${storeName}"`);
+    navigate("/settings");
   };
 
   return (
@@ -352,6 +365,38 @@ export function StoreOwnerManagementSection({
                         {so.storeGstin && (
                           <span className="font-mono">GSTIN: {so.storeGstin}</span>
                         )}
+                        {(so.brandSlug || so.customDomain) && (
+                          <span className="inline-flex items-center gap-1 font-mono text-primary font-semibold">
+                            <Link2 className="w-3 h-3 shrink-0" />
+                            {so.customDomain || `/s/${so.brandSlug}`}
+                            <button
+                              type="button"
+                              aria-label={`Copy URL for ${so.storeName}`}
+                              className="p-0.5 rounded hover:bg-primary/10"
+                              onClick={async () => {
+                                const url = buildStorePortalUrl({
+                                  brandSlug: so.brandSlug,
+                                  customDomain: so.customDomain,
+                                });
+                                await navigator.clipboard?.writeText(url).catch(() => {});
+                                toast.success(`Copied URL: ${url}`);
+                              }}
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                            {so.brandSlug && (
+                              <a
+                                href={`/s/${so.brandSlug}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`Open portal for ${so.storeName}`}
+                                className="p-0.5 rounded hover:bg-primary/10"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </span>
+                        )}
                         {so.email && (
                           <span className="inline-flex items-center gap-1">
                             <Mail className="w-3 h-3 shrink-0" />
@@ -381,6 +426,16 @@ export function StoreOwnerManagementSection({
                             Switch Store
                           </Button>
                         )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => void handleCustomizeStoreBrand(so.orgId, so.storeName)}
+                        >
+                          <Paintbrush className="w-3 h-3 text-primary" />
+                          Customize Brand
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"

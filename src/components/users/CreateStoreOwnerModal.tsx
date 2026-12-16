@@ -21,6 +21,11 @@ import {
 } from "@/components/ui/select";
 import type { OrgData } from "@/hooks/useOrganization";
 import { readActiveBrandSnapshot } from "@/config/brand";
+import {
+  buildStorePortalUrl,
+  normalizeCustomDomain,
+  slugifyBrandSlug,
+} from "@/utils/storeBrandUrl";
 import { usersService, type ActorUserContext } from "@/services/usersService";
 import type { StoreOwnerRecord } from "@/types/users";
 import { toast } from "sonner";
@@ -31,6 +36,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Loader2,
   RefreshCw,
 } from "lucide-react";
@@ -71,6 +77,9 @@ export function CreateStoreOwnerModal({
   const [storeName, setStoreName] = useState("");
   const [storeLegalName, setStoreLegalName] = useState("");
   const [storeGstin, setStoreGstin] = useState("");
+  const [brandSlug, setBrandSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [customDomain, setCustomDomain] = useState("");
   const [storePhone, setStorePhone] = useState("");
   const [storeAddress, setStoreAddress] = useState("");
   const [businessType, setBusinessType] = useState("Wholesale & Retail");
@@ -94,6 +103,9 @@ export function CreateStoreOwnerModal({
       setSelectedOrgId(ownerToEdit.orgId);
       setStoreName(ownerToEdit.storeName || "");
       setStoreGstin(ownerToEdit.storeGstin || "");
+      setBrandSlug(ownerToEdit.brandSlug || "");
+      setCustomDomain(ownerToEdit.customDomain || "");
+      setSlugTouched(true);
       setOwnerName(ownerToEdit.fullName || "");
       setOwnerEmail(ownerToEdit.email || "");
       setOwnerPhone(ownerToEdit.phone || "");
@@ -104,6 +116,9 @@ export function CreateStoreOwnerModal({
       setStoreName("");
       setStoreLegalName("");
       setStoreGstin("");
+      setBrandSlug("");
+      setCustomDomain("");
+      setSlugTouched(false);
       setStorePhone("");
       setStoreAddress("");
       setBusinessType("Wholesale & Retail");
@@ -149,6 +164,8 @@ export function CreateStoreOwnerModal({
           isActive,
           storeName: storeName.trim(),
           storeGstin: storeGstin.trim().toUpperCase(),
+          brandSlug: slugifyBrandSlug(brandSlug),
+          customDomain: normalizeCustomDomain(customDomain),
           ...(ownerPassword ? { newPassword: ownerPassword } : {}),
         });
         toast.success(`Updated Store Owner "${ownerName.trim()}"`);
@@ -165,6 +182,8 @@ export function CreateStoreOwnerModal({
           storeName: mode === "new_store" ? storeName.trim() : targetStore?.name,
           storeLegalName: storeLegalName.trim() || undefined,
           storeGstin: storeGstin.trim().toUpperCase() || undefined,
+          brandSlug: slugifyBrandSlug(brandSlug) || undefined,
+          customDomain: normalizeCustomDomain(customDomain) || undefined,
           storePhone: storePhone.trim() || undefined,
           storeAddress: storeAddress.trim() || undefined,
           businessType: businessType.trim() || undefined,
@@ -257,7 +276,13 @@ export function CreateStoreOwnerModal({
                     <Input
                       required
                       value={storeName}
-                      onChange={(e) => setStoreName(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setStoreName(val);
+                        if (!slugTouched) {
+                          setBrandSlug(slugifyBrandSlug(val));
+                        }
+                      }}
                       placeholder="e.g. Bharat Hardware Hub"
                       className="h-9 text-xs"
                     />
@@ -271,6 +296,44 @@ export function CreateStoreOwnerModal({
                       className="h-9 text-xs font-mono"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <Label className="flex items-center gap-1">
+                      <Link2 className="w-3 h-3 text-primary" />
+                      Custom Store URL Slug
+                    </Label>
+                    <div className="flex items-center">
+                      <span className="h-9 px-2 rounded-l-md border border-r-0 border-input bg-muted/60 flex items-center text-[11px] font-mono text-muted-foreground">
+                        /s/
+                      </span>
+                      <Input
+                        value={brandSlug}
+                        onChange={(e) => {
+                          setSlugTouched(true);
+                          setBrandSlug(slugifyBrandSlug(e.target.value));
+                        }}
+                        placeholder="e.g. bharat-hardware"
+                        className="h-9 rounded-l-none text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Custom Domain (Optional)</Label>
+                    <Input
+                      value={customDomain}
+                      onChange={(e) => setCustomDomain(e.target.value)}
+                      onBlur={() => setCustomDomain((prev) => normalizeCustomDomain(prev))}
+                      placeholder="e.g. billing.bharathardware.in"
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                  {(brandSlug || customDomain) && (
+                    <div className="sm:col-span-2 rounded-lg bg-primary/5 border border-primary/20 px-2.5 py-1.5 text-[11px] font-mono text-foreground truncate">
+                      Portal URL:{" "}
+                      <span className="font-bold text-primary">
+                        {buildStorePortalUrl({ brandSlug, customDomain })}
+                      </span>
+                    </div>
+                  )}
                   {!isEditing && (
                     <>
                       <div className="space-y-1">

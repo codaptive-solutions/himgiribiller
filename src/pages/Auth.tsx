@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { BrandLogo } from "@/components/common/BrandLogo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,13 +7,34 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { readActiveBrandSnapshot, STORE_METADATA } from "@/config/brand";
+import {
+  getBrandInitials,
+  readActiveBrandSnapshot,
+  STORE_METADATA,
+  writeActiveBrandSnapshot,
+} from "@/config/brand";
+import {
+  extractStoreTargetFromLocation,
+  resolvePublicStoreBranding,
+  setPortalStorePreference,
+  slugifyBrandSlug,
+  type PublicStoreBrandingPayload,
+} from "@/utils/storeBrandUrl";
 import { toast } from "sonner";
 import { KeyRound, Loader2, ShieldCheck } from "lucide-react";
 
-export default function Auth() {
+interface AuthProps {
+  brandSlug?: string;
+}
+
+export default function Auth({ brandSlug: propBrandSlug }: AuthProps) {
+  const { brandSlug: paramBrandSlug } = useParams<{ brandSlug?: string }>();
+  const location = useLocation();
   const { user, signIn, signUpWithInviteKey, isConfigured } = useAuth();
   const [loading, setLoading] = useState(false);
+
+  const [portalStore, setPortalStore] = useState<PublicStoreBrandingPayload | null>(null);
+  const [portalNotFound, setPortalNotFound] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,18 +47,66 @@ export default function Auth() {
   const [regPassword, setRegPassword] = useState("");
   const [inviteKey, setInviteKey] = useState("");
 
-  const brand = readActiveBrandSnapshot();
-  const brandName = brand.store_name?.trim() || STORE_METADATA.appName;
-  const brandLegalLine = brand.is_custom_scratch
-    ? [brand.legal_name, brand.support_email || brand.website].filter(Boolean).join(" • ")
-    : `${brand.legal_name || STORE_METADATA.legalName} • GSTIN ${STORE_METADATA.gstNumber}`;
+  const urlTarget = extractStoreTargetFromLocation({
+    pathname: location.pathname,
+    search: location.search,
+  });
+  const effectiveSlug = slugifyBrandSlug(propBrandSlug || paramBrandSlug || urlTarget.slug);
+  const effectiveDomain = urlTarget.domain;
 
-  if (user) {
+  useEffect(() => {
+    let active = true;
+    if (!effectiveSlug && !effectiveDomain) {
+      setPortalStore(null);
+      setPortalNotFound(false);
+      return;
+    }
+
+    resolvePublicStoreBranding({
+      slug: effectiveSlug || undefined,
+      domain: effectiveDomain || undefined,
+    }).then((resolved) => {
+      if (!active) return;
+      if (resolved) {
+        setPortalStore(resolved);
+        setPortalNotFound(false);
+        setPortalStorePreference(resolved.org_id, resolved.brand_slug);
+        writeActiveBrandSnapshot(resolved.branding, resolved.org_id);
+        window.dispatchEvent(new CustomEvent("himgiri_portal_changed", { detail: resolved }));
+      } else {
+        setPortalStore(null);
+        setPortalNotFound(Boolean(effectiveSlug));
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [effectiveSlug, effectiveDomain]);
+
+  const fallbackSnapshot = readActiveBrandSnapshot();
+  const activeBrand = portalStore?.branding || fallbackSnapshot;
+  const brandName =
+    activeBrand.store_name?.trim() || portalStore?.name || STORE_METADATA.appName;
+  const brandLegalLine = portalStore
+    ? [portalStore.legal_name || portalStore.name, portalStore.gstin ? `GSTIN ${portalStore.gstin}` : ""]
+        .filter(Boolean)
+        .join(" • ")
+    : activeBrand.is_custom_scratch
+    ? [activeBrand.legal_name, activeBrand.support_email || activeBrand.website]
+        .filter(Boolean)
+        .join(" • ")
+    : `${activeBrand.legal_name || STORE_METADATA.legalName} • GSTIN ${STORE_METADATA.gstNumber}`;
+
+  if (user && !effectiveSlug) {
     return <Navigate to="/" replace />;
   }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (portalStore) {
+      setPortalStorePreference(portalStore.org_id, portalStore.brand_slug);
+    }
     setLoading(true);
     const { error } = await signIn(email, password);
     setLoading(false);
@@ -50,6 +119,9 @@ export default function Auth() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (portalStore) {
+      setPortalStorePreference(portalStore.org_id, portalStore.brand_slug);
+    }
     setLoading(true);
     const { error } = await signUpWithInviteKey({
       email: regEmail,
@@ -72,13 +144,29 @@ export default function Auth() {
     <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center gap-2">
-          <BrandLogo size="lg" badgeText={brand.badge_text ?? "GST & Network"} />
+          <BrandLogo
+            size="lg"
+            customName={brandName}
+            customLogoUrl={activeBrand.logo_url ?? ""}
+            customTagline={activeBrand.tagline}
+            badgeText={activeBrand.badge_text ?? "GST & Network"}
+            showBadge={activeBrand.show_badge ?? true}
+            showTagline={activeBrand.show_tagline ?? true}
+            useMonogramOnly={activeBrand.use_monogram_when_no_logo}
+            monogramText={activeBrand.monogram || getBrandInitials(brandName)}
+          />
           {brandLegalLine && (
             <p className="text-xs text-muted-foreground max-w-sm">
               {brandLegalLine}
             </p>
           )}
         </div>
+
+        {portalNotFound && effectiveSlug && (
+          <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200">
+            No custom store portal matched <span className="font-mono font-bold">/s/{effectiveSlug}</span>. You can still sign in below.
+          </div>
+        )}
 
         {!isConfigured && (
           <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200">
@@ -90,10 +178,10 @@ export default function Auth() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-primary" />
-              {brand.auth_heading?.trim() || "Biller & B2B Network Access"}
+              {activeBrand.auth_heading?.trim() || `${brandName} Access`}
             </CardTitle>
             <CardDescription>
-              {brand.auth_subheading?.trim() ||
+              {activeBrand.auth_subheading?.trim() ||
                 "Sign in with your account or register as a B2B Partner using an Invite Key."}
             </CardDescription>
           </CardHeader>

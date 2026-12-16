@@ -122,6 +122,45 @@ export function createDefaultBrandingPreset(): BrandingSettingsValue {
   };
 }
 
+export function createStoreDefaultBrandingPreset(store?: {
+  name?: string;
+  legal_name?: string;
+  logo_url?: string;
+  business_type?: string;
+  phone?: string;
+  email?: string;
+  is_primary_seller?: boolean;
+} | null): BrandingSettingsValue {
+  const storeName = store?.name?.trim() || "";
+  if (
+    !storeName ||
+    storeName.toLowerCase() === STORE_METADATA.name.toLowerCase() ||
+    storeName.toLowerCase() === STORE_METADATA.appName.toLowerCase()
+  ) {
+    return createDefaultBrandingPreset();
+  }
+  return {
+    store_name: storeName,
+    legal_name: store?.legal_name?.trim() || storeName,
+    logo_url: store?.logo_url || "",
+    favicon_url: "",
+    tagline: store?.business_type?.trim() || "",
+    badge_text: "Portal",
+    monogram: getBrandInitials(storeName),
+    use_monogram_when_no_logo: !store?.logo_url,
+    show_badge: true,
+    show_tagline: Boolean(store?.business_type?.trim()),
+    document_title: `${storeName} — GST Invoicing & Operations`,
+    auth_heading: `${storeName} Workspace`,
+    auth_subheading: `Sign in to ${storeName} or register with a partner invite key.`,
+    whatsapp_footer: "",
+    support_email: store?.email?.trim() || "",
+    support_phone: store?.phone?.trim() || "",
+    website: "",
+    is_custom_scratch: false,
+  };
+}
+
 export function createBlankBrandingPreset(storeName = ""): BrandingSettingsValue {
   const cleanName = storeName.trim();
   return {
@@ -198,16 +237,39 @@ export function getContrastForegroundHsl(hex: string): string {
   return yiq >= 165 ? "222.2 47.4% 11.2%" : "0 0% 100%";
 }
 
-export function writeActiveBrandSnapshot(snapshot: Partial<BrandingSettingsValue>) {
+const SCOPED_BRAND_SNAPSHOT_PREFIX = "himgiri_biller_brand_snapshot_";
+
+export function writeActiveBrandSnapshot(
+  snapshot: Partial<BrandingSettingsValue>,
+  orgId?: string | null
+) {
   try {
     if (typeof localStorage !== "undefined") {
+      if (orgId) {
+        localStorage.setItem(`${SCOPED_BRAND_SNAPSHOT_PREFIX}${orgId}`, JSON.stringify(snapshot));
+      }
       localStorage.setItem(ACTIVE_BRAND_SNAPSHOT_KEY, JSON.stringify(snapshot));
     }
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("himgiri_brand_updated", { detail: snapshot }));
+      window.dispatchEvent(new CustomEvent("himgiri_brand_updated", { detail: { snapshot, orgId } }));
     }
   } catch {
     // ignore storage errors
+  }
+}
+
+export function readStoreBrandSnapshot(orgId?: string | null): BrandingSettingsValue | null {
+  if (!orgId || typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(`${SCOPED_BRAND_SNAPSHOT_PREFIX}${orgId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      return { ...createDefaultBrandingPreset(), ...parsed };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

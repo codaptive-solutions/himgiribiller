@@ -3,12 +3,16 @@ import { useBrandingSettings, useThemeSettings } from "@/hooks/useStoreSettings"
 import {
   BRAND_FONT_OPTIONS,
   COLOR_SCHEMES,
+  createStoreDefaultBrandingPreset,
   getBrandInitials,
   getContrastForegroundHsl,
   hexToHslTriplet,
   normalizeHexColor,
   STORE_METADATA,
+  type BrandingSettingsValue,
+  type ThemeSettingsValue,
 } from "@/config/brand";
+import type { OrgData } from "@/hooks/useOrganization";
 
 function buildMonogramFaviconUri(initials: string, bgHex: string): string {
   const safeInitials = (initials || "B").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2) || "B";
@@ -17,9 +21,25 @@ function buildMonogramFaviconUri(initials: string, bgHex: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-export const ThemeManager = ({ orgId }: { orgId?: string | null }) => {
-  const { data: settings } = useThemeSettings(orgId);
-  const { data: branding } = useBrandingSettings(orgId);
+interface ThemeManagerProps {
+  orgId?: string | null;
+  org?: OrgData | null;
+  brandingOverride?: BrandingSettingsValue | null;
+  themeOverride?: ThemeSettingsValue | null;
+}
+
+export const ThemeManager = ({
+  orgId,
+  org,
+  brandingOverride,
+  themeOverride,
+}: ThemeManagerProps) => {
+  const fallbackForOrg = org ? createStoreDefaultBrandingPreset(org) : undefined;
+  const { data: querySettings } = useThemeSettings(orgId);
+  const { data: queryBranding } = useBrandingSettings(orgId, fallbackForOrg);
+
+  const settings = themeOverride || querySettings;
+  const branding = brandingOverride || queryBranding;
 
   useEffect(() => {
     const scheme = settings?.color_scheme || "himgiri";

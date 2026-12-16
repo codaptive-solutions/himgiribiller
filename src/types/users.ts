@@ -40,6 +40,8 @@ export interface StoreOwnerRecord {
   storeLegalName?: string;
   storeGstin?: string;
   storePhone?: string;
+  brandSlug?: string;
+  customDomain?: string;
   storeIsPrimarySeller?: boolean;
   fullName: string;
   email: string;
@@ -61,6 +63,8 @@ export interface CreateStoreOwnerInput {
   storePhone?: string;
   storeEmail?: string;
   storeAddress?: string;
+  brandSlug?: string;
+  customDomain?: string;
   storeState?: string;
   storeStateCode?: string;
   businessType?: string;
@@ -78,6 +82,8 @@ export interface UpdateStoreOwnerInput {
   newPassword?: string;
   storeName?: string;
   storeGstin?: string;
+  brandSlug?: string;
+  customDomain?: string;
 }
 
 export interface OrgRoleMeta {

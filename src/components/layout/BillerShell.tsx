@@ -283,6 +283,11 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
         {org?.gstin && (
           <p className="text-[10px] font-mono text-muted-foreground truncate">GSTIN: {org.gstin}</p>
         )}
+        {(org?.custom_domain || org?.brand_slug) && (
+          <p className="text-[10px] font-mono text-primary truncate">
+            URL: {org.custom_domain || `/s/${org.brand_slug}`}
+          </p>
+        )}
       </div>
       <Button
         variant="outline"

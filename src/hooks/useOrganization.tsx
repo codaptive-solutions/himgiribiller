@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { STORE_METADATA } from "@/config/brand";
+import {
+  createStoreDefaultBrandingPreset,
+  readStoreBrandSnapshot,
+  STORE_METADATA,
+  writeActiveBrandSnapshot,
+} from "@/config/brand";
 
 export const ACTIVE_ORG_KEY = "himgiri_biller_active_org_id";
 export const REGISTERED_ORGS_CACHE_KEY = "himgiri_biller_registered_orgs_cache";
@@ -29,6 +34,8 @@ export interface OrgData {
   pincode?: string;
   invoice_prefix: string;
   logo_url: string;
+  brand_slug?: string;
+  custom_domain?: string;
   tax_rate: number;
   business_type: string;
   bank_name?: string;
@@ -173,10 +180,41 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
       cacheOrgRegistry(list);
 
       const savedId = localStorage.getItem(ACTIVE_ORG_KEY);
-      const selected = list.find((o) => o.id === savedId) || list[0] || null;
+      let portalOrgId: string | null = null;
+      let portalSlug: string | null = null;
+      try {
+        portalOrgId = sessionStorage.getItem("himgiri_biller_portal_org_id");
+        portalSlug = sessionStorage.getItem("himgiri_biller_portal_slug");
+      } catch {
+        // ignore storage errors
+      }
+      const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+      const pathSlugMatch = pathname.match(/^\/(?:s|store)\/([^/]+)(?:\/|$)/i);
+      const urlSlug = pathSlugMatch?.[1]
+        ? decodeURIComponent(pathSlugMatch[1]).trim().toLowerCase()
+        : portalSlug?.trim().toLowerCase() || "";
+      const host =
+        typeof window !== "undefined"
+          ? window.location.hostname.trim().toLowerCase().replace(/^www\./, "")
+          : "";
+
+      const portalMatched =
+        (portalOrgId && list.find((o) => o.id === portalOrgId)) ||
+        (host &&
+          !["localhost", "127.0.0.1", "0.0.0.0"].includes(host) &&
+          list.find(
+            (o) =>
+              (o.custom_domain || "").trim().toLowerCase().replace(/^www\./, "") === host
+          )) ||
+        (urlSlug &&
+          list.find((o) => (o.brand_slug || "").trim().toLowerCase() === urlSlug));
+
+      const selected = portalMatched || list.find((o) => o.id === savedId) || list[0] || null;
       setOrg(selected);
       if (selected) {
         localStorage.setItem(ACTIVE_ORG_KEY, selected.id);
+        const snap = readStoreBrandSnapshot(selected.id) || createStoreDefaultBrandingPreset(selected);
+        writeActiveBrandSnapshot(snap, selected.id);
       }
     } catch (err) {
       console.warn("[OrgProvider] Failed to load organizations:", err);
@@ -194,6 +232,8 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     if (!next) return;
     setOrg(next);
     localStorage.setItem(ACTIVE_ORG_KEY, next.id);
+    const snap = readStoreBrandSnapshot(next.id) || createStoreDefaultBrandingPreset(next);
+    writeActiveBrandSnapshot(snap, next.id);
     window.dispatchEvent(new CustomEvent("himgiri_org_changed", { detail: { orgId: next.id } }));
   };
 
@@ -221,6 +261,8 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         state_code: stateCode,
         pincode: input.pincode || "",
         logo_url: input.logo_url || "",
+        brand_slug: (input.brand_slug || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, ""),
+        custom_domain: (input.custom_domain || "").trim().toLowerCase().replace(/^https?:\/\//i, "").split("/")[0].split(":")[0],
         invoice_prefix: input.invoice_prefix || "INV",
         tax_rate: input.tax_rate ?? STORE_METADATA.defaultGstRate,
         business_type: input.business_type || "Wholesale Hardware & Ladders",
@@ -263,6 +305,25 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
       ...(patch.state_code !== undefined ? { state_code: patch.state_code.trim() } : {}),
       ...(patch.pincode !== undefined ? { pincode: patch.pincode.trim() } : {}),
       ...(patch.logo_url !== undefined ? { logo_url: patch.logo_url } : {}),
+      ...(patch.brand_slug !== undefined
+        ? {
+            brand_slug: patch.brand_slug
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9-]+/g, "-")
+              .replace(/^-+|-+$/g, ""),
+          }
+        : {}),
+      ...(patch.custom_domain !== undefined
+        ? {
+            custom_domain: patch.custom_domain
+              .trim()
+              .toLowerCase()
+              .replace(/^https?:\/\//i, "")
+              .split("/")[0]
+              .split(":")[0],
+          }
+        : {}),
       ...(patch.invoice_prefix !== undefined ? { invoice_prefix: patch.invoice_prefix.trim().toUpperCase() || "INV" } : {}),
       ...(patch.tax_rate !== undefined ? { tax_rate: Number(patch.tax_rate) } : {}),
       ...(patch.business_type !== undefined ? { business_type: patch.business_type.trim() } : {}),

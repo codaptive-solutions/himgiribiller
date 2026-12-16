@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -9,8 +10,15 @@ import { BillerShell } from "@/components/layout/BillerShell";
 import { AppPreloader } from "@/components/AppPreloader";
 import { ThemeManager } from "@/components/ui/theme-manager";
 import { Watermark } from "@/components/ui/watermark";
+import {
+  extractStoreTargetFromLocation,
+  resolvePublicStoreBranding,
+  type PublicStoreBrandingPayload,
+} from "@/utils/storeBrandUrl";
+import { writeActiveBrandSnapshot } from "@/config/brand";
 
 import Auth from "@/pages/Auth";
+import StoreBrandPortal from "@/pages/StoreBrandPortal";
 import Onboarding from "@/pages/Onboarding";
 import Dashboard from "@/pages/Dashboard";
 import Sales from "@/pages/Sales";
@@ -36,11 +44,53 @@ const queryClient = new QueryClient({
 });
 
 function BrandOverlays() {
-  const { orgId } = useOrganization();
+  const { org, orgId } = useOrganization();
+  const [portalStore, setPortalStore] = useState<PublicStoreBrandingPayload | null>(null);
+
+  useEffect(() => {
+    const syncUrlBrand = () => {
+      const target = extractStoreTargetFromLocation();
+      if (!target.slug && !target.domain) {
+        setPortalStore(null);
+        return;
+      }
+      resolvePublicStoreBranding(target).then((res) => {
+        if (res) {
+          setPortalStore(res);
+          if (!orgId) {
+            writeActiveBrandSnapshot(res.branding, res.org_id);
+          }
+        }
+      });
+    };
+
+    syncUrlBrand();
+    const onPortalChanged = (e: Event) => {
+      const detail = (e as CustomEvent<PublicStoreBrandingPayload>).detail;
+      if (detail?.org_id) {
+        setPortalStore(detail);
+      } else {
+        syncUrlBrand();
+      }
+    };
+    window.addEventListener("popstate", syncUrlBrand);
+    window.addEventListener("himgiri_portal_changed", onPortalChanged);
+    return () => {
+      window.removeEventListener("popstate", syncUrlBrand);
+      window.removeEventListener("himgiri_portal_changed", onPortalChanged);
+    };
+  }, [orgId]);
+
+  const effectiveOrgId = orgId || portalStore?.org_id || null;
   return (
     <>
-      <ThemeManager orgId={orgId} />
-      <Watermark orgId={orgId} />
+      <ThemeManager
+        orgId={effectiveOrgId}
+        org={org}
+        brandingOverride={!orgId ? portalStore?.branding : null}
+        themeOverride={!orgId ? portalStore?.theme : null}
+      />
+      <Watermark orgId={effectiveOrgId} />
     </>
   );
 }
@@ -57,6 +107,9 @@ export default function App() {
               <BrowserRouter>
                 <Routes>
                   <Route path="/auth" element={<Auth />} />
+                  <Route path="/s/:brandSlug" element={<StoreBrandPortal />} />
+                  <Route path="/s/:brandSlug/auth" element={<StoreBrandPortal />} />
+                  <Route path="/store/:brandSlug" element={<StoreBrandPortal />} />
                   <Route path="/onboarding" element={<Onboarding />} />
                   <Route
                     path="/"

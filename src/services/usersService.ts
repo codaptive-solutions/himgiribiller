@@ -11,6 +11,7 @@ import {
 } from "@/hooks/useOrganization";
 import { STORE_METADATA } from "@/config/brand";
 import { generateSafeUuid } from "@/lib/utils";
+import { normalizeCustomDomain, slugifyBrandSlug } from "@/utils/storeBrandUrl";
 import type {
   CreateOrgUserInput,
   CreateStoreOwnerInput,
@@ -571,6 +572,8 @@ export const usersService = {
                 storeLegalName: store.legal_name,
                 storeGstin: store.gstin,
                 storePhone: store.phone,
+                brandSlug: store.brand_slug,
+                customDomain: store.custom_domain,
                 storeIsPrimarySeller: store.is_primary_seller,
                 fullName: u.fullName,
                 email: u.email,
@@ -598,6 +601,8 @@ export const usersService = {
             storeLegalName: firstStore.legal_name,
             storeGstin: firstStore.gstin,
             storePhone: firstStore.phone,
+            brandSlug: firstStore.brand_slug,
+            customDomain: firstStore.custom_domain,
             storeIsPrimarySeller: firstStore.is_primary_seller,
             fullName: (actor.fullName || "").trim() || "Store Owner",
             email: (actor.email || "").trim(),
@@ -662,6 +667,8 @@ export const usersService = {
         storeLegalName: st?.legal_name,
         storeGstin: st?.gstin,
         storePhone: st?.phone,
+        brandSlug: st?.brand_slug,
+        customDomain: st?.custom_domain,
         storeIsPrimarySeller: Boolean(st?.is_primary_seller),
         fullName: String(prof?.full_name || (email ? email.split("@")[0] : "Store Owner")).trim(),
         email,
@@ -706,6 +713,21 @@ export const usersService = {
       if (input.mode === "new_store") {
         const cleanStoreName = (input.storeName || "").trim();
         const gstin = (input.storeGstin || "").trim().toUpperCase();
+        const cleanSlug =
+          slugifyBrandSlug(input.brandSlug) || slugifyBrandSlug(cleanStoreName);
+        const cleanDomain = normalizeCustomDomain(input.customDomain);
+        if (
+          cleanSlug &&
+          localStores.some((s) => slugifyBrandSlug(s.brand_slug) === cleanSlug)
+        ) {
+          throw new Error(`Store URL slug "/s/${cleanSlug}" is already taken.`);
+        }
+        if (
+          cleanDomain &&
+          localStores.some((s) => normalizeCustomDomain(s.custom_domain) === cleanDomain)
+        ) {
+          throw new Error(`Custom domain "${cleanDomain}" is already assigned.`);
+        }
         targetStore = {
           id: `local-org-${generateSafeUuid()}`,
           name: cleanStoreName,
@@ -715,6 +737,8 @@ export const usersService = {
           phone: (input.storePhone || "").trim() || ownerPhone,
           email: (input.storeEmail || "").trim() || ownerEmail,
           address: (input.storeAddress || "").trim(),
+          brand_slug: cleanSlug,
+          custom_domain: cleanDomain,
           state: (input.storeState || "").trim() || STORE_METADATA.stateName,
           state_code:
             (input.storeStateCode || "").trim() ||
@@ -782,6 +806,8 @@ export const usersService = {
         storeLegalName: targetStore.legal_name,
         storeGstin: targetStore.gstin,
         storePhone: targetStore.phone,
+        brandSlug: targetStore.brand_slug,
+        customDomain: targetStore.custom_domain,
         storeIsPrimarySeller: targetStore.is_primary_seller,
         fullName: ownerName,
         email: ownerEmail,
@@ -825,6 +851,9 @@ export const usersService = {
     let targetStoreName = input.storeName?.trim() || "Store";
     if (input.mode === "new_store") {
       const gstin = (input.storeGstin || "").trim().toUpperCase();
+      const cleanSlug =
+        slugifyBrandSlug(input.brandSlug) || slugifyBrandSlug(targetStoreName);
+      const cleanDomain = normalizeCustomDomain(input.customDomain);
       const { data: createdOrg, error: orgErr } = await supabase
         .from("organizations")
         .insert({
@@ -835,6 +864,8 @@ export const usersService = {
           phone: (input.storePhone || "").trim() || ownerPhone,
           email: (input.storeEmail || "").trim() || ownerEmail,
           address: (input.storeAddress || "").trim(),
+          brand_slug: cleanSlug,
+          custom_domain: cleanDomain,
           state: (input.storeState || "").trim() || STORE_METADATA.stateName,
           state_code:
             (input.storeStateCode || "").trim() ||
@@ -903,7 +934,13 @@ export const usersService = {
       });
       const stores = getLocalOrgRegistry();
       let matchedStore = stores.find((s) => s.id === orgId);
-      if (matchedStore && (patch.storeName !== undefined || patch.storeGstin !== undefined)) {
+      if (
+        matchedStore &&
+        (patch.storeName !== undefined ||
+          patch.storeGstin !== undefined ||
+          patch.brandSlug !== undefined ||
+          patch.customDomain !== undefined)
+      ) {
         const nextStores = stores.map((s) =>
           s.id === orgId
             ? {
@@ -911,6 +948,12 @@ export const usersService = {
                 ...(patch.storeName !== undefined ? { name: patch.storeName.trim() } : {}),
                 ...(patch.storeGstin !== undefined
                   ? { gstin: patch.storeGstin.trim().toUpperCase() }
+                  : {}),
+                ...(patch.brandSlug !== undefined
+                  ? { brand_slug: slugifyBrandSlug(patch.brandSlug) }
+                  : {}),
+                ...(patch.customDomain !== undefined
+                  ? { custom_domain: normalizeCustomDomain(patch.customDomain) }
                   : {}),
               }
             : s
@@ -925,6 +968,8 @@ export const usersService = {
         orgId,
         storeName: matchedStore?.name || "Store",
         storeGstin: matchedStore?.gstin,
+        brandSlug: matchedStore?.brand_slug,
+        customDomain: matchedStore?.custom_domain,
         fullName: updatedUser.fullName,
         email: updatedUser.email,
         phone: updatedUser.phone,
@@ -960,13 +1005,24 @@ export const usersService = {
       isActive: patch.isActive,
       newPassword: patch.newPassword,
     });
-    if (patch.storeName !== undefined || patch.storeGstin !== undefined) {
+    if (
+      patch.storeName !== undefined ||
+      patch.storeGstin !== undefined ||
+      patch.brandSlug !== undefined ||
+      patch.customDomain !== undefined
+    ) {
       await supabase
         .from("organizations")
         .update({
           ...(patch.storeName !== undefined ? { name: patch.storeName.trim() } : {}),
           ...(patch.storeGstin !== undefined
             ? { gstin: patch.storeGstin.trim().toUpperCase() }
+            : {}),
+          ...(patch.brandSlug !== undefined
+            ? { brand_slug: slugifyBrandSlug(patch.brandSlug) }
+            : {}),
+          ...(patch.customDomain !== undefined
+            ? { custom_domain: normalizeCustomDomain(patch.customDomain) }
             : {}),
           updated_at: new Date().toISOString(),
         })

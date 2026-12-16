@@ -30,6 +30,26 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+function normalizeSlugInput(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function normalizeDomainInput(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, "")
+    .split("/")[0]
+    .split(":")[0]
+    .trim();
+}
+
 function normalizePhone(raw: unknown): string {
   if (typeof raw !== "string") return "";
   return raw.trim();
@@ -167,6 +187,8 @@ async function buildStoreOwnerDirectory(adminClient: any) {
       storeLegalName: store?.legal_name || "",
       storeGstin: store?.gstin || "",
       storePhone: store?.phone || "",
+      brandSlug: store?.brand_slug || "",
+      customDomain: store?.custom_domain || "",
       storeIsPrimarySeller: Boolean(store?.is_primary_seller),
       fullName,
       email,
@@ -267,6 +289,30 @@ serve(async (req) => {
             ? gstin.slice(0, 2)
             : "09";
 
+        const requestedSlug = normalizeSlugInput(body?.brandSlug) || normalizeSlugInput(storeName);
+        const requestedDomain = normalizeDomainInput(body?.customDomain);
+
+        if (requestedSlug) {
+          const { data: dupSlug } = await adminClient
+            .from("organizations")
+            .select("id")
+            .ilike("brand_slug", requestedSlug)
+            .maybeSingle();
+          if (dupSlug?.id) {
+            return json({ error: `Store URL slug "/s/${requestedSlug}" is already in use.` }, 400);
+          }
+        }
+        if (requestedDomain) {
+          const { data: dupDomain } = await adminClient
+            .from("organizations")
+            .select("id")
+            .ilike("custom_domain", requestedDomain)
+            .maybeSingle();
+          if (dupDomain?.id) {
+            return json({ error: `Custom domain "${requestedDomain}" is already assigned to another store.` }, 400);
+          }
+        }
+
         const { data: createdOrg, error: orgCreateErr } = await adminClient
           .from("organizations")
           .insert({
@@ -279,6 +325,8 @@ serve(async (req) => {
             phone: normalizePhone(body?.storePhone) || ownerPhone,
             email: normalizeEmail(body?.storeEmail) || ownerEmail,
             address: typeof body?.storeAddress === "string" ? body.storeAddress.trim() : "",
+            brand_slug: requestedSlug,
+            custom_domain: requestedDomain,
             state: stateName,
             state_code: stateCode,
             business_type:
@@ -412,6 +460,36 @@ serve(async (req) => {
       }
       if (typeof body?.storeGstin === "string") {
         storePatch.gstin = body.storeGstin.trim().toUpperCase();
+      }
+      if (body?.brandSlug !== undefined) {
+        const cleanSlug = normalizeSlugInput(body.brandSlug);
+        if (cleanSlug) {
+          const { data: dupSlug } = await adminClient
+            .from("organizations")
+            .select("id")
+            .ilike("brand_slug", cleanSlug)
+            .neq("id", orgId)
+            .maybeSingle();
+          if (dupSlug?.id) {
+            return json({ error: `Store URL slug "/s/${cleanSlug}" is already in use.` }, 400);
+          }
+        }
+        storePatch.brand_slug = cleanSlug;
+      }
+      if (body?.customDomain !== undefined) {
+        const cleanDomain = normalizeDomainInput(body.customDomain);
+        if (cleanDomain) {
+          const { data: dupDom } = await adminClient
+            .from("organizations")
+            .select("id")
+            .ilike("custom_domain", cleanDomain)
+            .neq("id", orgId)
+            .maybeSingle();
+          if (dupDom?.id) {
+            return json({ error: `Custom domain "${cleanDomain}" is already assigned to another store.` }, 400);
+          }
+        }
+        storePatch.custom_domain = cleanDomain;
       }
       if (Object.keys(storePatch).length > 0) {
         storePatch.updated_at = new Date().toISOString();
