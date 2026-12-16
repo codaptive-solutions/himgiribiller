@@ -8,6 +8,8 @@ import {
   resolvePublicStoreBranding,
   slugifyBrandSlug,
 } from "@/utils/storeBrandUrl";
+import { isHimgiriOrganization } from "@/config/brand";
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { usersService } from "@/services/usersService";
 import Auth from "@/pages/Auth";
 import { StoreOwnerManagementSection } from "@/components/users/StoreOwnerManagementSection";
@@ -253,4 +255,40 @@ describe("Per-Store Custom Branding With Different URLs", () => {
       expect(screen.getByRole("button", { name: /customize brand/i })).toBeInTheDocument();
     });
   }, 15000);
+
+  it("limits Live Store Orders exclusively to Himgiri even if requested for another store or accessed by Tool Owner", async () => {
+    expect(isHimgiriOrganization({ name: "Himgiri Ladders", gstin: "" })).toBe(true);
+    expect(isHimgiriOrganization({ name: "Custom Name", gstin: "09HFHPB4839F1ZB" })).toBe(true);
+    expect(isHimgiriOrganization({ name: "Apex Hardware", gstin: "27AAACA1111A1Z5" })).toBe(false);
+
+    // Creating a non-Himgiri store never enables is_primary_seller even if passed in input
+    const nonHimgiri = await usersService.createStoreOwner({
+      mode: "new_store",
+      storeName: "Apex Hardware",
+      storeGstin: "27AAACA1111A1Z5",
+      isPrimarySeller: true,
+      ownerName: "Meera Nair",
+      ownerEmail: "meera@apex.test",
+      ownerPassword: "password123",
+    });
+    expect(nonHimgiri.storeOwner.storeIsPrimarySeller).toBe(false);
+
+    // ProtectedRoute requirePrimarySeller redirects away even for tool_owner when org is not Himgiri primary seller
+    render(
+      <MemoryRouter initialEntries={["/live-orders"]}>
+        <Routes>
+          <Route path="/" element={<div>Home Dashboard</div>} />
+          <Route
+            path="/live-orders"
+            element={
+              <ProtectedRoute requirePrimarySeller>
+                <div>Secret Live Orders</div>
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.queryByText("Secret Live Orders")).not.toBeInTheDocument();
+  });
 });

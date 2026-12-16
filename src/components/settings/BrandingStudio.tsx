@@ -27,6 +27,7 @@ import {
   useWatermarkSettings,
 } from "@/hooks/useStoreSettings";
 import { BrandLogo } from "@/components/common/BrandLogo";
+import { CustomDomainManager } from "@/components/settings/CustomDomainManager";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -376,7 +377,7 @@ export function BrandingStudio({
         opacity: wmOpacity,
       });
 
-      if (orgId && (orgDisplayName.trim() || brandSlug.trim() || customDomain.trim())) {
+      if (orgId && (orgDisplayName.trim() || brandSlug.trim())) {
         await onUpdateOrganization(orgId, {
           ...(orgDisplayName.trim()
             ? {
@@ -385,7 +386,6 @@ export function BrandingStudio({
               }
             : {}),
           brand_slug: slugifyBrandSlug(brandSlug),
-          custom_domain: normalizeCustomDomain(customDomain),
           business_type: businessType.trim(),
           gstin: gstin.trim().toUpperCase(),
           pan: pan.trim().toUpperCase(),
@@ -569,19 +569,19 @@ export function BrandingStudio({
                 </div>
               </div>
 
-              {/* Store Custom Brand URL & Domain */}
+              {/* Store Custom Brand URL & Verified Domain */}
               <div className="p-3.5 rounded-xl border border-primary/25 bg-primary/5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <p className="font-bold text-foreground flex items-center gap-1.5">
                       <Link2 className="w-3.5 h-3.5 text-primary" />
-                      Dedicated Custom Brand URL &amp; Domain for This Store
+                      Store Portal URL Slug &amp; Verified Domain
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      Give this Store Owner their own login &amp; portal URL showing only this brand&apos;s logo, colors, and title.
+                      Configure a shareable <span className="font-mono">/s/slug</span> URL or connect a custom domain with DNS verification.
                     </p>
                   </div>
-                  {(brandSlug || customDomain) && (
+                  {brandSlug && (
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <Button
                         type="button"
@@ -591,7 +591,7 @@ export function BrandingStudio({
                         onClick={async () => {
                           const url = buildStorePortalUrl({
                             brandSlug,
-                            customDomain,
+                            customDomain: org?.custom_domain,
                           });
                           if (!url) return;
                           await navigator.clipboard?.writeText(url).catch(() => {});
@@ -601,43 +601,50 @@ export function BrandingStudio({
                         <Copy className="w-3 h-3 mr-1" />
                         Copy Store URL
                       </Button>
-                      {brandSlug && (
-                        <Button asChild type="button" size="sm" variant="outline" className="h-7 px-2.5 text-[11px]">
-                          <a href={`/s/${slugifyBrandSlug(brandSlug)}`} target="_blank" rel="noreferrer">
-                            <ExternalLink className="w-3 h-3 mr-1" />
-                            Open Portal
-                          </a>
-                        </Button>
-                      )}
+                      <Button asChild type="button" size="sm" variant="outline" className="h-7 px-2.5 text-[11px]">
+                        <a href={`/s/${slugifyBrandSlug(brandSlug)}`} target="_blank" rel="noreferrer">
+                          <ExternalLink className="w-3 h-3 mr-1" />
+                          Open Portal
+                        </a>
+                      </Button>
                     </div>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label>Store Portal Slug (/s/your-brand)</Label>
-                    <div className="flex items-center">
-                      <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/60 flex items-center text-[11px] font-mono text-muted-foreground">
-                        /s/
-                      </span>
-                      <Input
-                        value={brandSlug}
-                        onChange={(e) => setBrandSlug(slugifyBrandSlug(e.target.value))}
-                        placeholder={slugifyBrandSlug(orgDisplayName || storeName) || "e.g. apex-hardware"}
-                        className="rounded-l-none font-mono text-xs h-9"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Custom Domain / Subdomain (Optional)</Label>
+
+                <div className="space-y-1">
+                  <Label>Store Portal Slug (/s/your-brand)</Label>
+                  <div className="flex items-center">
+                    <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/60 flex items-center text-[11px] font-mono text-muted-foreground">
+                      /s/
+                    </span>
                     <Input
-                      value={customDomain}
-                      onChange={(e) => setCustomDomain(e.target.value)}
-                      onBlur={() => setCustomDomain((prev) => normalizeCustomDomain(prev))}
-                      placeholder="e.g. billing.apexhardware.com"
-                      className="font-mono text-xs h-9"
+                      value={brandSlug}
+                      onChange={(e) => setBrandSlug(slugifyBrandSlug(e.target.value))}
+                      placeholder={slugifyBrandSlug(orgDisplayName || storeName) || "e.g. apex-hardware"}
+                      className="rounded-l-none font-mono text-xs h-9"
                     />
                   </div>
                 </div>
+
+                {orgId && (
+                  <CustomDomainManager
+                    orgId={orgId}
+                    storeName={orgDisplayName || storeName || org?.name || "Store"}
+                    brandSlug={brandSlug || org?.brand_slug}
+                    customDomain={org?.custom_domain}
+                    customDomainStatus={org?.custom_domain_status}
+                    customDomainVerificationToken={org?.custom_domain_verification_token}
+                    customDomainVerifiedAt={org?.custom_domain_verified_at}
+                    customDomainDnsTarget={org?.custom_domain_dns_target}
+                    customDomainLastError={org?.custom_domain_last_error}
+                    onOrgPatched={async (patch) => {
+                      if (patch.custom_domain !== undefined) {
+                        setCustomDomain(patch.custom_domain || "");
+                      }
+                      await onUpdateOrganization(orgId, patch);
+                    }}
+                  />
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

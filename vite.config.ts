@@ -28,11 +28,11 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "icons/*.svg"],
       manifest: {
-        name: "Himgiri Biller — GST Invoicing & B2B Network",
-        short_name: "Himgiri Biller",
+        name: "Codaptive Biller — Multi-Store GST Invoicing",
+        short_name: "Codaptive Biller",
         description:
-          "Unified GST Invoicing, Real-Time B2B Network Auto-Inward & Live Mart Orders for Himgiri Ladders.",
-        theme_color: "#ea580c",
+          "Multi-Store GST Invoicing, Custom Brand Portals & Wholesale Billing Platform on codaptive.online.",
+        theme_color: "#2563eb",
         background_color: "#f8f9fa",
         display: "standalone",
         orientation: "portrait",

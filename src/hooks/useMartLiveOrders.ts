@@ -112,6 +112,10 @@ export function useMartLiveOrders() {
 
   const updateOrderStatus = useCallback(
     async (order: MartLiveOrder, status: string, remark = "") => {
+      if (!isPrimarySeller) {
+        toast.error("Live Store Orders is only available for Himgiri.");
+        return false;
+      }
       try {
         const { data, error } = await supabase.functions.invoke("mart-orders-bridge", {
           body: {
@@ -138,12 +142,12 @@ export function useMartLiveOrders() {
         return false;
       }
     },
-    [fetchMirrorOrders]
+    [fetchMirrorOrders, isPrimarySeller]
   );
 
   const convertOrderToInvoice = useCallback(
     async (order: MartLiveOrder, sendToNetwork = true): Promise<BusinessDocument | null> => {
-      if (!org || !orgId) return null;
+      if (!org || !orgId || !isPrimarySeller) return null;
       if (order.linked_document_id) {
         toast.info("This Mart order already has a linked GST Sales Invoice.");
         return null;

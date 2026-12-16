@@ -83,7 +83,6 @@ export function CreateStoreOwnerModal({
   const [storePhone, setStorePhone] = useState("");
   const [storeAddress, setStoreAddress] = useState("");
   const [businessType, setBusinessType] = useState("Wholesale & Retail");
-  const [isPrimarySeller, setIsPrimarySeller] = useState(false);
 
   // Store Owner fields
   const [ownerName, setOwnerName] = useState("");
@@ -122,7 +121,6 @@ export function CreateStoreOwnerModal({
       setStorePhone("");
       setStoreAddress("");
       setBusinessType("Wholesale & Retail");
-      setIsPrimarySeller(false);
       setOwnerName("");
       setOwnerEmail("");
       setOwnerPhone("");
@@ -187,7 +185,6 @@ export function CreateStoreOwnerModal({
           storePhone: storePhone.trim() || undefined,
           storeAddress: storeAddress.trim() || undefined,
           businessType: businessType.trim() || undefined,
-          isPrimarySeller,
           ownerName: ownerName.trim(),
           ownerEmail: ownerEmail.trim(),
           ownerPhone: ownerPhone.trim(),
@@ -362,15 +359,6 @@ export function CreateStoreOwnerModal({
                           placeholder="Full registered address"
                           className="h-9 text-xs"
                         />
-                      </div>
-                      <div className="sm:col-span-2 flex items-center justify-between pt-1">
-                        <div>
-                          <p className="font-semibold">Primary Seller Flag</p>
-                          <p className="text-[11px] text-muted-foreground">
-                            Enables Live Store Orders hub for this store.
-                          </p>
-                        </div>
-                        <Switch checked={isPrimarySeller} onCheckedChange={setIsPrimarySeller} />
                       </div>
                     </>
                   )}

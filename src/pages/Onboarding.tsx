@@ -8,7 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { getBrandInitials, readActiveBrandSnapshot, STORE_METADATA } from "@/config/brand";
+import {
+  getBrandInitials,
+  isHimgiriOrganization,
+  readActiveBrandSnapshot,
+  STORE_METADATA,
+} from "@/config/brand";
 import { productsService } from "@/services/productsService";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -22,7 +27,6 @@ export default function Onboarding() {
   const [gstin, setGstin] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
-  const [isPrimarySeller, setIsPrimarySeller] = useState(false);
   const [seedCatalog, setSeedCatalog] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -36,6 +40,11 @@ export default function Onboarding() {
     e.preventDefault();
     setLoading(true);
     try {
+      const isHimgiriStore = isHimgiriOrganization({
+        name,
+        legal_name: legalName,
+        gstin,
+      });
       const created = await createOrganization(
         {
           name,
@@ -46,7 +55,7 @@ export default function Onboarding() {
           address,
           state: STORE_METADATA.stateName,
           state_code: gstin.slice(0, 2) || STORE_METADATA.stateCode,
-          is_primary_seller: isPrimarySeller,
+          is_primary_seller: isHimgiriStore,
         },
         roleChoice
       );
@@ -97,15 +106,6 @@ export default function Onboarding() {
             <div className="space-y-1">
               <Label>Registered Address</Label>
               <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Enter full business address" />
-            </div>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border">
-              <div>
-                <p className="font-bold">Primary Seller Account</p>
-                <p className="text-[11px] text-muted-foreground">
-                  Enables Live Store Orders &amp; Factory Dispatch sync.
-                </p>
-              </div>
-              <Switch checked={isPrimarySeller} onCheckedChange={setIsPrimarySeller} />
             </div>
             <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border">
               <div>

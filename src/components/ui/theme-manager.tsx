@@ -3,16 +3,20 @@ import { useBrandingSettings, useThemeSettings } from "@/hooks/useStoreSettings"
 import {
   BRAND_FONT_OPTIONS,
   COLOR_SCHEMES,
+  createPlatformDefaultBrandingPreset,
   createStoreDefaultBrandingPreset,
   getBrandInitials,
   getContrastForegroundHsl,
   hexToHslTriplet,
+  isHimgiriOrganization,
   normalizeHexColor,
+  PLATFORM_METADATA,
   STORE_METADATA,
   type BrandingSettingsValue,
   type ThemeSettingsValue,
 } from "@/config/brand";
 import type { OrgData } from "@/hooks/useOrganization";
+import { detectPortalHostMode } from "@/utils/storeBrandUrl";
 
 function buildMonogramFaviconUri(initials: string, bgHex: string): string {
   const safeInitials = (initials || "B").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2) || "B";
@@ -34,15 +38,37 @@ export const ThemeManager = ({
   brandingOverride,
   themeOverride,
 }: ThemeManagerProps) => {
-  const fallbackForOrg = org ? createStoreDefaultBrandingPreset(org) : undefined;
+  const portalMode = detectPortalHostMode();
+  const isUnresolvedStoreUrl = !orgId && !brandingOverride && portalMode.mode === "store";
+  const fallbackForOrg = org
+    ? createStoreDefaultBrandingPreset(org)
+    : portalMode.mode === "platform"
+      ? createPlatformDefaultBrandingPreset()
+      : undefined;
   const { data: querySettings } = useThemeSettings(orgId);
   const { data: queryBranding } = useBrandingSettings(orgId, fallbackForOrg);
 
-  const settings = themeOverride || querySettings;
-  const branding = brandingOverride || queryBranding;
+  const settings: ThemeSettingsValue | undefined =
+    themeOverride ||
+    (orgId
+      ? querySettings
+      : isUnresolvedStoreUrl
+        ? { color_scheme: "cobalt", radius: 0.5, font_family: "inter" }
+        : portalMode.mode === "platform"
+          ? { color_scheme: "cobalt", radius: 0.5, font_family: "inter" }
+          : querySettings);
+  const branding: BrandingSettingsValue | undefined =
+    brandingOverride ||
+    (orgId
+      ? queryBranding
+      : portalMode.mode === "platform"
+        ? createPlatformDefaultBrandingPreset()
+        : undefined);
 
   useEffect(() => {
-    const scheme = settings?.color_scheme || "himgiri";
+    const defaultScheme =
+      org && isHimgiriOrganization(org) ? "himgiri" : "cobalt";
+    const scheme = settings?.color_scheme || defaultScheme;
     const radius = settings?.radius ?? 0.5;
     const root = window.document.documentElement;
 
@@ -74,7 +100,7 @@ export const ThemeManager = ({
     const schemeHex =
       (scheme === "custom" && customHex) ||
       COLOR_SCHEMES.find((c) => c.id === scheme)?.hex ||
-      "#ea580c";
+      PLATFORM_METADATA.accentHex;
 
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
@@ -82,12 +108,18 @@ export const ThemeManager = ({
     }
 
     if (typeof document !== "undefined") {
-      if (branding?.document_title?.trim()) {
+      if (isUnresolvedStoreUrl) {
+        document.title = portalMode.domain
+          ? `${portalMode.domain} — Store Portal`
+          : "Loading Store Portal...";
+      } else if (branding?.document_title?.trim()) {
         document.title = branding.document_title.trim();
       } else if (branding?.store_name?.trim() && branding.store_name !== STORE_METADATA.appName) {
-        document.title = `${branding.store_name.trim()} — GST Invoicing & B2B Network`;
-      } else {
+        document.title = `${branding.store_name.trim()} — Invoicing & Store Portal`;
+      } else if (org && isHimgiriOrganization(org)) {
         document.title = `${STORE_METADATA.appName} — ${STORE_METADATA.name} GST Invoicing & B2B Network`;
+      } else {
+        document.title = `${PLATFORM_METADATA.appName} — Multi-Store GST Invoicing Platform`;
       }
 
       const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -100,12 +132,14 @@ export const ThemeManager = ({
             branding.monogram || getBrandInitials(branding.store_name),
             schemeHex
           );
-        } else {
+        } else if (org && isHimgiriOrganization(org)) {
           iconLink.href = "/favicon.svg";
+        } else {
+          iconLink.href = buildMonogramFaviconUri(PLATFORM_METADATA.monogram, schemeHex);
         }
       }
     }
-  }, [settings, branding]);
+  }, [settings, branding, org, isUnresolvedStoreUrl, portalMode.domain]);
 
   return null;
 };

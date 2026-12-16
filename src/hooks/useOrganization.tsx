@@ -3,10 +3,12 @@ import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   createStoreDefaultBrandingPreset,
+  isHimgiriOrganization,
   readStoreBrandSnapshot,
   STORE_METADATA,
   writeActiveBrandSnapshot,
 } from "@/config/brand";
+import { detectPortalHostMode } from "@/utils/storeBrandUrl";
 
 export const ACTIVE_ORG_KEY = "himgiri_biller_active_org_id";
 export const REGISTERED_ORGS_CACHE_KEY = "himgiri_biller_registered_orgs_cache";
@@ -36,6 +38,12 @@ export interface OrgData {
   logo_url: string;
   brand_slug?: string;
   custom_domain?: string;
+  custom_domain_status?: "unconfigured" | "pending_verification" | "verified" | "failed";
+  custom_domain_verification_token?: string;
+  custom_domain_verified_at?: string | null;
+  custom_domain_dns_target?: string | null;
+  custom_domain_last_error?: string | null;
+  custom_domain_last_checked_at?: string | null;
   tax_rate: number;
   business_type: string;
   bank_name?: string;
@@ -55,6 +63,7 @@ interface OrgContextValue {
   isPrimarySeller: boolean;
   isAdminOrManager: boolean;
   loading: boolean;
+  domainLockedMismatch?: { expectedDomain: string } | null;
   refresh: () => Promise<void>;
   switchOrganization: (id: string) => Promise<void>;
   createOrganization: (
@@ -73,6 +82,7 @@ const OrgContext = createContext<OrgContextValue>({
   isPrimarySeller: false,
   isAdminOrManager: false,
   loading: true,
+  domainLockedMismatch: null,
   refresh: async () => {},
   switchOrganization: async () => {},
   createOrganization: async () => null,
@@ -107,12 +117,14 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   const [org, setOrg] = useState<OrgData | null>(null);
   const [roleMap, setRoleMap] = useState<Record<string, OrgRole>>({});
   const [loading, setLoading] = useState(true);
+  const [domainLockedMismatch, setDomainLockedMismatch] = useState<{ expectedDomain: string } | null>(null);
 
   const loadOrganizations = useCallback(async () => {
     if (!user || !isSupabaseConfigured) {
       setOrganizations([]);
       setOrg(null);
       setRoleMap({});
+      setDomainLockedMismatch(null);
       setLoading(false);
       return;
     }
@@ -188,24 +200,31 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore storage errors
       }
-      const pathname = typeof window !== "undefined" ? window.location.pathname : "";
-      const pathSlugMatch = pathname.match(/^\/(?:s|store)\/([^/]+)(?:\/|$)/i);
-      const urlSlug = pathSlugMatch?.[1]
-        ? decodeURIComponent(pathSlugMatch[1]).trim().toLowerCase()
-        : portalSlug?.trim().toLowerCase() || "";
-      const host =
-        typeof window !== "undefined"
-          ? window.location.hostname.trim().toLowerCase().replace(/^www\./, "")
-          : "";
+      const portalMode = detectPortalHostMode();
+      const urlSlug = portalMode.slug?.trim().toLowerCase() || portalSlug?.trim().toLowerCase() || "";
+      const host = portalMode.domain || "";
+
+      const domainMatchedOrg =
+        portalMode.isCustomDomainHost && host
+          ? list.find(
+              (o) =>
+                (o.custom_domain || "").trim().toLowerCase().replace(/^www\./, "") === host ||
+                (portalMode.isHimgiriVercelHost && isHimgiriOrganization(o))
+            )
+          : undefined;
+
+      if (portalMode.isCustomDomainHost && !domainMatchedOrg && !holdsToolOwner) {
+        setOrg(null);
+        setDomainLockedMismatch({ expectedDomain: host || portalMode.hostname });
+        setLoading(false);
+        return;
+      }
+
+      setDomainLockedMismatch(null);
 
       const portalMatched =
+        domainMatchedOrg ||
         (portalOrgId && list.find((o) => o.id === portalOrgId)) ||
-        (host &&
-          !["localhost", "127.0.0.1", "0.0.0.0"].includes(host) &&
-          list.find(
-            (o) =>
-              (o.custom_domain || "").trim().toLowerCase().replace(/^www\./, "") === host
-          )) ||
         (urlSlug &&
           list.find((o) => (o.brand_slug || "").trim().toLowerCase() === urlSlug));
 
@@ -266,7 +285,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         invoice_prefix: input.invoice_prefix || "INV",
         tax_rate: input.tax_rate ?? STORE_METADATA.defaultGstRate,
         business_type: input.business_type || "Wholesale Hardware & Ladders",
-        is_primary_seller: Boolean(input.is_primary_seller),
+        is_primary_seller: Boolean(input.is_primary_seller && isHimgiriOrganization(input)),
         created_by: user.id,
       })
       .select("*")
@@ -324,6 +343,24 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
               .split(":")[0],
           }
         : {}),
+      ...(patch.custom_domain_status !== undefined
+        ? { custom_domain_status: patch.custom_domain_status }
+        : {}),
+      ...(patch.custom_domain_verification_token !== undefined
+        ? { custom_domain_verification_token: patch.custom_domain_verification_token }
+        : {}),
+      ...(patch.custom_domain_verified_at !== undefined
+        ? { custom_domain_verified_at: patch.custom_domain_verified_at }
+        : {}),
+      ...(patch.custom_domain_dns_target !== undefined
+        ? { custom_domain_dns_target: patch.custom_domain_dns_target }
+        : {}),
+      ...(patch.custom_domain_last_error !== undefined
+        ? { custom_domain_last_error: patch.custom_domain_last_error }
+        : {}),
+      ...(patch.custom_domain_last_checked_at !== undefined
+        ? { custom_domain_last_checked_at: patch.custom_domain_last_checked_at }
+        : {}),
       ...(patch.invoice_prefix !== undefined ? { invoice_prefix: patch.invoice_prefix.trim().toUpperCase() || "INV" } : {}),
       ...(patch.tax_rate !== undefined ? { tax_rate: Number(patch.tax_rate) } : {}),
       ...(patch.business_type !== undefined ? { business_type: patch.business_type.trim() } : {}),
@@ -368,7 +405,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   const userRole = org ? roleMap[org.id] || null : null;
   const isToolOwner =
     userRole === "tool_owner" || Object.values(roleMap).includes("tool_owner");
-  const isPrimarySeller = Boolean(org?.is_primary_seller);
+  const isPrimarySeller = Boolean(org?.is_primary_seller && isHimgiriOrganization(org));
   const isAdminOrManager =
     userRole === "tool_owner" ||
     userRole === "store_owner" ||
@@ -386,6 +423,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         isPrimarySeller,
         isAdminOrManager,
         loading,
+        domainLockedMismatch,
         refresh: loadOrganizations,
         switchOrganization,
         createOrganization,

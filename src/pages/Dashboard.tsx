@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 export default function Dashboard() {
-  const { orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller } = useOrganization();
   const { pendingCount, outwardInvoices, setInboxOpen } = useNetworkInvoices();
   const { orders: martOrders } = useMartLiveOrders();
   const [docs, setDocs] = useState<BusinessDocument[]>([]);
@@ -45,9 +45,13 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-2xl font-black tracking-tight">Himgiri Biller Command Center</h1>
+          <h1 className="text-lg sm:text-2xl font-black tracking-tight">
+            {org?.name ? `${org.name} Command Center` : "Himgiri Biller Command Center"}
+          </h1>
           <p className="text-xs text-muted-foreground">
-            Unified GST Invoicing • B2B Auto-Inward Network • Live Wholesale Orders
+            {isPrimarySeller
+              ? "Unified GST Invoicing • B2B Auto-Inward Network • Live Store Orders"
+              : "Unified GST Invoicing • B2B Network • Parties & Tax Reports"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -113,22 +117,41 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
-            <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
-              <span className="truncate">Live Store Orders</span>
-              <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 shrink-0" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-3 sm:p-6 pt-0">
-            <p className="text-base sm:text-2xl font-black font-mono truncate">
-              {isPrimarySeller ? martOrders.length : "Partner"}
-            </p>
-            <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
-              {isPrimarySeller ? "Store & Factory Sync" : "B2B Buyer Portal"}
-            </p>
-          </CardContent>
-        </Card>
+        {isPrimarySeller ? (
+          <Card>
+            <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
+              <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
+                <span className="truncate">Live Store Orders</span>
+                <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 shrink-0" />
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-3 sm:p-6 pt-0">
+              <p className="text-base sm:text-2xl font-black font-mono truncate">
+                {martOrders.length}
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
+                Himgiri Store &amp; Factory Sync
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader className="p-3 sm:p-6 pb-1 sm:pb-2">
+              <CardTitle className="text-[11px] sm:text-xs text-muted-foreground flex items-center justify-between gap-1">
+                <span className="truncate">GST Tax Liability</span>
+                <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 shrink-0" />
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-3 sm:p-6 pt-0">
+              <p className="text-base sm:text-2xl font-black font-mono truncate">
+                {formatINR(salesMetrics.taxTotal)}
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 truncate">
+                Across {docs.length} document(s)
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Quick Panels */}

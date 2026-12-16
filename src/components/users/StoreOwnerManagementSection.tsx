@@ -6,7 +6,16 @@ import { usersService } from "@/services/usersService";
 import { buildStorePortalUrl } from "@/utils/storeBrandUrl";
 import type { StoreOwnerRecord } from "@/types/users";
 import { CreateStoreOwnerModal } from "@/components/users/CreateStoreOwnerModal";
+import { StoreAccessRequestsPanel } from "@/components/users/StoreAccessRequestsPanel";
+import { CustomDomainManager } from "@/components/settings/CustomDomainManager";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +35,7 @@ import {
   Copy,
   Crown,
   ExternalLink,
+  Globe,
   Link2,
   Loader2,
   Mail,
@@ -62,6 +72,7 @@ export function StoreOwnerManagementSection({
 
   const [modalOpen, setModalOpen] = useState(initialCreateOpen);
   const [editingOwner, setEditingOwner] = useState<StoreOwnerRecord | null>(null);
+  const [domainOwner, setDomainOwner] = useState<StoreOwnerRecord | null>(null);
   const [ownerToRemove, setOwnerToRemove] = useState<StoreOwnerRecord | null>(null);
   const [removing, setRemoving] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
@@ -188,6 +199,14 @@ export function StoreOwnerManagementSection({
 
   return (
     <div className="space-y-4">
+      {canManage && (
+        <StoreAccessRequestsPanel
+          onApproved={async () => {
+            await loadDirectory();
+            await refreshOrgs();
+          }}
+        />
+      )}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -366,9 +385,27 @@ export function StoreOwnerManagementSection({
                           <span className="font-mono">GSTIN: {so.storeGstin}</span>
                         )}
                         {(so.brandSlug || so.customDomain) && (
-                          <span className="inline-flex items-center gap-1 font-mono text-primary font-semibold">
+                          <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-primary font-semibold">
                             <Link2 className="w-3 h-3 shrink-0" />
                             {so.customDomain || `/s/${so.brandSlug}`}
+                            {so.customDomain && (
+                              <Badge
+                                variant="outline"
+                                className={
+                                  so.customDomainStatus === "verified"
+                                    ? "text-[9px] py-0 bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
+                                    : so.customDomainStatus === "failed"
+                                    ? "text-[9px] py-0 bg-destructive/10 text-destructive border-destructive/30"
+                                    : "text-[9px] py-0 bg-amber-500/10 text-amber-700 border-amber-500/30"
+                                }
+                              >
+                                {so.customDomainStatus === "verified"
+                                  ? "Verified"
+                                  : so.customDomainStatus === "failed"
+                                  ? "DNS Failed"
+                                  : "Pending DNS"}
+                              </Badge>
+                            )}
                             <button
                               type="button"
                               aria-label={`Copy URL for ${so.storeName}`}
@@ -426,6 +463,16 @@ export function StoreOwnerManagementSection({
                             Switch Store
                           </Button>
                         )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => setDomainOwner(so)}
+                        >
+                          <Globe className="w-3 h-3 text-primary" />
+                          Domain &amp; DNS
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"
@@ -504,6 +551,42 @@ export function StoreOwnerManagementSection({
           void refreshOrgs();
         }}
       />
+
+      <Dialog
+        open={Boolean(domainOwner)}
+        onOpenChange={(next) => !next && setDomainOwner(null)}
+      >
+        <DialogContent className="max-w-3xl max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-4 sm:px-5 py-3.5 border-b border-border shrink-0">
+            <DialogTitle className="text-base font-bold flex items-center gap-2 pr-6">
+              <Globe className="w-4 h-4 text-primary shrink-0" />
+              Domain &amp; DNS Verification — {domainOwner?.storeName}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Connect a custom domain for {domainOwner?.fullName}, copy the required CNAME/A and TXT records, and verify DNS propagation.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+            {domainOwner && (
+              <CustomDomainManager
+                orgId={domainOwner.orgId}
+                storeName={domainOwner.storeName}
+                brandSlug={domainOwner.brandSlug}
+                customDomain={domainOwner.customDomain}
+                customDomainStatus={domainOwner.customDomainStatus}
+                customDomainVerificationToken={domainOwner.customDomainVerificationToken}
+                customDomainVerifiedAt={domainOwner.customDomainVerifiedAt}
+                customDomainDnsTarget={domainOwner.customDomainDnsTarget}
+                customDomainLastError={domainOwner.customDomainLastError}
+                onOrgPatched={async () => {
+                  await loadDirectory();
+                  await refreshOrgs();
+                }}
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <DeleteConfirmDialog
         open={Boolean(ownerToRemove)}

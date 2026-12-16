@@ -345,20 +345,36 @@ serve(async (req) => {
     const { data: userRes, error: authErr } = await billerAdmin.auth.getUser(jwt);
     if (authErr || !userRes?.user) return json({ error: "Invalid token" }, 401);
 
-    const { data: sellerMember } = await billerAdmin
+    const { data: sellerMembers } = await billerAdmin
       .from("organization_memberships")
-      .select("org_id, role, organizations!inner(is_primary_seller)")
+      .select("org_id, role, organizations!inner(id, name, legal_name, gstin, brand_slug, is_primary_seller)")
       .eq("user_id", userRes.user.id)
       .eq("is_active", true)
       .eq("organizations.is_primary_seller", true)
-      .in("role", ["store_owner", "admin", "manager", "accountant"])
-      .limit(1);
+      .in("role", ["tool_owner", "store_owner", "admin", "manager", "accountant"]);
 
-    if (!sellerMember || sellerMember.length === 0) {
-      return json({ error: "Only Himgiri primary seller admins can access live Mart orders" }, 403);
+    const himgiriMember = (sellerMembers || []).find((m: any) => {
+      const o = Array.isArray(m.organizations) ? m.organizations[0] : m.organizations;
+      if (!o?.is_primary_seller) return false;
+      const gst = String(o.gstin || "").trim().toUpperCase();
+      const nm = String(o.name || "").trim().toLowerCase();
+      const legal = String(o.legal_name || "").trim().toLowerCase();
+      const slug = String(o.brand_slug || "").trim().toLowerCase();
+      return (
+        gst === "09HFHPB4839F1ZB" ||
+        nm.includes("himgiri") ||
+        legal.includes("kieshna") ||
+        legal.includes("himgiri") ||
+        slug === "himgiri" ||
+        slug === "himgiri-ladders"
+      );
+    });
+
+    if (!himgiriMember) {
+      return json({ error: "Live Store Orders is limited to Himgiri only." }, 403);
     }
 
-    const primaryOrgId = sellerMember[0].org_id as string;
+    const primaryOrgId = himgiriMember.org_id as string;
 
     if (!martUrl || !martKey) {
       return json({ error: "MART_SUPABASE_URL / MART_SUPABASE_SERVICE_ROLE_KEY not configured" }, 503);

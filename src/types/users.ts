@@ -42,6 +42,11 @@ export interface StoreOwnerRecord {
   storePhone?: string;
   brandSlug?: string;
   customDomain?: string;
+  customDomainStatus?: "unconfigured" | "pending_verification" | "verified" | "failed";
+  customDomainVerificationToken?: string;
+  customDomainVerifiedAt?: string | null;
+  customDomainDnsTarget?: string | null;
+  customDomainLastError?: string | null;
   storeIsPrimarySeller?: boolean;
   fullName: string;
   email: string;

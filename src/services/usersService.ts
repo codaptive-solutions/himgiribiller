@@ -9,7 +9,7 @@ import {
   type OrgData,
   type OrgRole,
 } from "@/hooks/useOrganization";
-import { STORE_METADATA } from "@/config/brand";
+import { isHimgiriOrganization, STORE_METADATA } from "@/config/brand";
 import { generateSafeUuid } from "@/lib/utils";
 import { normalizeCustomDomain, slugifyBrandSlug } from "@/utils/storeBrandUrl";
 import type {
@@ -574,6 +574,11 @@ export const usersService = {
                 storePhone: store.phone,
                 brandSlug: store.brand_slug,
                 customDomain: store.custom_domain,
+                customDomainStatus: store.custom_domain_status,
+                customDomainVerificationToken: store.custom_domain_verification_token,
+                customDomainVerifiedAt: store.custom_domain_verified_at,
+                customDomainDnsTarget: store.custom_domain_dns_target,
+                customDomainLastError: store.custom_domain_last_error,
                 storeIsPrimarySeller: store.is_primary_seller,
                 fullName: u.fullName,
                 email: u.email,
@@ -603,6 +608,11 @@ export const usersService = {
             storePhone: firstStore.phone,
             brandSlug: firstStore.brand_slug,
             customDomain: firstStore.custom_domain,
+            customDomainStatus: firstStore.custom_domain_status,
+            customDomainVerificationToken: firstStore.custom_domain_verification_token,
+            customDomainVerifiedAt: firstStore.custom_domain_verified_at,
+            customDomainDnsTarget: firstStore.custom_domain_dns_target,
+            customDomainLastError: firstStore.custom_domain_last_error,
             storeIsPrimarySeller: firstStore.is_primary_seller,
             fullName: (actor.fullName || "").trim() || "Store Owner",
             email: (actor.email || "").trim(),
@@ -669,6 +679,11 @@ export const usersService = {
         storePhone: st?.phone,
         brandSlug: st?.brand_slug,
         customDomain: st?.custom_domain,
+        customDomainStatus: st?.custom_domain_status,
+        customDomainVerificationToken: st?.custom_domain_verification_token,
+        customDomainVerifiedAt: st?.custom_domain_verified_at,
+        customDomainDnsTarget: st?.custom_domain_dns_target,
+        customDomainLastError: st?.custom_domain_last_error,
         storeIsPrimarySeller: Boolean(st?.is_primary_seller),
         fullName: String(prof?.full_name || (email ? email.split("@")[0] : "Store Owner")).trim(),
         email,
@@ -739,6 +754,10 @@ export const usersService = {
           address: (input.storeAddress || "").trim(),
           brand_slug: cleanSlug,
           custom_domain: cleanDomain,
+          custom_domain_status: cleanDomain ? "pending_verification" : "unconfigured",
+          custom_domain_verification_token: cleanDomain
+            ? `hbv_${generateSafeUuid().replace(/-/g, "").slice(0, 20)}`
+            : "",
           state: (input.storeState || "").trim() || STORE_METADATA.stateName,
           state_code:
             (input.storeStateCode || "").trim() ||
@@ -747,7 +766,15 @@ export const usersService = {
           logo_url: "",
           tax_rate: STORE_METADATA.defaultGstRate,
           business_type: (input.businessType || "").trim() || "Wholesale & Retail",
-          is_primary_seller: Boolean(input.isPrimarySeller),
+          is_primary_seller: Boolean(
+            input.isPrimarySeller &&
+              isHimgiriOrganization({
+                name: cleanStoreName,
+                legal_name: input.storeLegalName,
+                gstin,
+                brand_slug: cleanSlug,
+              })
+          ),
         };
         saveLocalOrgRegistry([...localStores, targetStore]);
       } else {
@@ -808,6 +835,11 @@ export const usersService = {
         storePhone: targetStore.phone,
         brandSlug: targetStore.brand_slug,
         customDomain: targetStore.custom_domain,
+        customDomainStatus: targetStore.custom_domain_status,
+        customDomainVerificationToken: targetStore.custom_domain_verification_token,
+        customDomainVerifiedAt: targetStore.custom_domain_verified_at,
+        customDomainDnsTarget: targetStore.custom_domain_dns_target,
+        customDomainLastError: targetStore.custom_domain_last_error,
         storeIsPrimarySeller: targetStore.is_primary_seller,
         fullName: ownerName,
         email: ownerEmail,
@@ -866,12 +898,24 @@ export const usersService = {
           address: (input.storeAddress || "").trim(),
           brand_slug: cleanSlug,
           custom_domain: cleanDomain,
+          custom_domain_status: cleanDomain ? "pending_verification" : "unconfigured",
+          custom_domain_verification_token: cleanDomain
+            ? `hbv_${generateSafeUuid().replace(/-/g, "").slice(0, 20)}`
+            : "",
           state: (input.storeState || "").trim() || STORE_METADATA.stateName,
           state_code:
             (input.storeStateCode || "").trim() ||
             (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : STORE_METADATA.stateCode),
           business_type: (input.businessType || "").trim() || "Wholesale & Retail",
-          is_primary_seller: Boolean(input.isPrimarySeller),
+          is_primary_seller: Boolean(
+            input.isPrimarySeller &&
+              isHimgiriOrganization({
+                name: targetStoreName,
+                legal_name: input.storeLegalName,
+                gstin,
+                brand_slug: cleanSlug,
+              })
+          ),
           created_by: actor?.userId || null,
         })
         .select("*")
@@ -970,6 +1014,11 @@ export const usersService = {
         storeGstin: matchedStore?.gstin,
         brandSlug: matchedStore?.brand_slug,
         customDomain: matchedStore?.custom_domain,
+        customDomainStatus: matchedStore?.custom_domain_status,
+        customDomainVerificationToken: matchedStore?.custom_domain_verification_token,
+        customDomainVerifiedAt: matchedStore?.custom_domain_verified_at,
+        customDomainDnsTarget: matchedStore?.custom_domain_dns_target,
+        customDomainLastError: matchedStore?.custom_domain_last_error,
         fullName: updatedUser.fullName,
         email: updatedUser.email,
         phone: updatedUser.phone,

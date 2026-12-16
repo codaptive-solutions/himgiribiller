@@ -189,6 +189,11 @@ async function buildStoreOwnerDirectory(adminClient: any) {
       storePhone: store?.phone || "",
       brandSlug: store?.brand_slug || "",
       customDomain: store?.custom_domain || "",
+      customDomainStatus: store?.custom_domain_status || (store?.custom_domain ? "pending_verification" : "unconfigured"),
+      customDomainVerificationToken: store?.custom_domain_verification_token || "",
+      customDomainVerifiedAt: store?.custom_domain_verified_at || null,
+      customDomainDnsTarget: store?.custom_domain_dns_target || "",
+      customDomainLastError: store?.custom_domain_last_error || "",
       storeIsPrimarySeller: Boolean(store?.is_primary_seller),
       fullName,
       email,
@@ -202,6 +207,293 @@ async function buildStoreOwnerDirectory(adminClient: any) {
   });
 
   return { stores: stores || [], storeOwners };
+}
+
+const PLATFORM_RESERVED_HOSTS = new Set([
+  "codaptive.online",
+  "www.codaptive.online",
+  "admin.codaptive.online",
+  "app.codaptive.online",
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+]);
+
+function mapAccessRequestRow(row: any) {
+  return {
+    id: String(row.id),
+    ownerName: String(row.owner_name || ""),
+    ownerEmail: String(row.owner_email || ""),
+    ownerPhone: String(row.owner_phone || ""),
+    businessName: String(row.business_name || ""),
+    businessType: String(row.business_type || ""),
+    gstin: String(row.gstin || ""),
+    city: String(row.city || ""),
+    state: String(row.state || ""),
+    stateCode: String(row.state_code || ""),
+    address: String(row.address || ""),
+    desiredSlug: String(row.desired_slug || ""),
+    desiredDomain: String(row.desired_domain || ""),
+    notes: String(row.notes || ""),
+    status: String(row.status || "pending"),
+    rejectionReason: String(row.rejection_reason || ""),
+    reviewedBy: row.reviewed_by || null,
+    reviewedAt: row.reviewed_at || null,
+    createdOrgId: row.created_org_id || null,
+    createdAt: row.created_at || new Date().toISOString(),
+    updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
+  };
+}
+
+async function provisionStoreAndOwner(
+  adminClient: any,
+  callerId: string,
+  params: {
+    mode: string;
+    orgId?: string;
+    storeName?: string;
+    storeLegalName?: string;
+    storeGstin?: string;
+    storePhone?: string;
+    storeEmail?: string;
+    storeAddress?: string;
+    storeState?: string;
+    storeStateCode?: string;
+    businessType?: string;
+    brandSlug?: string;
+    customDomain?: string;
+    isPrimarySeller?: boolean;
+    ownerName: string;
+    ownerEmail: string;
+    ownerPhone: string;
+    ownerPassword: string;
+    seedInitialBranding?: boolean;
+  }
+) {
+  if (!params.ownerName) {
+    return { status: 400, error: "Store Owner full name is required." };
+  }
+  if (!params.ownerEmail || !isValidEmail(params.ownerEmail)) {
+    return { status: 400, error: "Please enter a valid Store Owner email address." };
+  }
+
+  let targetOrgId = String(params.orgId || "").trim();
+  let targetStoreName = "";
+
+  if (params.mode === "new_store") {
+    const storeName = String(params.storeName || "").trim();
+    if (!storeName) return { status: 400, error: "Store / business name is required." };
+    const gstin = String(params.storeGstin || "").trim().toUpperCase();
+    const stateName = String(params.storeState || "").trim() || "Uttar Pradesh";
+    const stateCode =
+      String(params.storeStateCode || "").trim() || (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : "09");
+
+    const requestedSlug = normalizeSlugInput(params.brandSlug) || normalizeSlugInput(storeName);
+    const requestedDomain = normalizeDomainInput(params.customDomain);
+
+    if (requestedDomain && PLATFORM_RESERVED_HOSTS.has(requestedDomain)) {
+      return {
+        status: 400,
+        error: `Domain "${requestedDomain}" is reserved for the Codaptive Platform.`,
+      };
+    }
+
+    const isHimgiriStore =
+      gstin === "09HFHPB4839F1ZB" ||
+      storeName.toLowerCase().includes("himgiri") ||
+      requestedSlug === "himgiri" ||
+      requestedSlug === "himgiri-ladders";
+
+    if (requestedDomain === "himgiribiller-ochre.vercel.app" && !isHimgiriStore) {
+      return {
+        status: 400,
+        error: `"himgiribiller-ochre.vercel.app" is reserved exclusively for the Himgiri Store.`,
+      };
+    }
+
+    if (requestedSlug) {
+      const { data: dupSlug } = await adminClient
+        .from("organizations")
+        .select("id")
+        .ilike("brand_slug", requestedSlug)
+        .maybeSingle();
+      if (dupSlug?.id) {
+        return { status: 400, error: `Store URL slug "/s/${requestedSlug}" is already in use.` };
+      }
+    }
+    if (requestedDomain) {
+      const { data: dupDomain } = await adminClient
+        .from("organizations")
+        .select("id")
+        .ilike("custom_domain", requestedDomain)
+        .maybeSingle();
+      if (dupDomain?.id) {
+        return {
+          status: 400,
+          error: `Custom domain "${requestedDomain}" is already assigned to another store.`,
+        };
+      }
+    }
+
+    const { data: createdOrg, error: orgCreateErr } = await adminClient
+      .from("organizations")
+      .insert({
+        name: storeName,
+        legal_name: String(params.storeLegalName || "").trim() || storeName,
+        gstin,
+        pan: gstin.length >= 12 ? gstin.slice(2, 12) : "",
+        phone: normalizePhone(params.storePhone) || params.ownerPhone,
+        email: normalizeEmail(params.storeEmail) || params.ownerEmail,
+        address: String(params.storeAddress || "").trim(),
+        brand_slug: requestedSlug,
+        custom_domain: requestedDomain,
+        custom_domain_status: requestedDomain ? "pending_verification" : "unconfigured",
+        custom_domain_verification_token: requestedDomain
+          ? `hbv_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`
+          : "",
+        state: stateName,
+        state_code: stateCode,
+        business_type: String(params.businessType || "").trim() || "Wholesale & Retail",
+        is_primary_seller: Boolean(params.isPrimarySeller && isHimgiriStore),
+        created_by: callerId,
+      })
+      .select("id, name")
+      .single();
+
+    if (orgCreateErr || !createdOrg) {
+      return { status: 400, error: orgCreateErr?.message || "Failed to create store." };
+    }
+    targetOrgId = createdOrg.id;
+    targetStoreName = createdOrg.name;
+
+    if (params.seedInitialBranding && !isHimgiriStore) {
+      const words = storeName.split(/\s+/).filter(Boolean);
+      const monogram =
+        words.length >= 2
+          ? `${words[0][0] || ""}${words[1][0] || ""}`.toUpperCase()
+          : storeName.slice(0, 2).toUpperCase();
+      await adminClient.from("store_settings").upsert(
+        [
+          {
+            org_id: targetOrgId,
+            setting_key: "branding",
+            setting_value: {
+              store_name: storeName,
+              legal_name: String(params.storeLegalName || "").trim() || storeName,
+              logo_url: "",
+              favicon_url: "",
+              tagline: String(params.businessType || "").trim(),
+              badge_text: "Portal",
+              monogram,
+              use_monogram_when_no_logo: true,
+              show_badge: true,
+              show_tagline: Boolean(String(params.businessType || "").trim()),
+              document_title: `${storeName} — GST Invoicing & Operations`,
+              auth_heading: `${storeName} Workspace`,
+              auth_subheading: `Sign in to your ${storeName} billing workspace.`,
+              whatsapp_footer: "",
+              support_email: params.ownerEmail,
+              support_phone: params.ownerPhone,
+              website: requestedDomain ? `https://${requestedDomain}` : "",
+              is_custom_scratch: false,
+            },
+            updated_at: new Date().toISOString(),
+          },
+          {
+            org_id: targetOrgId,
+            setting_key: "theme",
+            setting_value: {
+              color_scheme: "cobalt",
+              radius: 0.5,
+              font_family: "inter",
+            },
+            updated_at: new Date().toISOString(),
+          },
+        ],
+        { onConflict: "org_id,setting_key" }
+      );
+    }
+  } else {
+    if (!targetOrgId) {
+      return { status: 400, error: "Please select an existing store." };
+    }
+    const { data: existingStore } = await adminClient
+      .from("organizations")
+      .select("id, name")
+      .eq("id", targetOrgId)
+      .maybeSingle();
+    if (!existingStore) {
+      return { status: 404, error: "Selected store not found." };
+    }
+    targetStoreName = existingStore.name;
+  }
+
+  let authUser = await findAuthUserByEmail(adminClient, params.ownerEmail);
+  let attachedExisting = false;
+  if (!authUser) {
+    if (params.ownerPassword.length < 6) {
+      return { status: 400, error: "Password must be at least 6 characters." };
+    }
+    const { data: createdAuth, error: createErr } = await adminClient.auth.admin.createUser({
+      email: params.ownerEmail,
+      password: params.ownerPassword,
+      email_confirm: true,
+      user_metadata: {
+        full_name: params.ownerName,
+        phone: params.ownerPhone || null,
+      },
+    });
+    if (createErr || !createdAuth?.user) {
+      return { status: 400, error: createErr?.message || "Failed to create Store Owner account." };
+    }
+    authUser = createdAuth.user;
+  } else {
+    attachedExisting = true;
+  }
+
+  await adminClient.from("profiles").upsert(
+    {
+      user_id: authUser.id,
+      full_name: params.ownerName,
+      phone: params.ownerPhone || null,
+      email: params.ownerEmail,
+      company_name: targetStoreName,
+      approval_status: "approved",
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" }
+  );
+
+  const { error: memUpsertErr } = await adminClient
+    .from("organization_memberships")
+    .upsert(
+      {
+        user_id: authUser.id,
+        org_id: targetOrgId,
+        role: "store_owner",
+        is_active: true,
+        invited_by: callerId,
+      },
+      { onConflict: "user_id,org_id" }
+    );
+
+  if (memUpsertErr) {
+    return { status: 400, error: memUpsertErr.message };
+  }
+
+  const directory = await buildStoreOwnerDirectory(adminClient);
+  const createdRecord =
+    directory.storeOwners.find(
+      (so: any) => so.orgId === targetOrgId && so.userId === authUser.id
+    ) || null;
+
+  return {
+    status: 200,
+    orgId: targetOrgId,
+    storeOwner: createdRecord,
+    attachedExisting,
+    stores: directory.stores,
+  };
 }
 
 serve(async (req) => {
@@ -254,176 +546,182 @@ serve(async (req) => {
       return json({ ok: true, ...directory });
     }
 
+    if (action === "list_access_requests") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only Tool Owners can review store access requests." }, 403);
+      }
+      const { data: reqRows, error: reqErr } = await adminClient
+        .from("store_access_requests")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (reqErr) return json({ error: reqErr.message }, 400);
+      return json({
+        ok: true,
+        requests: (reqRows || []).map(mapAccessRequestRow),
+      });
+    }
+
+    if (action === "approve_access_request") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only Tool Owners can approve store access requests." }, 403);
+      }
+      const requestId = String(body?.requestId || "").trim();
+      if (!requestId) {
+        return json({ error: "requestId is required." }, 400);
+      }
+      const { data: reqRow, error: fetchErr } = await adminClient
+        .from("store_access_requests")
+        .select("*")
+        .eq("id", requestId)
+        .maybeSingle();
+      if (fetchErr || !reqRow) {
+        return json({ error: fetchErr?.message || "Access request not found." }, 404);
+      }
+      if (reqRow.status === "approved") {
+        return json({ error: "This store access request has already been approved." }, 400);
+      }
+
+      const provisioned = await provisionStoreAndOwner(adminClient, caller.id, {
+        mode: "new_store",
+        storeName:
+          (typeof body?.storeName === "string" && body.storeName.trim()) || reqRow.business_name,
+        storeLegalName: body?.storeLegalName,
+        storeGstin:
+          body?.storeGstin !== undefined ? String(body.storeGstin) : String(reqRow.gstin || ""),
+        storePhone:
+          body?.storePhone !== undefined
+            ? String(body.storePhone)
+            : String(reqRow.owner_phone || ""),
+        storeEmail:
+          body?.storeEmail !== undefined
+            ? String(body.storeEmail)
+            : String(reqRow.owner_email || ""),
+        storeAddress:
+          body?.storeAddress !== undefined
+            ? String(body.storeAddress)
+            : [reqRow.address, reqRow.city].filter(Boolean).join(", "),
+        storeState:
+          body?.storeState !== undefined ? String(body.storeState) : String(reqRow.state || ""),
+        storeStateCode:
+          body?.storeStateCode !== undefined
+            ? String(body.storeStateCode)
+            : String(reqRow.state_code || ""),
+        businessType:
+          body?.businessType !== undefined
+            ? String(body.businessType)
+            : String(reqRow.business_type || ""),
+        brandSlug:
+          body?.brandSlug !== undefined
+            ? String(body.brandSlug)
+            : String(reqRow.desired_slug || ""),
+        customDomain:
+          body?.customDomain !== undefined
+            ? String(body.customDomain)
+            : String(reqRow.desired_domain || ""),
+        ownerName:
+          (typeof body?.ownerName === "string" && body.ownerName.trim()) || reqRow.owner_name,
+        ownerEmail: normalizeEmail(body?.ownerEmail || reqRow.owner_email),
+        ownerPhone: normalizePhone(body?.ownerPhone ?? reqRow.owner_phone),
+        ownerPassword: typeof body?.ownerPassword === "string" ? body.ownerPassword : "",
+        seedInitialBranding: true,
+      });
+
+      if ("error" in provisioned && provisioned.error) {
+        return json({ error: provisioned.error }, provisioned.status || 400);
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: updatedReq, error: updReqErr } = await adminClient
+        .from("store_access_requests")
+        .update({
+          status: "approved",
+          rejection_reason: "",
+          reviewed_by: caller.id,
+          reviewed_at: nowIso,
+          created_org_id: provisioned.orgId,
+          updated_at: nowIso,
+        })
+        .eq("id", requestId)
+        .select("*")
+        .single();
+
+      if (updReqErr) {
+        return json({ error: updReqErr.message }, 400);
+      }
+
+      return json({
+        ok: true,
+        request: mapAccessRequestRow(updatedReq),
+        storeOwner: provisioned.storeOwner,
+        attachedExisting: provisioned.attachedExisting,
+        stores: provisioned.stores,
+      });
+    }
+
+    if (action === "reject_access_request") {
+      if (!callerIsToolOwner) {
+        return json({ error: "Only Tool Owners can reject store access requests." }, 403);
+      }
+      const requestId = String(body?.requestId || "").trim();
+      const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+      if (!requestId) {
+        return json({ error: "requestId is required." }, 400);
+      }
+      const nowIso = new Date().toISOString();
+      const { data: updatedReq, error: rejErr } = await adminClient
+        .from("store_access_requests")
+        .update({
+          status: "rejected",
+          rejection_reason: reason,
+          reviewed_by: caller.id,
+          reviewed_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("id", requestId)
+        .select("*")
+        .single();
+      if (rejErr || !updatedReq) {
+        return json({ error: rejErr?.message || "Failed to update request status." }, 400);
+      }
+      return json({ ok: true, request: mapAccessRequestRow(updatedReq) });
+    }
+
     if (action === "create_store_owner") {
       if (!callerIsToolOwner) {
         return json({ error: "Only a Tool Owner can create or assign Store Owners." }, 403);
       }
 
-      const mode = String(body?.mode || (orgId ? "existing_store" : "new_store"));
-      const ownerName = typeof body?.ownerName === "string" ? body.ownerName.trim() : "";
-      const ownerEmail = normalizeEmail(body?.ownerEmail);
-      const ownerPhone = normalizePhone(body?.ownerPhone);
-      const ownerPassword = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
+      const provisioned = await provisionStoreAndOwner(adminClient, caller.id, {
+        mode: String(body?.mode || (orgId ? "existing_store" : "new_store")),
+        orgId,
+        storeName: body?.storeName,
+        storeLegalName: body?.storeLegalName,
+        storeGstin: body?.storeGstin,
+        storePhone: body?.storePhone,
+        storeEmail: body?.storeEmail,
+        storeAddress: body?.storeAddress,
+        storeState: body?.storeState,
+        storeStateCode: body?.storeStateCode,
+        businessType: body?.businessType,
+        brandSlug: body?.brandSlug,
+        customDomain: body?.customDomain,
+        isPrimarySeller: Boolean(body?.isPrimarySeller),
+        ownerName: typeof body?.ownerName === "string" ? body.ownerName.trim() : "",
+        ownerEmail: normalizeEmail(body?.ownerEmail),
+        ownerPhone: normalizePhone(body?.ownerPhone),
+        ownerPassword: typeof body?.ownerPassword === "string" ? body.ownerPassword : "",
+        seedInitialBranding: true,
+      });
 
-      if (!ownerName) return json({ error: "Store Owner full name is required." }, 400);
-      if (!ownerEmail || !isValidEmail(ownerEmail)) {
-        return json({ error: "Please enter a valid Store Owner email address." }, 400);
+      if ("error" in provisioned && provisioned.error) {
+        return json({ error: provisioned.error }, provisioned.status || 400);
       }
 
-      let targetOrgId = orgId;
-      let targetStoreName = "";
-
-      if (mode === "new_store") {
-        const storeName = typeof body?.storeName === "string" ? body.storeName.trim() : "";
-        if (!storeName) return json({ error: "Store / business name is required." }, 400);
-        const gstin =
-          typeof body?.storeGstin === "string" ? body.storeGstin.trim().toUpperCase() : "";
-        const stateName =
-          typeof body?.storeState === "string" && body.storeState.trim()
-            ? body.storeState.trim()
-            : "Uttar Pradesh";
-        const stateCode =
-          typeof body?.storeStateCode === "string" && body.storeStateCode.trim()
-            ? body.storeStateCode.trim()
-            : /^\d{2}/.test(gstin)
-            ? gstin.slice(0, 2)
-            : "09";
-
-        const requestedSlug = normalizeSlugInput(body?.brandSlug) || normalizeSlugInput(storeName);
-        const requestedDomain = normalizeDomainInput(body?.customDomain);
-
-        if (requestedSlug) {
-          const { data: dupSlug } = await adminClient
-            .from("organizations")
-            .select("id")
-            .ilike("brand_slug", requestedSlug)
-            .maybeSingle();
-          if (dupSlug?.id) {
-            return json({ error: `Store URL slug "/s/${requestedSlug}" is already in use.` }, 400);
-          }
-        }
-        if (requestedDomain) {
-          const { data: dupDomain } = await adminClient
-            .from("organizations")
-            .select("id")
-            .ilike("custom_domain", requestedDomain)
-            .maybeSingle();
-          if (dupDomain?.id) {
-            return json({ error: `Custom domain "${requestedDomain}" is already assigned to another store.` }, 400);
-          }
-        }
-
-        const { data: createdOrg, error: orgCreateErr } = await adminClient
-          .from("organizations")
-          .insert({
-            name: storeName,
-            legal_name:
-              (typeof body?.storeLegalName === "string" && body.storeLegalName.trim()) ||
-              storeName,
-            gstin,
-            pan: gstin.length >= 12 ? gstin.slice(2, 12) : "",
-            phone: normalizePhone(body?.storePhone) || ownerPhone,
-            email: normalizeEmail(body?.storeEmail) || ownerEmail,
-            address: typeof body?.storeAddress === "string" ? body.storeAddress.trim() : "",
-            brand_slug: requestedSlug,
-            custom_domain: requestedDomain,
-            state: stateName,
-            state_code: stateCode,
-            business_type:
-              (typeof body?.businessType === "string" && body.businessType.trim()) ||
-              "Wholesale & Retail",
-            is_primary_seller: Boolean(body?.isPrimarySeller),
-            created_by: caller.id,
-          })
-          .select("id, name")
-          .single();
-
-        if (orgCreateErr || !createdOrg) {
-          return json({ error: orgCreateErr?.message || "Failed to create store." }, 400);
-        }
-        targetOrgId = createdOrg.id;
-        targetStoreName = createdOrg.name;
-      } else {
-        if (!targetOrgId) {
-          return json({ error: "Please select an existing store." }, 400);
-        }
-        const { data: existingStore } = await adminClient
-          .from("organizations")
-          .select("id, name")
-          .eq("id", targetOrgId)
-          .maybeSingle();
-        if (!existingStore) {
-          return json({ error: "Selected store not found." }, 404);
-        }
-        targetStoreName = existingStore.name;
-      }
-
-      let authUser = await findAuthUserByEmail(adminClient, ownerEmail);
-      let attachedExisting = false;
-      if (!authUser) {
-        if (ownerPassword.length < 6) {
-          return json({ error: "Password must be at least 6 characters." }, 400);
-        }
-        const { data: createdAuth, error: createErr } = await adminClient.auth.admin.createUser({
-          email: ownerEmail,
-          password: ownerPassword,
-          email_confirm: true,
-          user_metadata: {
-            full_name: ownerName,
-            phone: ownerPhone || null,
-          },
-        });
-        if (createErr || !createdAuth?.user) {
-          return json(
-            { error: createErr?.message || "Failed to create Store Owner account." },
-            400
-          );
-        }
-        authUser = createdAuth.user;
-      } else {
-        attachedExisting = true;
-      }
-
-      await adminClient.from("profiles").upsert(
-        {
-          user_id: authUser.id,
-          full_name: ownerName,
-          phone: ownerPhone || null,
-          email: ownerEmail,
-          company_name: targetStoreName,
-          approval_status: "approved",
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
-
-      const { error: memUpsertErr } = await adminClient
-        .from("organization_memberships")
-        .upsert(
-          {
-            user_id: authUser.id,
-            org_id: targetOrgId,
-            role: "store_owner",
-            is_active: true,
-            invited_by: caller.id,
-          },
-          { onConflict: "user_id,org_id" }
-        );
-
-      if (memUpsertErr) {
-        return json({ error: memUpsertErr.message }, 400);
-      }
-
-      const directory = await buildStoreOwnerDirectory(adminClient);
-      const createdRecord =
-        directory.storeOwners.find(
-          (so: any) => so.orgId === targetOrgId && so.userId === authUser.id
-        ) || null;
       return json({
         ok: true,
-        storeOwner: createdRecord,
-        attachedExisting,
-        stores: directory.stores,
+        storeOwner: provisioned.storeOwner,
+        attachedExisting: provisioned.attachedExisting,
+        stores: provisioned.stores,
       });
     }
 
@@ -489,7 +787,25 @@ serve(async (req) => {
             return json({ error: `Custom domain "${cleanDomain}" is already assigned to another store.` }, 400);
           }
         }
+        const { data: currentOrg } = await adminClient
+          .from("organizations")
+          .select("custom_domain, custom_domain_verification_token, custom_domain_status")
+          .eq("id", orgId)
+          .maybeSingle();
+        const prevDomain = normalizeDomainInput(currentOrg?.custom_domain);
         storePatch.custom_domain = cleanDomain;
+        if (!cleanDomain) {
+          storePatch.custom_domain_status = "unconfigured";
+          storePatch.custom_domain_verified_at = null;
+          storePatch.custom_domain_last_error = "";
+        } else if (cleanDomain !== prevDomain) {
+          storePatch.custom_domain_status = "pending_verification";
+          storePatch.custom_domain_verified_at = null;
+          storePatch.custom_domain_last_error = "";
+          if (!currentOrg?.custom_domain_verification_token) {
+            storePatch.custom_domain_verification_token = `hbv_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+          }
+        }
       }
       if (Object.keys(storePatch).length > 0) {
         storePatch.updated_at = new Date().toISOString();

@@ -1,3 +1,28 @@
+export const HIMGIRI_VERCEL_HOST = "himgiribiller-ochre.vercel.app";
+
+export const PLATFORM_HOSTS = [
+  "codaptive.online",
+  "www.codaptive.online",
+  "admin.codaptive.online",
+  "app.codaptive.online",
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+] as const;
+
+export const PLATFORM_METADATA = {
+  domain: "codaptive.online",
+  name: "Codaptive",
+  appName: "Codaptive Biller",
+  legalName: "Codaptive Platforms",
+  tagline: "Multi-Store GST Invoicing & Wholesale Billing Platform",
+  shortName: "Codaptive",
+  monogram: "CO",
+  accentHex: "#2563eb",
+  supportEmail: "support@codaptive.online",
+  websiteUrl: "https://codaptive.online",
+} as const;
+
 export const STORE_METADATA = {
   name: "Himgiri Ladders",
   appName: "Himgiri Biller",
@@ -122,6 +147,29 @@ export function createDefaultBrandingPreset(): BrandingSettingsValue {
   };
 }
 
+export function createPlatformDefaultBrandingPreset(): BrandingSettingsValue {
+  return {
+    store_name: PLATFORM_METADATA.appName,
+    legal_name: PLATFORM_METADATA.legalName,
+    logo_url: "",
+    favicon_url: "",
+    tagline: PLATFORM_METADATA.tagline,
+    badge_text: "Platform",
+    monogram: PLATFORM_METADATA.monogram,
+    use_monogram_when_no_logo: true,
+    show_badge: true,
+    show_tagline: true,
+    document_title: `${PLATFORM_METADATA.appName} — Multi-Store GST Invoicing Platform`,
+    auth_heading: "Codaptive Platform Access",
+    auth_subheading: "Sign in to manage stores on codaptive.online or apply for access.",
+    whatsapp_footer: "",
+    support_email: PLATFORM_METADATA.supportEmail,
+    support_phone: "",
+    website: PLATFORM_METADATA.websiteUrl,
+    is_custom_scratch: false,
+  };
+}
+
 export function createStoreDefaultBrandingPreset(store?: {
   name?: string;
   legal_name?: string;
@@ -152,7 +200,7 @@ export function createStoreDefaultBrandingPreset(store?: {
     show_tagline: Boolean(store?.business_type?.trim()),
     document_title: `${storeName} — GST Invoicing & Operations`,
     auth_heading: `${storeName} Workspace`,
-    auth_subheading: `Sign in to ${storeName} or register with a partner invite key.`,
+    auth_subheading: `Sign in to your ${storeName} billing workspace.`,
     whatsapp_footer: "",
     support_email: store?.email?.trim() || "",
     support_phone: store?.phone?.trim() || "",
@@ -271,6 +319,27 @@ export function readStoreBrandSnapshot(orgId?: string | null): BrandingSettingsV
   } catch {
     return null;
   }
+}
+
+export function isHimgiriOrganization(org?: {
+  name?: string | null;
+  legal_name?: string | null;
+  gstin?: string | null;
+  brand_slug?: string | null;
+} | null): boolean {
+  if (!org) return false;
+  const gstin = (org.gstin || "").trim().toUpperCase();
+  const name = (org.name || "").trim().toLowerCase();
+  const legal = (org.legal_name || "").trim().toLowerCase();
+  const slug = (org.brand_slug || "").trim().toLowerCase();
+  return (
+    gstin === STORE_METADATA.gstNumber ||
+    name.includes("himgiri") ||
+    legal.includes("kieshna") ||
+    legal.includes("himgiri") ||
+    slug === "himgiri" ||
+    slug === "himgiri-ladders"
+  );
 }
 
 export function readActiveBrandSnapshot(): BrandingSettingsValue {

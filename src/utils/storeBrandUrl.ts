@@ -1,6 +1,9 @@
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import {
   createStoreDefaultBrandingPreset,
+  HIMGIRI_VERCEL_HOST,
+  isHimgiriOrganization,
+  PLATFORM_HOSTS,
   type BrandingSettingsValue,
   type ThemeSettingsValue,
 } from "@/config/brand";
@@ -16,6 +19,8 @@ export interface PublicStoreBrandingPayload {
   legal_name?: string;
   brand_slug?: string;
   custom_domain?: string;
+  custom_domain_status?: "unconfigured" | "pending_verification" | "verified" | "failed";
+  custom_domain_verified_at?: string | null;
   logo_url?: string;
   gstin?: string;
   phone?: string;
@@ -43,12 +48,56 @@ export function normalizeCustomDomain(raw?: string | null): string {
   return cleaned;
 }
 
-export function isLocalOrDefaultHost(hostname?: string | null): boolean {
+export function isPlatformHost(hostname?: string | null): boolean {
   const host = normalizeCustomDomain(hostname);
   if (!host) return true;
   if (host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0") return true;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
-  return false;
+  return (PLATFORM_HOSTS as readonly string[]).includes(host);
+}
+
+export function isLocalOrDefaultHost(hostname?: string | null): boolean {
+  return isPlatformHost(hostname);
+}
+
+export interface PortalHostMode {
+  mode: "platform" | "store";
+  slug?: string;
+  domain?: string;
+  isCustomDomainHost: boolean;
+  isHimgiriVercelHost: boolean;
+  hostname: string;
+}
+
+export function detectPortalHostMode(loc?: {
+  pathname?: string;
+  search?: string;
+  hostname?: string;
+}): PortalHostMode {
+  const rawHost =
+    loc?.hostname ??
+    (typeof window !== "undefined" ? window.location.hostname : "");
+  const cleanHost = normalizeCustomDomain(rawHost).replace(/^www\./, "");
+  const target = extractStoreTargetFromLocation(loc);
+  const platformHost = isPlatformHost(rawHost);
+
+  if (target.slug || target.domain) {
+    return {
+      mode: "store",
+      slug: target.slug,
+      domain: target.domain,
+      isCustomDomainHost: Boolean(target.domain && !platformHost),
+      isHimgiriVercelHost: cleanHost === HIMGIRI_VERCEL_HOST,
+      hostname: cleanHost,
+    };
+  }
+
+  return {
+    mode: "platform",
+    isCustomDomainHost: false,
+    isHimgiriVercelHost: false,
+    hostname: cleanHost,
+  };
 }
 
 export function buildStorePortalPath(slug?: string | null): string {
@@ -140,7 +189,7 @@ export function clearPortalStorePreference() {
 function readLocalStoreSettingsForOrg(org: OrgData): PublicStoreBrandingPayload {
   let branding: BrandingSettingsValue = createStoreDefaultBrandingPreset(org);
   let theme: ThemeSettingsValue = {
-    color_scheme: "himgiri",
+    color_scheme: isHimgiriOrganization(org) ? "himgiri" : "cobalt",
     radius: 0.5,
     font_family: "inter",
   };
@@ -163,6 +212,8 @@ function readLocalStoreSettingsForOrg(org: OrgData): PublicStoreBrandingPayload 
     legal_name: org.legal_name,
     brand_slug: org.brand_slug,
     custom_domain: org.custom_domain,
+    custom_domain_status: org.custom_domain_status,
+    custom_domain_verified_at: org.custom_domain_verified_at,
     logo_url: branding.logo_url || org.logo_url,
     gstin: org.gstin,
     phone: org.phone,
@@ -181,16 +232,45 @@ export function resolveLocalStoreBranding(target: {
   const cleanSlug = slugifyBrandSlug(target.slug);
   const cleanDomain = normalizeCustomDomain(target.domain).replace(/^www\./, "");
 
-  const matched = localOrgs.find((o) => {
-    if (target.orgId && o.id === target.orgId) return true;
-    if (cleanSlug && slugifyBrandSlug(o.brand_slug) === cleanSlug) return true;
-    if (cleanDomain && normalizeCustomDomain(o.custom_domain).replace(/^www\./, "") === cleanDomain) {
-      return true;
-    }
-    return false;
-  });
+  const matched =
+    localOrgs.find((o) => {
+      if (target.orgId && o.id === target.orgId) return true;
+      if (cleanSlug && slugifyBrandSlug(o.brand_slug) === cleanSlug) return true;
+      if (cleanDomain && normalizeCustomDomain(o.custom_domain).replace(/^www\./, "") === cleanDomain) {
+        return true;
+      }
+      return false;
+    }) ||
+    (cleanDomain === HIMGIRI_VERCEL_HOST
+      ? localOrgs.find((o) => isHimgiriOrganization(o))
+      : undefined);
 
-  if (!matched) return null;
+  if (!matched) {
+    if (cleanDomain === HIMGIRI_VERCEL_HOST) {
+      const fallbackHimgiri: OrgData = {
+        id: "himgiri-store-default",
+        name: "Himgiri Ladders",
+        legal_name: "Kieshna Enterprise",
+        address: "",
+        phone: "",
+        email: "",
+        gstin: "09HFHPB4839F1ZB",
+        pan: "HFHPB4839F",
+        state: "Uttar Pradesh",
+        state_code: "09",
+        invoice_prefix: "INV",
+        logo_url: "",
+        tax_rate: 18,
+        business_type: "Hardware",
+        brand_slug: "himgiri-ladders",
+        custom_domain: HIMGIRI_VERCEL_HOST,
+        custom_domain_status: "verified",
+        is_primary_seller: true,
+      };
+      return readLocalStoreSettingsForOrg(fallbackHimgiri);
+    }
+    return null;
+  }
   return readLocalStoreSettingsForOrg(matched);
 }
 
@@ -214,6 +294,47 @@ export async function resolvePublicStoreBranding(target: {
     });
 
     if (error || !data) {
+      if (!localMatch && normalizeCustomDomain(target.domain).replace(/^www\./, "") === HIMGIRI_VERCEL_HOST) {
+        // Fallback when migration 015 hasn't bound the Vercel host in DB yet
+        const { data: slugData } = await supabase.rpc("get_public_store_branding", {
+          p_slug: "himgiri-ladders",
+          p_domain: null,
+          p_org_id: null,
+        });
+        if (slugData) {
+          const slugRow = slugData as Record<string, any>;
+          return {
+            org_id: String(slugRow.org_id),
+            name: String(slugRow.name || "Himgiri Ladders"),
+            legal_name: slugRow.legal_name || undefined,
+            brand_slug: slugRow.brand_slug || "himgiri-ladders",
+            custom_domain: HIMGIRI_VERCEL_HOST,
+            custom_domain_status: "verified",
+            custom_domain_verified_at: slugRow.custom_domain_verified_at || null,
+            logo_url: slugRow.logo_url || undefined,
+            gstin: slugRow.gstin || undefined,
+            phone: slugRow.phone || undefined,
+            email: slugRow.email || undefined,
+            branding: {
+              ...createStoreDefaultBrandingPreset({
+                name: slugRow.name || "Himgiri Ladders",
+                legal_name: slugRow.legal_name,
+                logo_url: slugRow.logo_url,
+                phone: slugRow.phone,
+                email: slugRow.email,
+                is_primary_seller: true,
+              }),
+              ...(slugRow.branding && typeof slugRow.branding === "object" ? slugRow.branding : {}),
+            },
+            theme: {
+              color_scheme: "himgiri",
+              radius: 0.5,
+              font_family: "inter",
+              ...(slugRow.theme && typeof slugRow.theme === "object" ? slugRow.theme : {}),
+            },
+          };
+        }
+      }
       return localMatch;
     }
 
@@ -230,7 +351,7 @@ export async function resolvePublicStoreBranding(target: {
       ...(row.branding && typeof row.branding === "object" ? row.branding : {}),
     };
     const resolvedTheme: ThemeSettingsValue = {
-      color_scheme: "himgiri",
+      color_scheme: isHimgiriOrganization({ name: row.name, gstin: row.gstin }) ? "himgiri" : "cobalt",
       radius: 0.5,
       font_family: "inter",
       ...(row.theme && typeof row.theme === "object" ? row.theme : {}),
@@ -257,6 +378,8 @@ export async function resolvePublicStoreBranding(target: {
       legal_name: row.legal_name || undefined,
       brand_slug: row.brand_slug || undefined,
       custom_domain: row.custom_domain || undefined,
+      custom_domain_status: row.custom_domain_status || undefined,
+      custom_domain_verified_at: row.custom_domain_verified_at || null,
       logo_url: resolvedBranding.logo_url || row.logo_url || undefined,
       gstin: row.gstin || undefined,
       phone: row.phone || undefined,

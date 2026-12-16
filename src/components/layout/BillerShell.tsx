@@ -20,6 +20,7 @@ import { NetworkInvoiceReviewModal } from "@/components/network/NetworkInvoiceRe
 import { getOfflineQueueCount } from "@/utils/offlineQueue";
 import { flushOfflineMutations } from "@/utils/offlineSyncRunner";
 import { canManageOrgUsers, canManageStoreOwners } from "@/types/users";
+import { detectPortalHostMode } from "@/utils/storeBrandUrl";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -66,7 +67,12 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     isAdminOrManager,
     userRole,
   } = useOrganization();
-  const canSeeStoreOwners = isToolOwner || canManageStoreOwners(userRole);
+  const portalMode = detectPortalHostMode({
+    pathname: location.pathname,
+    search: location.search,
+  });
+  const canSeeStoreOwners =
+    (isToolOwner || canManageStoreOwners(userRole)) && !portalMode.isCustomDomainHost;
   useStockflowInventorySync({ enableAutoPoll: true });
   const {
     pendingCount,
@@ -313,7 +319,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
             <BrandLogo size="md" badgeText="Biller" />
           </Link>
 
-          {organizations.length > 1 && (
+          {organizations.length > 1 && !portalMode.isCustomDomainHost && (
             <div className="px-1">
               <select
                 value={org?.id || ""}

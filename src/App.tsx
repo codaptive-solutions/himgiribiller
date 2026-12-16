@@ -18,6 +18,7 @@ import {
 import { writeActiveBrandSnapshot } from "@/config/brand";
 
 import Auth from "@/pages/Auth";
+import RequestStoreAccess from "@/pages/RequestStoreAccess";
 import StoreBrandPortal from "@/pages/StoreBrandPortal";
 import Onboarding from "@/pages/Onboarding";
 import Dashboard from "@/pages/Dashboard";
@@ -90,7 +91,7 @@ function BrandOverlays() {
         brandingOverride={!orgId ? portalStore?.branding : null}
         themeOverride={!orgId ? portalStore?.theme : null}
       />
-      <Watermark orgId={effectiveOrgId} />
+      {effectiveOrgId ? <Watermark orgId={effectiveOrgId} /> : null}
     </>
   );
 }
@@ -107,6 +108,7 @@ export default function App() {
               <BrowserRouter>
                 <Routes>
                   <Route path="/auth" element={<Auth />} />
+                  <Route path="/request-access" element={<RequestStoreAccess />} />
                   <Route path="/s/:brandSlug" element={<StoreBrandPortal />} />
                   <Route path="/s/:brandSlug/auth" element={<StoreBrandPortal />} />
                   <Route path="/store/:brandSlug" element={<StoreBrandPortal />} />
