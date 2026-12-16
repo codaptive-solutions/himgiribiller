@@ -8,12 +8,13 @@ import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { GstExportModal } from "@/components/reports/GstExportModal";
+import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ClipboardCheck, FilePlus2, Layers, Pencil, Receipt, Trash2 } from "lucide-react";
+import { ArrowUpDown, ClipboardCheck, FilePlus2, Layers, Pencil, Receipt, Trash2 } from "lucide-react";
 
 export default function Purchases() {
   const navigate = useNavigate();
@@ -25,6 +26,7 @@ export default function Purchases() {
   const [docToDelete, setDocToDelete] = useState<BusinessDocument | null>(null);
   const [deletingDoc, setDeletingDoc] = useState(false);
   const [gstModalOpen, setGstModalOpen] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const handleConfirmDeleteDoc = async () => {
     if (!orgId || !docToDelete) return;
@@ -78,6 +80,10 @@ export default function Purchases() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setBulkModalOpen(true)}>
+            <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+            Bulk Import / Export
+          </Button>
           <Button size="sm" variant="outline" onClick={() => setGstModalOpen(true)}>
             <Layers className="w-3.5 h-3.5 text-primary" />
             GST / ITC Reports
@@ -247,6 +253,14 @@ export default function Purchases() {
         defaultReportType="gstr2"
         defaultScope="inward"
         documents={docs}
+      />
+      <BulkImportExportModal
+        open={bulkModalOpen}
+        onOpenChange={setBulkModalOpen}
+        defaultEntityType="purchase_invoices"
+        allowedEntities={["purchase_invoices", "other_documents"]}
+        defaultOtherDocType="purchase_return"
+        onImportComplete={() => load()}
       />
     </div>
   );

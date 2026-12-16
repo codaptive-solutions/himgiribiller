@@ -24,6 +24,7 @@ import Parties from "@/pages/Parties";
 import CustomerLedger from "@/pages/CustomerLedger";
 import EwayBillHub from "@/pages/EwayBillHub";
 import GstReports from "@/pages/GstReports";
+import BulkImportExport from "@/pages/BulkImportExport";
 import Users from "@/pages/Users";
 import Settings from "@/pages/Settings";
 
@@ -242,6 +243,16 @@ export default function App() {
                       <ProtectedRoute>
                         <BillerShell>
                           <GstReports />
+                        </BillerShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/import-export"
+                    element={
+                      <ProtectedRoute>
+                        <BillerShell>
+                          <BulkImportExport />
                         </BillerShell>
                       </ProtectedRoute>
                     }

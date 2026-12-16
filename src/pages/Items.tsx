@@ -20,6 +20,7 @@ import {
 import { CreateNewItemModal } from "@/components/items/CreateNewItemModal";
 import { ItemSettingsModal } from "@/components/items/ItemSettingsModal";
 import { CreateInwardRequestModal } from "@/components/inward/CreateInwardRequestModal";
+import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { ClipboardPlus, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpDown, ClipboardPlus, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 export default function Items() {
   const { orgId, isPrimarySeller } = useOrganization();
@@ -52,6 +53,7 @@ export default function Items() {
   const [itemSettingsOpen, setItemSettingsOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<ProductRecord | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const load = () => {
     if (!orgId) return;
@@ -167,6 +169,10 @@ export default function Items() {
               {syncingStockflow ? "Syncing..." : "Sync Stockflow"}
             </Button>
           )}
+          <Button variant="outline" size="sm" onClick={() => setBulkModalOpen(true)}>
+            <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+            Bulk Import / Export
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setInwardModalOpen(true)}>
             <ClipboardPlus className="w-3.5 h-3.5 text-primary" />
             Inward Request
@@ -416,6 +422,14 @@ export default function Items() {
         isPrimarySeller={isPrimarySeller}
         defaultSourceType={kindTab === "general" ? "non_ladder_inward" : "manual_inward"}
         onCreated={() => load()}
+      />
+
+      <BulkImportExportModal
+        open={bulkModalOpen}
+        onOpenChange={setBulkModalOpen}
+        defaultEntityType="products"
+        allowedEntities={["products", "inward_requests"]}
+        onImportComplete={() => load()}
       />
     </div>
   );

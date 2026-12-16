@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { KeyRound, Paintbrush, Palette, Stamp } from "lucide-react";
+import { ArrowUpDown, KeyRound, Paintbrush, Palette, Stamp } from "lucide-react";
 
 export default function Settings() {
   const { org, orgId, isPrimarySeller, isAdminOrManager, userRole } = useOrganization();
@@ -227,6 +227,27 @@ export default function Settings() {
             <Button size="sm" onClick={handleSaveWatermark}>Apply</Button>
           </div>
         </CardContent>
+      </Card>
+
+      {/* Bulk Data Import, Export & Backup */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="text-sm flex items-center gap-2">
+              <ArrowUpDown className="w-4 h-4 text-primary" />
+              Bulk Import, Export &amp; Workspace Backup
+            </CardTitle>
+            <CardDescription>
+              Bulk import/export Products, Sales &amp; Purchase Invoices, Parties, Opening Balances, Khata entries, or download a complete workspace backup.
+            </CardDescription>
+          </div>
+          <Button asChild size="sm" variant="outline" className="shrink-0">
+            <Link to="/import-export">
+              <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+              Open Bulk Data Hub
+            </Link>
+          </Button>
+        </CardHeader>
       </Card>
 
       {/* Team Users & Access */}

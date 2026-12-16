@@ -10,6 +10,7 @@ import {
 } from "@/hooks/useStoreSettings";
 import { CreateNewPartyModal } from "@/components/parties/CreateNewPartyModal";
 import { PartySettingsModal } from "@/components/parties/PartySettingsModal";
+import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { BookOpen, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpDown, BookOpen, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
 
 export default function Parties() {
   const { org, orgId, isPrimarySeller } = useOrganization();
@@ -42,6 +43,7 @@ export default function Parties() {
   const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
   const [editStepRate, setEditStepRate] = useState("");
   const [savingRate, setSavingRate] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const load = () => {
     if (!orgId) return;
@@ -150,6 +152,14 @@ export default function Parties() {
               {syncingRates ? "Syncing Rates..." : "Sync Mart Partner Rates"}
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setBulkModalOpen(true)}
+          >
+            <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+            Bulk Import / Export
+          </Button>
           <Button
             size="sm"
             onClick={() => {
@@ -319,6 +329,15 @@ export default function Parties() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <BulkImportExportModal
+        open={bulkModalOpen}
+        onOpenChange={setBulkModalOpen}
+        defaultEntityType="parties"
+        allowedEntities={["parties", "party_balances", "khata_transactions"]}
+        defaultPartyType={tab}
+        onImportComplete={() => load()}
+      />
     </div>
   );
 }

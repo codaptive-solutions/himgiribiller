@@ -18,6 +18,7 @@ import {
 import type { EwayBillRecord, EwayBillStatus, EwayTransMode } from "@/types/ewayBill";
 import { EwayBillEditorModal } from "@/components/eway/EwayBillEditorModal";
 import { EwayBillSlipModal } from "@/components/eway/EwayBillSlipModal";
+import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,7 @@ import {
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
 import {
+  ArrowUpDown,
   Ban,
   Clock,
   Download,
@@ -73,6 +75,7 @@ export default function EwayBillHub() {
 
   const [cancelTarget, setCancelTarget] = useState<EwayBillRecord | null>(null);
   const [cancelReason, setCancelReason] = useState("Order Cancelled");
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const load = () => {
     if (!orgId) return;
@@ -190,6 +193,10 @@ export default function EwayBillHub() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setBulkModalOpen(true)}>
+            <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+            Export Excel / CSV
+          </Button>
           <Button variant="outline" size="sm" onClick={handleBulkExport}>
             <Download className="w-3.5 h-3.5 text-primary" />
             Bulk NIC JSON
@@ -592,6 +599,13 @@ export default function EwayBillHub() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <BulkImportExportModal
+        open={bulkModalOpen}
+        onOpenChange={setBulkModalOpen}
+        defaultEntityType="eway_bills"
+        allowedEntities={["eway_bills"]}
+      />
     </div>
   );
 }

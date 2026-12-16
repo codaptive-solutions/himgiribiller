@@ -45,9 +45,34 @@ export interface CreditTransactionRecord {
   created_at: string;
 }
 
+const LOCAL_CUSTOMERS_PREFIX = "himgiri_biller_customers_";
+const LOCAL_SUPPLIERS_PREFIX = "himgiri_biller_suppliers_";
+const LOCAL_KHATA_PREFIX = "himgiri_biller_khata_";
+
+function readLocalList<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalList<T>(key: string, rows: T[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(rows));
+  } catch {
+    // ignore
+  }
+}
+
 export const partiesService = {
   async listCustomers(orgId: string): Promise<PartyRecord[]> {
-    if (!orgId || !isSupabaseConfigured) return [];
+    if (!orgId) return [];
+    if (!isSupabaseConfigured) {
+      return readLocalList<PartyRecord>(`${LOCAL_CUSTOMERS_PREFIX}${orgId}`);
+    }
     const { data, error } = await supabase
       .from("customers")
       .select("*")
@@ -56,16 +81,21 @@ export const partiesService = {
       .order("name", { ascending: true });
 
     if (error) throw new Error(error.message);
-    return (data || []).map((row: any) => ({
+    const mapped = (data || []).map((row: any) => ({
       ...row,
       step_rate: Number(row.step_rate || 0),
       apply_volume_tier_discount: row.apply_volume_tier_discount !== false,
       party_type: "customer" as const,
     }));
+    writeLocalList(`${LOCAL_CUSTOMERS_PREFIX}${orgId}`, mapped);
+    return mapped;
   },
 
   async listSuppliers(orgId: string): Promise<PartyRecord[]> {
-    if (!orgId || !isSupabaseConfigured) return [];
+    if (!orgId) return [];
+    if (!isSupabaseConfigured) {
+      return readLocalList<PartyRecord>(`${LOCAL_SUPPLIERS_PREFIX}${orgId}`);
+    }
     const { data, error } = await supabase
       .from("suppliers")
       .select("*")
@@ -74,7 +104,9 @@ export const partiesService = {
       .order("name", { ascending: true });
 
     if (error) throw new Error(error.message);
-    return (data || []).map((row: any) => ({ ...row, party_type: "supplier" as const }));
+    const mapped = (data || []).map((row: any) => ({ ...row, party_type: "supplier" as const }));
+    writeLocalList(`${LOCAL_SUPPLIERS_PREFIX}${orgId}`, mapped);
+    return mapped;
   },
 
   async createCustomer(
@@ -82,30 +114,45 @@ export const partiesService = {
     input: Partial<PartyRecord> & { name: string }
   ): Promise<PartyRecord> {
     const gstin = (input.gstin || "").trim().toUpperCase();
+    const rowPayload = {
+      org_id: orgId,
+      name: input.name.trim(),
+      company_name: input.company_name || input.name.trim(),
+      phone: input.phone || "",
+      email: input.email || "",
+      address: input.address || "",
+      city: input.city || "",
+      state: input.state || "",
+      state_code: input.state_code || extractStateCode(gstin) || "09",
+      pincode: input.pincode || "",
+      gstin,
+      pan: input.pan || (gstin.length >= 12 ? gstin.slice(2, 12) : ""),
+      credit_limit: Number(input.credit_limit || 0),
+      opening_balance: Number(input.opening_balance || 0),
+      balance_type: input.balance_type || "receivable",
+      linked_org_id: input.linked_org_id || null,
+      mart_user_id: input.mart_user_id || null,
+      step_rate: Number(input.step_rate || 0),
+      step_rate_source: input.step_rate_source || "manual",
+      apply_volume_tier_discount: input.apply_volume_tier_discount !== false,
+    };
+
+    if (!isSupabaseConfigured) {
+      const localParty: PartyRecord = {
+        ...rowPayload,
+        id: `local-cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        party_type: "customer",
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      const existing = readLocalList<PartyRecord>(`${LOCAL_CUSTOMERS_PREFIX}${orgId}`);
+      writeLocalList(`${LOCAL_CUSTOMERS_PREFIX}${orgId}`, [localParty, ...existing]);
+      return localParty;
+    }
+
     const { data, error } = await supabase
       .from("customers")
-      .insert({
-        org_id: orgId,
-        name: input.name.trim(),
-        company_name: input.company_name || input.name.trim(),
-        phone: input.phone || "",
-        email: input.email || "",
-        address: input.address || "",
-        city: input.city || "",
-        state: input.state || "",
-        state_code: input.state_code || extractStateCode(gstin) || "09",
-        pincode: input.pincode || "",
-        gstin,
-        pan: input.pan || (gstin.length >= 12 ? gstin.slice(2, 12) : ""),
-        credit_limit: Number(input.credit_limit || 0),
-        opening_balance: Number(input.opening_balance || 0),
-        balance_type: input.balance_type || "receivable",
-        linked_org_id: input.linked_org_id || null,
-        mart_user_id: input.mart_user_id || null,
-        step_rate: Number(input.step_rate || 0),
-        step_rate_source: input.step_rate_source || "manual",
-        apply_volume_tier_discount: input.apply_volume_tier_discount !== false,
-      })
+      .insert(rowPayload)
       .select("*")
       .single();
 
@@ -126,11 +173,51 @@ export const partiesService = {
     if (patch.phone !== undefined) payload.phone = patch.phone.trim();
     if (patch.email !== undefined) payload.email = patch.email.trim();
     if (patch.address !== undefined) payload.address = patch.address.trim();
+    if (patch.city !== undefined) payload.city = patch.city.trim();
+    if (patch.state !== undefined) payload.state = patch.state.trim();
+    if (patch.state_code !== undefined) payload.state_code = patch.state_code.trim();
+    if (patch.pincode !== undefined) payload.pincode = patch.pincode.trim();
     if (patch.gstin !== undefined) payload.gstin = patch.gstin.trim().toUpperCase();
+    if (patch.pan !== undefined) payload.pan = patch.pan.trim().toUpperCase();
+    if (patch.credit_limit !== undefined) payload.credit_limit = Math.max(0, Number(patch.credit_limit || 0));
+    if (patch.opening_balance !== undefined) payload.opening_balance = Math.max(0, Number(patch.opening_balance || 0));
+    if (patch.balance_type !== undefined) payload.balance_type = patch.balance_type;
     if (patch.step_rate !== undefined) payload.step_rate = Math.max(0, Number(patch.step_rate || 0));
     if (patch.step_rate_source !== undefined) payload.step_rate_source = patch.step_rate_source;
     if (patch.apply_volume_tier_discount !== undefined) {
       payload.apply_volume_tier_discount = patch.apply_volume_tier_discount;
+    }
+
+    if (!isSupabaseConfigured || customerId.startsWith("local-")) {
+      const existing = readLocalList<PartyRecord>(`${LOCAL_CUSTOMERS_PREFIX}${orgId}`);
+      const found = existing.find((p) => p.id === customerId);
+      const updated: PartyRecord = {
+        ...(found || {
+          id: customerId,
+          org_id: orgId,
+          party_type: "customer",
+          name: String(patch.name || "Customer"),
+          phone: "",
+          email: "",
+          address: "",
+          city: "",
+          state: "",
+          state_code: "09",
+          pincode: "",
+          gstin: "",
+          pan: "",
+          opening_balance: 0,
+          balance_type: "receivable",
+          is_active: true,
+        }),
+        ...patch,
+        party_type: "customer",
+      };
+      writeLocalList(
+        `${LOCAL_CUSTOMERS_PREFIX}${orgId}`,
+        found ? existing.map((p) => (p.id === customerId ? updated : p)) : [updated, ...existing]
+      );
+      return updated;
     }
 
     const { data, error } = await supabase
@@ -170,28 +257,110 @@ export const partiesService = {
     input: Partial<PartyRecord> & { name: string }
   ): Promise<PartyRecord> {
     const gstin = (input.gstin || "").trim().toUpperCase();
+    const rowPayload = {
+      org_id: orgId,
+      name: input.name.trim(),
+      phone: input.phone || "",
+      email: input.email || "",
+      address: input.address || "",
+      city: input.city || "",
+      state: input.state || "",
+      state_code: input.state_code || extractStateCode(gstin) || "09",
+      pincode: input.pincode || "",
+      gstin,
+      pan: input.pan || (gstin.length >= 12 ? gstin.slice(2, 12) : ""),
+      opening_balance: Number(input.opening_balance || 0),
+      balance_type: input.balance_type || "payable",
+      linked_org_id: input.linked_org_id || null,
+    };
+
+    if (!isSupabaseConfigured) {
+      const localSup: PartyRecord = {
+        ...rowPayload,
+        id: `local-sup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        party_type: "supplier",
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      const existing = readLocalList<PartyRecord>(`${LOCAL_SUPPLIERS_PREFIX}${orgId}`);
+      writeLocalList(`${LOCAL_SUPPLIERS_PREFIX}${orgId}`, [localSup, ...existing]);
+      return localSup;
+    }
+
     const { data, error } = await supabase
       .from("suppliers")
-      .insert({
-        org_id: orgId,
-        name: input.name.trim(),
-        phone: input.phone || "",
-        email: input.email || "",
-        address: input.address || "",
-        city: input.city || "",
-        state: input.state || "",
-        state_code: input.state_code || extractStateCode(gstin) || "09",
-        pincode: input.pincode || "",
-        gstin,
-        pan: input.pan || (gstin.length >= 12 ? gstin.slice(2, 12) : ""),
-        opening_balance: Number(input.opening_balance || 0),
-        balance_type: input.balance_type || "payable",
-        linked_org_id: input.linked_org_id || null,
-      })
+      .insert(rowPayload)
       .select("*")
       .single();
 
     if (error || !data) throw new Error(error?.message || "Failed to create supplier");
+    return { ...(data as any), party_type: "supplier" };
+  },
+
+  async updateSupplier(
+    orgId: string,
+    supplierId: string,
+    patch: Partial<PartyRecord>
+  ): Promise<PartyRecord> {
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (patch.name !== undefined) payload.name = patch.name.trim();
+    if (patch.phone !== undefined) payload.phone = patch.phone.trim();
+    if (patch.email !== undefined) payload.email = patch.email.trim();
+    if (patch.address !== undefined) payload.address = patch.address.trim();
+    if (patch.city !== undefined) payload.city = patch.city.trim();
+    if (patch.state !== undefined) payload.state = patch.state.trim();
+    if (patch.state_code !== undefined) payload.state_code = patch.state_code.trim();
+    if (patch.pincode !== undefined) payload.pincode = patch.pincode.trim();
+    if (patch.gstin !== undefined) payload.gstin = patch.gstin.trim().toUpperCase();
+    if (patch.pan !== undefined) payload.pan = patch.pan.trim().toUpperCase();
+    if (patch.opening_balance !== undefined) {
+      payload.opening_balance = Math.max(0, Number(patch.opening_balance || 0));
+    }
+    if (patch.balance_type !== undefined) payload.balance_type = patch.balance_type;
+
+    if (!isSupabaseConfigured || supplierId.startsWith("local-")) {
+      const existing = readLocalList<PartyRecord>(`${LOCAL_SUPPLIERS_PREFIX}${orgId}`);
+      const found = existing.find((p) => p.id === supplierId);
+      const updated: PartyRecord = {
+        ...(found || {
+          id: supplierId,
+          org_id: orgId,
+          party_type: "supplier",
+          name: String(patch.name || "Supplier"),
+          phone: "",
+          email: "",
+          address: "",
+          city: "",
+          state: "",
+          state_code: "09",
+          pincode: "",
+          gstin: "",
+          pan: "",
+          opening_balance: 0,
+          balance_type: "payable",
+          is_active: true,
+        }),
+        ...patch,
+        party_type: "supplier",
+      };
+      writeLocalList(
+        `${LOCAL_SUPPLIERS_PREFIX}${orgId}`,
+        found ? existing.map((p) => (p.id === supplierId ? updated : p)) : [updated, ...existing]
+      );
+      return updated;
+    }
+
+    const { data, error } = await supabase
+      .from("suppliers")
+      .update(payload)
+      .eq("id", supplierId)
+      .eq("org_id", orgId)
+      .select("*")
+      .single();
+
+    if (error || !data) throw new Error(error?.message || "Failed to update supplier");
     return { ...(data as any), party_type: "supplier" };
   },
 
@@ -224,7 +393,13 @@ export const partiesService = {
     partyType?: PartyType,
     partyId?: string
   ): Promise<CreditTransactionRecord[]> {
-    if (!orgId || !isSupabaseConfigured) return [];
+    if (!orgId) return [];
+    if (!isSupabaseConfigured) {
+      const all = readLocalList<CreditTransactionRecord>(`${LOCAL_KHATA_PREFIX}${orgId}`);
+      return all.filter(
+        (t) => (!partyType || t.party_type === partyType) && (!partyId || t.party_id === partyId)
+      );
+    }
     let q = supabase
       .from("credit_transactions")
       .select("*")
@@ -236,17 +411,21 @@ export const partiesService = {
 
     const { data, error } = await q;
     if (error) throw new Error(error.message);
-    return (data || []) as CreditTransactionRecord[];
+    const rows = (data || []) as CreditTransactionRecord[];
+    if (!partyType && !partyId) {
+      writeLocalList(`${LOCAL_KHATA_PREFIX}${orgId}`, rows);
+    }
+    return rows;
   },
 
   async recordTransaction(
     orgId: string,
-    input: Omit<CreditTransactionRecord, "id" | "org_id" | "created_at">,
+    input: Omit<CreditTransactionRecord, "id" | "org_id" | "created_at"> & { created_at?: string },
     userId?: string
   ): Promise<CreditTransactionRecord> {
-    const { data, error } = await supabase
-      .from("credit_transactions")
-      .insert({
+    if (!isSupabaseConfigured) {
+      const localTxn: CreditTransactionRecord = {
+        id: `local-txn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         org_id: orgId,
         party_type: input.party_type,
         party_id: input.party_id,
@@ -256,8 +435,32 @@ export const partiesService = {
         description: input.description || "",
         reference_id: input.reference_id || "",
         reference_type: input.reference_type || "",
-        created_by: userId || null,
-      })
+        created_at: input.created_at || new Date().toISOString(),
+      };
+      const existing = readLocalList<CreditTransactionRecord>(`${LOCAL_KHATA_PREFIX}${orgId}`);
+      writeLocalList(`${LOCAL_KHATA_PREFIX}${orgId}`, [localTxn, ...existing]);
+      return localTxn;
+    }
+
+    const insertPayload: Record<string, unknown> = {
+      org_id: orgId,
+      party_type: input.party_type,
+      party_id: input.party_id,
+      type: input.type,
+      amount: Number(input.amount || 0),
+      payment_mode: input.payment_mode || "Cash",
+      description: input.description || "",
+      reference_id: input.reference_id || "",
+      reference_type: input.reference_type || "",
+      created_by: userId || null,
+    };
+    if (input.created_at) {
+      insertPayload.created_at = input.created_at;
+    }
+
+    const { data, error } = await supabase
+      .from("credit_transactions")
+      .insert(insertPayload)
       .select("*")
       .single();
 

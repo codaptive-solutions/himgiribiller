@@ -8,6 +8,7 @@ import { DocumentEditorModal } from "@/components/invoices/DocumentEditorModal";
 import { TaxInvoiceModal } from "@/components/invoices/TaxInvoiceModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { GstExportModal } from "@/components/reports/GstExportModal";
+import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import {
   downloadGstr1Json,
   downloadDocumentsExcel,
@@ -20,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download, FilePlus2, FileSpreadsheet, Layers, Pencil, Receipt, Trash2, Truck } from "lucide-react";
+import { ArrowUpDown, Download, FilePlus2, FileSpreadsheet, Layers, Pencil, Receipt, Trash2, Truck } from "lucide-react";
 
 const SALES_TABS: Array<{ value: DocumentType; label: string }> = [
   { value: "sales_invoice", label: "Sales Invoices" },
@@ -47,6 +48,7 @@ export default function Sales() {
   const [invoiceToDelete, setInvoiceToDelete] = useState<BusinessDocument | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState(false);
   const [gstModalOpen, setGstModalOpen] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const handleConfirmDeleteInvoice = async () => {
     if (!orgId || !invoiceToDelete) return;
@@ -109,6 +111,14 @@ export default function Sales() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setBulkModalOpen(true)}
+          >
+            <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+            Bulk Import / Export
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -394,6 +404,14 @@ export default function Sales() {
         defaultReportType="gstr1"
         defaultScope="outward"
         documents={docs}
+      />
+      <BulkImportExportModal
+        open={bulkModalOpen}
+        onOpenChange={setBulkModalOpen}
+        defaultEntityType={activeTab === "sales_invoice" ? "sales_invoices" : "other_documents"}
+        allowedEntities={["sales_invoices", "other_documents"]}
+        defaultOtherDocType={activeTab === "sales_invoice" ? "quotation" : activeTab}
+        onImportComplete={() => load()}
       />
     </div>
   );

@@ -354,6 +354,8 @@ export const documentsService = {
       skipInwardRequest?: boolean;
       isPrimarySeller?: boolean;
       catalogProducts?: Awaited<ReturnType<typeof productsService.list>>;
+      skipStockAdjustment?: boolean;
+      skipKhataEntry?: boolean;
     }
   ): Promise<BusinessDocument & { inwardRequestNumber?: string }> {
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -429,7 +431,7 @@ export const documentsService = {
         if (createdInward) {
           (savedRow as any).__inwardRequestNumber = createdInward.request_number;
         }
-      } else if (stockMultiplier !== 0) {
+      } else if (stockMultiplier !== 0 && !options?.skipStockAdjustment) {
         const physicalItems = doc.items.filter((it) => it.itemKind !== "service");
         for (const it of physicalItems) {
           if (it.productId && it.quantity > 0) {
@@ -452,6 +454,7 @@ export const documentsService = {
 
     // Record Khata ledger entry for unpaid/partial invoices
     if (
+      !options?.skipKhataEntry &&
       doc.partyId &&
       doc.balanceDue > 0 &&
       (doc.docType === "sales_invoice" || doc.docType === "purchase_invoice")
@@ -493,6 +496,8 @@ export const documentsService = {
       previousDocument?: BusinessDocument | null;
       catalogProducts?: Awaited<ReturnType<typeof productsService.list>>;
       isPrimarySeller?: boolean;
+      skipStockAdjustment?: boolean;
+      skipKhataEntry?: boolean;
     }
   ): Promise<BusinessDocument> {
     if (!orgId || !id) {
@@ -567,7 +572,7 @@ export const documentsService = {
 
     // Reconcile net stock changes against the previous version unless deferred to an inward request
     const stockMultiplier = getStockDirectionMultiplier(doc.docType);
-    if (stockMultiplier !== 0) {
+    if (stockMultiplier !== 0 && !options?.skipStockAdjustment) {
       let hasInwardRequest = false;
       if (doc.docType === "purchase_invoice") {
         const { data: inwardRow } = await supabase
@@ -640,7 +645,7 @@ export const documentsService = {
     }
 
     // Reconcile Khata credit transaction for this invoice
-    if (doc.docType === "sales_invoice" || doc.docType === "purchase_invoice") {
+    if (!options?.skipKhataEntry && (doc.docType === "sales_invoice" || doc.docType === "purchase_invoice")) {
       try {
         await supabase
           .from("credit_transactions")

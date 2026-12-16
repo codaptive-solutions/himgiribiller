@@ -144,6 +144,18 @@ export const productsService = {
       is_active: true,
     };
 
+    if (!isSupabaseConfigured) {
+      const localProd: ProductRecord = {
+        ...payload,
+        id: `local-prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        created_at: new Date().toISOString(),
+      };
+      const existing = getLocalCachedProducts(orgId);
+      setLocalCachedProducts(orgId, [localProd, ...existing]);
+      notifyStockUpdated(orgId);
+      return localProd;
+    }
+
     const { data, error } = await supabase
       .from("products")
       .insert(payload)
@@ -161,6 +173,38 @@ export const productsService = {
   },
 
   async update(orgId: string, id: string, patch: Partial<ProductRecord>): Promise<ProductRecord> {
+    if (!isSupabaseConfigured || id.startsWith("local-prod-")) {
+      const existing = getLocalCachedProducts(orgId);
+      const found = existing.find((p) => p.id === id);
+      const updated: ProductRecord = {
+        ...(found || {
+          id,
+          org_id: orgId,
+          name: patch.name || "Product",
+          sku: "",
+          barcode: "",
+          hsn_code: "76169990",
+          category: "General",
+          material: "",
+          unit: "PCS",
+          purchase_price: 0,
+          selling_price: 0,
+          mrp: 0,
+          gst_rate: 18,
+          stock_quantity: 0,
+          low_stock_alert: 5,
+          is_active: true,
+        }),
+        ...patch,
+      };
+      setLocalCachedProducts(
+        orgId,
+        found ? existing.map((p) => (p.id === id ? updated : p)) : [updated, ...existing]
+      );
+      notifyStockUpdated(orgId);
+      return updated;
+    }
+
     const { data, error } = await supabase
       .from("products")
       .update({ ...patch, updated_at: new Date().toISOString() })
@@ -171,6 +215,13 @@ export const productsService = {
 
     if (error || !data) {
       throw new Error(error?.message || "Failed to update product");
+    }
+    const existing = getLocalCachedProducts(orgId);
+    if (existing.some((p) => p.id === id)) {
+      setLocalCachedProducts(
+        orgId,
+        existing.map((p) => (p.id === id ? (data as ProductRecord) : p))
+      );
     }
     notifyStockUpdated(orgId);
     return data as ProductRecord;
@@ -206,6 +257,19 @@ export const productsService = {
   },
 
   async adjustStock(orgId: string, productId: string, delta: number): Promise<number> {
+    if (!isSupabaseConfigured || productId.startsWith("local-prod-")) {
+      const existing = getLocalCachedProducts(orgId);
+      let nextVal = 0;
+      const updated = existing.map((p) => {
+        if (p.id !== productId) return p;
+        nextVal = Math.max(0, Number(p.stock_quantity || 0) + Number(delta || 0));
+        return { ...p, stock_quantity: nextVal };
+      });
+      setLocalCachedProducts(orgId, updated);
+      notifyStockUpdated(orgId);
+      return nextVal;
+    }
+
     const { data, error } = await supabase.rpc("adjust_product_stock", {
       p_org_id: orgId,
       p_product_id: productId,

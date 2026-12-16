@@ -23,6 +23,7 @@ import { canManageOrgUsers } from "@/types/users";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
+  ArrowUpDown,
   Bell,
   Building2,
   ChevronDown,
@@ -132,6 +133,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     { to: "/parties", label: "Parties & Khata", shortLabel: "Parties", icon: Users },
     { to: "/eway-bill", label: "e-Way Bills", shortLabel: "E-Way", icon: Truck },
     { to: "/gst-reports", label: "GST Reports", shortLabel: "Reports", icon: Layers },
+    { to: "/import-export", label: "Bulk Import / Export", shortLabel: "Bulk", icon: ArrowUpDown },
     ...(isAdminOrManager || !userRole
       ? [{ to: "/users", label: "Users & Access", shortLabel: "Users", icon: UserCog }]
       : []),

@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { inwardRequestsService } from "@/services/inwardRequestsService";
 import { PRODUCT_ITEM_KIND_LABELS } from "@/services/productsService";
 import { CreateInwardRequestModal } from "@/components/inward/CreateInwardRequestModal";
+import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import type {
   InwardRequestDestination,
@@ -33,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
+  ArrowUpDown,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -76,6 +78,7 @@ export default function InwardRequests() {
 
   const [deleteTarget, setDeleteTarget] = useState<InwardRequestRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const load = () => {
     if (!orgId) return;
@@ -219,10 +222,16 @@ export default function InwardRequests() {
             warehouse &amp; Biller stock.
           </p>
         </div>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <PackagePlus className="w-3.5 h-3.5" />
-          New Inward Request
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setBulkModalOpen(true)}>
+            <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+            Bulk Export
+          </Button>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <PackagePlus className="w-3.5 h-3.5" />
+            New Inward Request
+          </Button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -549,6 +558,13 @@ export default function InwardRequests() {
         description={`Delete ${deleteTarget?.request_number || "this request"}? Already-posted stock will not be reversed.`}
         deleting={deleting}
         onConfirm={handleConfirmDelete}
+      />
+
+      <BulkImportExportModal
+        open={bulkModalOpen}
+        onOpenChange={setBulkModalOpen}
+        defaultEntityType="inward_requests"
+        allowedEntities={["inward_requests"]}
       />
     </div>
   );
