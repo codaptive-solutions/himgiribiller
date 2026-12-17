@@ -9,19 +9,19 @@ import {
   type InvoiceQuickSettingsValue,
 } from "@/hooks/useStoreSettings";
 import { CreateNewPartyModal } from "@/components/parties/CreateNewPartyModal";
+import {
+  CustomerRateActionButtons,
+  CustomerRateBadges,
+  CustomerRateDialogs,
+} from "@/components/parties/CustomerRateControls";
 import { PartySettingsModal } from "@/components/parties/PartySettingsModal";
 import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
 import { DeleteConfirmDialog } from "@/components/common/DeleteConfirmDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { ArrowUpDown, BookOpen, Droplets, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpDown, BookOpen, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
 
 export default function Parties() {
   const { org, orgId, isPrimarySeller } = useOrganization();
@@ -41,11 +41,7 @@ export default function Parties() {
   const [syncingRates, setSyncingRates] = useState(false);
 
   const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
-  const [editStepRate, setEditStepRate] = useState("");
-  const [savingRate, setSavingRate] = useState(false);
   const [litreRateEditParty, setLitreRateEditParty] = useState<PartyRecord | null>(null);
-  const [editLitreRate, setEditLitreRate] = useState("");
-  const [savingLitreRate, setSavingLitreRate] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const load = () => {
@@ -110,61 +106,19 @@ export default function Parties() {
     }
   };
 
-  const openEditRateModal = (party: PartyRecord) => {
-    setRateEditParty(party);
-    setEditStepRate(party.step_rate && party.step_rate > 0 ? String(party.step_rate) : "");
-  };
-
-  const handleSaveEditedRate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!orgId || !rateEditParty) return;
-    setSavingRate(true);
-    try {
-      await partiesService.updateCustomer(orgId, rateEditParty.id, {
-        step_rate: Number(editStepRate || 0),
-        step_rate_source: "manual",
-      });
-      toast.success(`Updated step rate for ${rateEditParty.name}`);
-      setRateEditParty(null);
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update step rate");
-    } finally {
-      setSavingRate(false);
-    }
-  };
-
-  const openEditLitreRateModal = (party: PartyRecord) => {
-    setLitreRateEditParty(party);
-    setEditLitreRate(party.litre_rate && party.litre_rate > 0 ? String(party.litre_rate) : "");
-  };
-
-  const handleSaveEditedLitreRate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!orgId || !litreRateEditParty || !isPrimarySeller) return;
-    setSavingLitreRate(true);
-    try {
-      await partiesService.updateCustomer(orgId, litreRateEditParty.id, {
-        litre_rate: Number(editLitreRate || 0),
-        litre_rate_source: "manual",
-      });
-      toast.success(`Updated tank per-litre rate for ${litreRateEditParty.name}`);
-      setLitreRateEditParty(null);
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update tank per-litre rate");
-    } finally {
-      setSavingLitreRate(false);
-    }
-  };
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-black">Parties, Partner Step Rates &amp; Udhar Khata</h1>
+          <h1 className="text-xl font-black">
+            {isPrimarySeller
+              ? "Parties, Partner Step & Litre Rates & Udhar Khata"
+              : "Parties, Partner Step Rates & Udhar Khata"}
+          </h1>
           <p className="text-xs text-muted-foreground">
-            Manage B2B buyers, per-user ₹/step pricing, suppliers, GSTINs, and Khata statements.
+            {isPrimarySeller
+              ? "Manage B2B buyers, per-user ₹/step & tank ₹/litre pricing, suppliers, GSTINs, and Khata statements."
+              : "Manage B2B buyers, per-user ₹/step pricing, suppliers, GSTINs, and Khata statements."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -223,20 +177,7 @@ export default function Parties() {
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-bold text-sm truncate">{p.name}</p>
-                    {p.party_type === "customer" && Number(p.step_rate || 0) > 0 && (
-                      <Badge variant="secondary" className="font-mono text-[10px] gap-1">
-                        <Layers className="w-3 h-3 text-primary" />
-                        {formatINR(Number(p.step_rate))}/step
-                        {p.step_rate_source === "mart_sync" ? " • Mart" : " • Custom"}
-                      </Badge>
-                    )}
-                    {isPrimarySeller && p.party_type === "customer" && Number(p.litre_rate || 0) > 0 && (
-                      <Badge variant="secondary" className="font-mono text-[10px] gap-1">
-                        <Droplets className="w-3 h-3 text-primary" />
-                        {formatINR(Number(p.litre_rate))}/L
-                        {p.litre_rate_source === "mart_sync" ? " • Mart" : " • Custom"}
-                      </Badge>
-                    )}
+                    <CustomerRateBadges party={p} isPrimarySeller={isPrimarySeller} />
                   </div>
                   <p className="text-muted-foreground truncate">
                     {p.phone || "No phone"} • GSTIN: {p.gstin || "Unregistered"}
@@ -255,28 +196,12 @@ export default function Parties() {
                     <Pencil className="w-3.5 h-3.5" />
                     Edit
                   </Button>
-                  {p.party_type === "customer" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-xs"
-                      onClick={() => openEditRateModal(p)}
-                    >
-                      <Pencil className="w-3.5 h-3.5 text-primary" />
-                      {Number(p.step_rate || 0) > 0 ? "Edit Step Rate" : "Set Step Rate"}
-                    </Button>
-                  )}
-                  {isPrimarySeller && p.party_type === "customer" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-xs"
-                      onClick={() => openEditLitreRateModal(p)}
-                    >
-                      <Droplets className="w-3.5 h-3.5 text-primary" />
-                      {Number(p.litre_rate || 0) > 0 ? "Edit Litre Rate" : "Set Litre Rate"}
-                    </Button>
-                  )}
+                  <CustomerRateActionButtons
+                    party={p}
+                    isPrimarySeller={isPrimarySeller}
+                    onEditStepRate={setRateEditParty}
+                    onEditLitreRate={setLitreRateEditParty}
+                  />
                   <Button asChild size="sm" variant="outline" className="w-full sm:w-auto shrink-0">
                     <Link to={`/parties/${p.party_type}/${p.id}`}>
                       <BookOpen className="w-3.5 h-3.5 text-primary" />
@@ -335,87 +260,15 @@ export default function Parties() {
         onConfirm={handleConfirmDeleteParty}
       />
 
-      <Dialog open={Boolean(rateEditParty)} onOpenChange={(v) => !v && setRateEditParty(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Per-Step Rate — {rateEditParty?.name}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveEditedRate} className="space-y-4 text-xs">
-            <div className="space-y-1.5">
-              <Label>Negotiated Price Per Step (₹)</Label>
-              <Input
-                type="number"
-                min="0"
-                step="1"
-                value={editStepRate}
-                onChange={(e) => setEditStepRate(e.target.value)}
-                placeholder="e.g. 500"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Used automatically on Sales Invoices &amp; Quotations (Ladder Steps × ₹/Step).
-              </p>
-            </div>
-            {Number(editStepRate || 0) > 0 && (
-              <div className="p-3 rounded-xl bg-muted/40 border border-border grid grid-cols-2 gap-2 font-mono text-[11px]">
-                <div>4-Step: {formatINR(4 * Number(editStepRate))}</div>
-                <div>5-Step: {formatINR(5 * Number(editStepRate))}</div>
-                <div>6-Step: {formatINR(6 * Number(editStepRate))}</div>
-                <div>7-Step: {formatINR(7 * Number(editStepRate))}</div>
-              </div>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setRateEditParty(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={savingRate}>
-                {savingRate ? "Saving..." : "Save Step Rate"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {isPrimarySeller && (
-        <Dialog open={Boolean(litreRateEditParty)} onOpenChange={(v) => !v && setLitreRateEditParty(null)}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Per-Litre Rate (Tanks) — {litreRateEditParty?.name}</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleSaveEditedLitreRate} className="space-y-4 text-xs">
-              <div className="space-y-1.5">
-                <Label>Negotiated Price Per Litre (₹)</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editLitreRate}
-                  onChange={(e) => setEditLitreRate(e.target.value)}
-                  placeholder="e.g. 4.50"
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  Used automatically on Himgiri Sales Invoices &amp; Quotations (Tank Litres × ₹/Litre).
-                </p>
-              </div>
-              {Number(editLitreRate || 0) > 0 && (
-                <div className="p-3 rounded-xl bg-muted/40 border border-border grid grid-cols-2 gap-2 font-mono text-[11px]">
-                  <div>500L Tank: {formatINR(500 * Number(editLitreRate))}</div>
-                  <div>750L Tank: {formatINR(750 * Number(editLitreRate))}</div>
-                  <div>1000L Tank: {formatINR(1000 * Number(editLitreRate))}</div>
-                  <div>2000L Tank: {formatINR(2000 * Number(editLitreRate))}</div>
-                </div>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setLitreRateEditParty(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={savingLitreRate}>
-                  {savingLitreRate ? "Saving..." : "Save Litre Rate"}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-      )}
+      <CustomerRateDialogs
+        orgId={orgId}
+        isPrimarySeller={isPrimarySeller}
+        stepParty={rateEditParty}
+        litreParty={litreRateEditParty}
+        onCloseStep={() => setRateEditParty(null)}
+        onCloseLitre={() => setLitreRateEditParty(null)}
+        onSaved={() => load()}
+      />
 
       <BulkImportExportModal
         open={bulkModalOpen}

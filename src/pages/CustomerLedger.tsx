@@ -11,6 +11,11 @@ import {
 import { reconcilePartyLedger } from "@/utils/ledgerReconciliation";
 import { downloadBulkExport } from "@/utils/bulkImportExport";
 import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
+import {
+  CustomerRateActionButtons,
+  CustomerRateBadges,
+  CustomerRateDialogs,
+} from "@/components/parties/CustomerRateControls";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +29,7 @@ export default function CustomerLedger() {
     partyType: PartyType;
     partyId: string;
   }>();
-  const { orgId } = useOrganization();
+  const { orgId, isPrimarySeller } = useOrganization();
   const { user } = useAuth();
   const [party, setParty] = useState<PartyRecord | null>(null);
   const [txns, setTxns] = useState<CreditTransactionRecord[]>([]);
@@ -32,6 +37,8 @@ export default function CustomerLedger() {
   const [mode, setMode] = useState("");
   const [note, setNote] = useState("");
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
+  const [litreRateEditParty, setLitreRateEditParty] = useState<PartyRecord | null>(null);
 
   const load = async () => {
     if (!orgId || !partyId) return;
@@ -116,7 +123,10 @@ export default function CustomerLedger() {
             </Link>
           </Button>
           <div>
-            <h1 className="text-xl font-black">{party?.name || "Khata Statement"}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-black">{party?.name || "Khata Statement"}</h1>
+              {party && <CustomerRateBadges party={party} isPrimarySeller={isPrimarySeller} />}
+            </div>
             <p className="text-xs text-muted-foreground">
               {party?.gstin ? `GSTIN: ${party.gstin} • ` : ""}
               Closing Balance:{" "}
@@ -127,6 +137,14 @@ export default function CustomerLedger() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {party && (
+            <CustomerRateActionButtons
+              party={party}
+              isPrimarySeller={isPrimarySeller}
+              onEditStepRate={setRateEditParty}
+              onEditLitreRate={setLitreRateEditParty}
+            />
+          )}
           <Button variant="outline" size="sm" onClick={() => handleExportPartyStatement("xlsx")} disabled={!party}>
             <Download className="w-3.5 h-3.5" />
             Export Excel
@@ -215,6 +233,18 @@ export default function CustomerLedger() {
           </div>
         </CardContent>
       </Card>
+
+      <CustomerRateDialogs
+        orgId={orgId}
+        isPrimarySeller={isPrimarySeller}
+        stepParty={rateEditParty}
+        litreParty={litreRateEditParty}
+        onCloseStep={() => setRateEditParty(null)}
+        onCloseLitre={() => setLitreRateEditParty(null)}
+        onSaved={() => {
+          load();
+        }}
+      />
 
       <BulkImportExportModal
         open={bulkModalOpen}
