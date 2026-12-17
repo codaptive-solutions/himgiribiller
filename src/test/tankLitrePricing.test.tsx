@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Parties from "@/pages/Parties";
+import CustomerLedger from "@/pages/CustomerLedger";
 import Items from "@/pages/Items";
 import CreateSalesInvoice from "@/pages/CreateSalesInvoice";
 import { SalesInvoicePreview } from "@/components/invoices/SalesInvoicePreview";
@@ -195,6 +196,7 @@ vi.mock("@/services/partiesService", async () => {
       ...actual.partiesService,
       listCustomers: spyListCustomers,
       listSuppliers: vi.fn().mockResolvedValue([]),
+      listTransactions: vi.fn().mockResolvedValue([]),
       updateCustomer: spyUpdateCustomer,
     },
   };
@@ -277,6 +279,30 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     });
 
     view.unmount();
+
+    // Unset customer shows both "Set Step Rate" and "Set Litre Rate" side by side for Himgiri
+    spyListCustomers.mockResolvedValueOnce([
+      { ...sampleCustomer, step_rate: 0, litre_rate: 0 },
+    ]);
+    const unsetView = renderWithProviders(<Parties />);
+    expect(await screen.findByRole("button", { name: /^set step rate$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^set litre rate$/i })).toBeInTheDocument();
+    unsetView.unmount();
+
+    // Customer Khata Ledger page also renders Set/Edit Litre Rate alongside Set/Edit Step Rate for Himgiri
+    const qcLedger = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ledgerView = render(
+      <QueryClientProvider client={qcLedger}>
+        <MemoryRouter initialEntries={["/parties/customer/cust-tank-1"]}>
+          <Routes>
+            <Route path="/parties/:partyType/:partyId" element={<CustomerLedger />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByRole("button", { name: /edit step rate/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit litre rate/i })).toBeInTheDocument();
+    ledgerView.unmount();
 
     // Non-Himgiri store must NOT see tank per-litre badges or Set/Edit Litre Rate actions
     orgState.isPrimarySeller = false;
