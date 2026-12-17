@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
 import { documentsService } from "@/services/documentsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
+import { partyPricesService } from "@/services/partyPricesService";
 import {
   productsService,
   resolveProductItemKind,
@@ -93,6 +94,7 @@ import {
   Info,
   Keyboard,
   Layers,
+  Package,
   Paintbrush,
   Pencil,
   Percent,
@@ -141,7 +143,7 @@ interface DraftInvoiceLine {
   stepRate?: number | null;
   litres?: number | null;
   litreRate?: number | null;
-  pricingMode?: "manual" | "step_rate" | "litre_rate";
+  pricingMode?: "manual" | "step_rate" | "litre_rate" | "party_price";
   quantity: number;
   unit: string;
   rate: number;
@@ -339,6 +341,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
 
   // Party / Bill To state
   const [parties, setParties] = useState<PartyRecord[]>([]);
+  const [partyPricesMatrix, setPartyPricesMatrix] = useState<
+    Record<string, Record<string, number>>
+  >({});
   const [selectedParty, setSelectedParty] = useState<PartyRecord | null>(null);
   const [customerStepRateOverride, setCustomerStepRateOverride] = useState<number | null>(null);
   const [customerLitreRateOverride, setCustomerLitreRateOverride] = useState<number | null>(null);
@@ -500,9 +505,21 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         .then(setProducts)
         .catch(() => {});
     };
+    const loadPartyPrices = () => {
+      if (isPurchase) return;
+      partyPricesService
+        .listForOrg(orgId)
+        .then((rows) => setPartyPricesMatrix(partyPricesService.buildPartyPriceMatrix(rows)))
+        .catch(() => {});
+    };
     loadProducts();
+    loadPartyPrices();
     window.addEventListener("himgiri_stock_updated", loadProducts);
-    return () => window.removeEventListener("himgiri_stock_updated", loadProducts);
+    window.addEventListener("himgiri_party_prices_changed", loadPartyPrices);
+    return () => {
+      window.removeEventListener("himgiri_stock_updated", loadProducts);
+      window.removeEventListener("himgiri_party_prices_changed", loadPartyPrices);
+    };
   }, [orgId, isPurchase, isEditingDocument]);
 
   // Load existing document when editing
@@ -1018,6 +1035,13 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     isPurchase || !isPrimarySeller
       ? 0
       : Math.max(0, Number(customerLitreRateOverride ?? selectedParty?.litre_rate ?? 0));
+  const useSelectedPartyCustomInventory = Boolean(
+    !isPurchase && selectedParty?.custom_inventory_enabled && selectedParty?.id
+  );
+  const selectedPartyCustomPrices =
+    useSelectedPartyCustomInventory && selectedParty
+      ? partyPricesMatrix[selectedParty.id] || {}
+      : {};
 
   const previewLines = useMemo<PreviewInvoiceLine[]>(() => {
     const productById = new Map(products.map((p) => [p.id, p]));
@@ -1117,7 +1141,10 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     };
   }, [selectedQrPayload.uri]);
 
-  const handleSelectInvoiceParty = (party: PartyRecord) => {
+  const handleSelectInvoiceParty = (
+    party: PartyRecord,
+    matrixOverride?: Record<string, Record<string, number>>
+  ) => {
     setSelectedParty(party);
     setCustomerStepRateOverride(null);
     setCustomerLitreRateOverride(null);
@@ -1126,6 +1153,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       const nextStepRate = Math.max(0, Number(party.step_rate || 0));
       const nextLitreRate = isPrimarySeller ? Math.max(0, Number(party.litre_rate || 0)) : 0;
       const nextTiers = party.apply_volume_tier_discount !== false;
+      const nextCustomInv = Boolean(party.custom_inventory_enabled);
+      const sourceMatrix = matrixOverride || partyPricesMatrix;
+      const nextPartyPrices = nextCustomInv ? sourceMatrix[party.id] || {} : {};
       setInvoiceLines((prev) =>
         prev.length > 0
           ? recalculateLinesForCustomerStepRate({
@@ -1136,6 +1166,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               applyVolumeTiers: nextTiers,
               isPurchase: false,
               isHimgiriStore: isPrimarySeller,
+              usePartyCustomPrices: nextCustomInv,
+              partyProductPrices: nextPartyPrices,
             }).lines
           : prev
       );
@@ -1156,6 +1188,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               applyVolumeTiers: selectedParty?.apply_volume_tier_discount !== false,
               isPurchase: false,
               isHimgiriStore: isPrimarySeller,
+              usePartyCustomPrices: useSelectedPartyCustomInventory,
+              partyProductPrices: selectedPartyCustomPrices,
             }).lines
           : prev
       );
@@ -1177,6 +1211,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               applyVolumeTiers: selectedParty?.apply_volume_tier_discount !== false,
               isPurchase: false,
               isHimgiriStore: isPrimarySeller,
+              usePartyCustomPrices: useSelectedPartyCustomInventory,
+              partyProductPrices: selectedPartyCustomPrices,
             }).lines
           : prev
       );
@@ -1904,7 +1940,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
 
                           {!isPurchase &&
                             (effectiveCustomerStepRate > 0 ||
-                              (isPrimarySeller && effectiveCustomerLitreRate > 0)) && (
+                              (isPrimarySeller && effectiveCustomerLitreRate > 0) ||
+                              useSelectedPartyCustomInventory) && (
                               <div className="flex flex-wrap gap-1.5 pt-1">
                                 {effectiveCustomerStepRate > 0 && (
                                   <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-mono">
@@ -1916,6 +1953,12 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                                   <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-mono text-primary">
                                     <Droplets className="w-3 h-3" />
                                     {formatINR(effectiveCustomerLitreRate)}/L
+                                  </span>
+                                )}
+                                {useSelectedPartyCustomInventory && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-mono text-primary">
+                                    <Package className="w-3 h-3" />
+                                    Custom Inventory
                                   </span>
                                 )}
                               </div>
@@ -2574,7 +2617,11 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                               }
                               className="h-7 text-xs font-mono text-right"
                             />
-                            {line.pricingMode === "step_rate" && line.steps && line.stepRate ? (
+                            {line.pricingMode === "party_price" ? (
+                              <p className="text-[10px] text-primary font-mono text-right mt-0.5">
+                                Party Price
+                              </p>
+                            ) : line.pricingMode === "step_rate" && line.steps && line.stepRate ? (
                               <p className="text-[10px] text-primary font-mono text-right mt-0.5">
                                 {line.steps}×₹{line.stepRate}/step
                               </p>
@@ -3489,9 +3536,19 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         onOpenPartySettings={() => {
           setPartySettingsOpen(true);
         }}
-        onCreated={(created, extras) => {
+        onCreated={async (created, extras) => {
           setParties((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
-          handleSelectInvoiceParty(created);
+          let latestMatrix = partyPricesMatrix;
+          if (orgId && !isPurchase) {
+            try {
+              const rows = await partyPricesService.listForOrg(orgId);
+              latestMatrix = partyPricesService.buildPartyPriceMatrix(rows);
+              setPartyPricesMatrix(latestMatrix);
+            } catch {
+              // ignore fetch failure and keep existing matrix
+            }
+          }
+          handleSelectInvoiceParty(created, latestMatrix);
           setEditingParty(null);
           if (extras?.customValues) {
             setPartyCustomValues(extras.customValues);
@@ -3535,6 +3592,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         customerStepRate={effectiveCustomerStepRate}
         customerLitreRate={effectiveCustomerLitreRate}
         isHimgiriStore={isPrimarySeller}
+        usePartyCustomInventory={useSelectedPartyCustomInventory}
+        partyProductPrices={selectedPartyCustomPrices}
         itemCustomFields={itemTableDetails.itemCustomFields || []}
         onOpenItemSettings={() => setItemSettingsOpen(true)}
         onAddToBill={handleAddBillItems}

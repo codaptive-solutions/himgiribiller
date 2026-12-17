@@ -16,6 +16,7 @@ import { useOrganization } from "@/hooks/useOrganization";
 import { useAuth } from "@/contexts/AuthContext";
 import { productsService, resolveProductItemKind, type ProductRecord } from "@/services/productsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
+import { partyPricesService } from "@/services/partyPricesService";
 import { documentsService } from "@/services/documentsService";
 import { networkInvoicingService } from "@/services/networkInvoicingService";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
@@ -64,7 +65,7 @@ interface DraftLine {
   stepRate?: number | null;
   litres?: number | null;
   litreRate?: number | null;
-  pricingMode?: "manual" | "step_rate" | "litre_rate";
+  pricingMode?: "manual" | "step_rate" | "litre_rate" | "party_price";
   quantity: number;
   unit: string;
   rate: number;
@@ -116,6 +117,7 @@ export function DocumentEditorModal({
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [parties, setParties] = useState<PartyRecord[]>([]);
+  const [partyPricesMatrix, setPartyPricesMatrix] = useState<Record<string, Record<string, number>>>({});
   const [lines, setLines] = useState<DraftLine[]>([
     { productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 },
   ]);
@@ -217,6 +219,12 @@ export function DocumentEditorModal({
     (isPurchase ? partiesService.listSuppliers(orgId) : partiesService.listCustomers(orgId))
       .then(setParties)
       .catch(() => {});
+    if (!isPurchase) {
+      partyPricesService
+        .listForOrg(orgId)
+        .then((rows) => setPartyPricesMatrix(partyPricesService.buildPartyPriceMatrix(rows)))
+        .catch(() => {});
+    }
   }, [open, orgId, docType]);
 
   // Live B2B Network Partner discovery by GSTIN / Phone / Name
@@ -286,6 +294,8 @@ export function DocumentEditorModal({
         const nextRate = Math.max(0, Number(p.step_rate || 0));
         const nextLitreRate = isPrimarySeller ? Math.max(0, Number(p.litre_rate || 0)) : 0;
         const nextTiers = p.apply_volume_tier_discount !== false;
+        const nextCustomInv = Boolean(p.custom_inventory_enabled);
+        const nextPartyPrices = nextCustomInv ? (partyPricesMatrix[p.id] || {}) : {};
         setCustomerStepRate(nextRate);
         setCustomerLitreRate(nextLitreRate);
         setApplyVolumeTiers(nextTiers);
@@ -298,11 +308,20 @@ export function DocumentEditorModal({
             applyVolumeTiers: nextTiers,
             isPurchase: false,
             isHimgiriStore: isPrimarySeller,
+            usePartyCustomPrices: nextCustomInv,
+            partyProductPrices: nextPartyPrices,
           }).lines
         );
       }
     }
   };
+
+  const activePartyRecord = parties.find((x) => x.id === partyId);
+  const useActivePartyCustomPrices = Boolean(
+    !isPurchaseDoc && activePartyRecord?.custom_inventory_enabled
+  );
+  const activePartyCustomPrices =
+    useActivePartyCustomPrices && partyId ? (partyPricesMatrix[partyId] || {}) : {};
 
   const handleStepRateOverride = (nextRateValue: number) => {
     const safeRate = Math.max(0, Number.isFinite(nextRateValue) ? nextRateValue : 0);
@@ -316,6 +335,8 @@ export function DocumentEditorModal({
         applyVolumeTiers,
         isPurchase: isPurchaseDoc,
         isHimgiriStore: isPrimarySeller,
+        usePartyCustomPrices: useActivePartyCustomPrices,
+        partyProductPrices: activePartyCustomPrices,
       }).lines
     );
   };
@@ -333,6 +354,8 @@ export function DocumentEditorModal({
         applyVolumeTiers,
         isPurchase: isPurchaseDoc,
         isHimgiriStore: isPrimarySeller,
+        usePartyCustomPrices: useActivePartyCustomPrices,
+        partyProductPrices: activePartyCustomPrices,
       }).lines
     );
   };
@@ -348,6 +371,8 @@ export function DocumentEditorModal({
         applyVolumeTiers: checked,
         isPurchase: isPurchaseDoc,
         isHimgiriStore: isPrimarySeller,
+        usePartyCustomPrices: useActivePartyCustomPrices,
+        partyProductPrices: activePartyCustomPrices,
       }).lines
     );
   };
@@ -366,8 +391,16 @@ export function DocumentEditorModal({
       ? resolveTankLitres(prod.name, prod.litres, undefined, prod.category, itemKind)
       : null;
     const steps = isTank ? null : resolveStepsCount(prod.name, prod.steps);
+    const hasCustomPartyPrice =
+      useActivePartyCustomPrices &&
+      Object.prototype.hasOwnProperty.call(activePartyCustomPrices, prod.id);
     const resolved = isPurchaseDoc
       ? { rate: prod.purchase_price, pricingMode: "manual" as const }
+      : hasCustomPartyPrice
+      ? {
+          rate: Math.round(Number(activePartyCustomPrices[prod.id]) * 100) / 100,
+          pricingMode: "party_price" as const,
+        }
       : isPrimarySeller && isTank
       ? resolveTankUnitRate({
           litres,
@@ -403,7 +436,12 @@ export function DocumentEditorModal({
           : l
       );
 
-      if (!isPurchaseDoc && (customerStepRate > 0 || (isPrimarySeller && customerLitreRate > 0))) {
+      if (
+        !isPurchaseDoc &&
+        (useActivePartyCustomPrices ||
+          customerStepRate > 0 ||
+          (isPrimarySeller && customerLitreRate > 0))
+      ) {
         return recalculateLinesForCustomerStepRate({
           lines: updated,
           products,
@@ -412,6 +450,8 @@ export function DocumentEditorModal({
           applyVolumeTiers,
           isPurchase: false,
           isHimgiriStore: isPrimarySeller,
+          usePartyCustomPrices: useActivePartyCustomPrices,
+          partyProductPrices: activePartyCustomPrices,
         }).lines;
       }
       return updated;
@@ -876,7 +916,11 @@ export function DocumentEditorModal({
                 <div className="col-span-1 sm:col-span-2 space-y-1">
                   <Label>
                     Rate (₹)
-                    {line.pricingMode === "step_rate" && line.steps && line.stepRate ? (
+                      {line.pricingMode === "party_price" ? (
+                      <span className="ml-1 text-[10px] font-normal text-primary">
+                        (Party Price)
+                      </span>
+                    ) : line.pricingMode === "step_rate" && line.steps && line.stepRate ? (
                       <span className="ml-1 text-[10px] font-normal text-primary">
                         ({line.steps}×₹{line.stepRate})
                       </span>

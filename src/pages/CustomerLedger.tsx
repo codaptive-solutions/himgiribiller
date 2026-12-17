@@ -15,6 +15,7 @@ import {
   CustomerRateActionButtons,
   CustomerRateBadges,
   CustomerRateDialogs,
+  toggleCustomerCustomInventory,
 } from "@/components/parties/CustomerRateControls";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,20 @@ export default function CustomerLedger() {
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
   const [litreRateEditParty, setLitreRateEditParty] = useState<PartyRecord | null>(null);
+  const [customInvParty, setCustomInvParty] = useState<PartyRecord | null>(null);
+  const [togglingCustomInv, setTogglingCustomInv] = useState(false);
+
+  const handleToggleCustomInventory = async (target: PartyRecord) => {
+    setTogglingCustomInv(true);
+    try {
+      const updated = await toggleCustomerCustomInventory(orgId, target);
+      if (updated) setParty(updated);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update custom inventory toggle");
+    } finally {
+      setTogglingCustomInv(false);
+    }
+  };
 
   const load = async () => {
     if (!orgId || !partyId) return;
@@ -141,8 +156,11 @@ export default function CustomerLedger() {
             <CustomerRateActionButtons
               party={party}
               isPrimarySeller={isPrimarySeller}
+              togglingCustomInventory={togglingCustomInv}
               onEditStepRate={setRateEditParty}
               onEditLitreRate={setLitreRateEditParty}
+              onToggleCustomInventory={handleToggleCustomInventory}
+              onManageCustomInventory={setCustomInvParty}
             />
           )}
           <Button variant="outline" size="sm" onClick={() => handleExportPartyStatement("xlsx")} disabled={!party}>
@@ -239,8 +257,10 @@ export default function CustomerLedger() {
         isPrimarySeller={isPrimarySeller}
         stepParty={rateEditParty}
         litreParty={litreRateEditParty}
+        customInventoryParty={customInvParty}
         onCloseStep={() => setRateEditParty(null)}
         onCloseLitre={() => setLitreRateEditParty(null)}
+        onCloseCustomInventory={() => setCustomInvParty(null)}
         onSaved={() => {
           load();
         }}

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -18,6 +19,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { partiesService, type PartyRecord, type PartyType } from "@/services/partiesService";
+import { productsService, type ProductRecord } from "@/services/productsService";
+import { partyPricesService } from "@/services/partyPricesService";
+import { PartyProductPricesEditor } from "@/components/parties/PartyProductPricesEditor";
 import { useOrganization } from "@/hooks/useOrganization";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import { UnsavedChangesDialog } from "@/components/common/UnsavedChangesDialog";
@@ -44,6 +48,7 @@ import {
   ExternalLink,
   Info,
   Loader2,
+  Package,
   Plus,
   Search,
   SquarePen,
@@ -56,6 +61,7 @@ export type PartySectionTab =
   | "basic"
   | "address"
   | "credit"
+  | "custom_inventory"
   | "contact"
   | "bank"
   | "custom";
@@ -149,6 +155,7 @@ const ADVANCE_TABS: Array<{
   icon: typeof CreditCard;
 }> = [
   { id: "credit", label: "Credit Settings", icon: CreditCard },
+  { id: "custom_inventory", label: "Custom Inventory", icon: Package },
   { id: "contact", label: "Contact Person Details", icon: Contact },
   { id: "bank", label: "Party Bank Account", icon: Building2 },
   { id: "custom", label: "Custom Fields", icon: TableProperties },
@@ -228,6 +235,11 @@ export function CreateNewPartyModal({
   const [creditLimit, setCreditLimit] = useState("0");
   const [stepRateInput, setStepRateInput] = useState("");
   const [litreRateInput, setLitreRateInput] = useState("");
+  const [customInventoryEnabled, setCustomInventoryEnabled] = useState(false);
+  const [ciProducts, setCiProducts] = useState<ProductRecord[]>([]);
+  const [ciLoadingProducts, setCiLoadingProducts] = useState(false);
+  const [ciPriceDrafts, setCiPriceDrafts] = useState<Record<string, string>>({});
+  const [ciInitialPriceDrafts, setCiInitialPriceDrafts] = useState<Record<string, string>>({});
 
   // Contact Person Details
   const [contactName, setContactName] = useState("");
@@ -275,6 +287,9 @@ export function CreateNewPartyModal({
     setCreditLimit("0");
     setStepRateInput("");
     setLitreRateInput("");
+    setCustomInventoryEnabled(false);
+    setCiPriceDrafts({});
+    setCiInitialPriceDrafts({});
     setContactName("");
     setContactDob("");
     setDobPickerOpen(false);
@@ -331,6 +346,7 @@ export function CreateNewPartyModal({
             ? String(partyToEdit.litre_rate)
             : ""
         );
+        setCustomInventoryEnabled(Boolean(partyToEdit.custom_inventory_enabled));
         setShippingAddresses(seededShippingList);
         setSelectedShippingId(
           initialSelectedShippingId || seededShippingList[0]?.id || null
@@ -339,6 +355,39 @@ export function CreateNewPartyModal({
       setLeaveConfirmOpen(false);
     }
   }, [open, defaultPartyType, partyToEdit, initialTab, seededShippingList, initialSelectedShippingId]);
+
+  useEffect(() => {
+    if (!open || !orgId || partyType !== "customer") return;
+    let cancelled = false;
+    setCiLoadingProducts(true);
+    const loadPromises: [
+      Promise<ProductRecord[]>,
+      Promise<Array<{ product_id: string; custom_price: number }>>
+    ] = [
+      productsService.list(orgId),
+      partyToEdit && partyToEdit.party_type === "customer"
+        ? partyPricesService.listForParty(orgId, partyToEdit.id)
+        : Promise.resolve([]),
+    ];
+    Promise.all(loadPromises)
+      .then(([prods, prices]) => {
+        if (cancelled) return;
+        setCiProducts(prods);
+        const map: Record<string, string> = {};
+        for (const p of prices) {
+          map[p.product_id] = String(p.custom_price);
+        }
+        setCiPriceDrafts(map);
+        setCiInitialPriceDrafts(map);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCiLoadingProducts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, orgId, partyType, partyToEdit]);
 
   const isPartyDirty = useMemo(() => {
     const hasCustomValue = Object.values(customValues).some((v) => v.trim().length > 0);
@@ -371,6 +420,8 @@ export function CreateNewPartyModal({
               (partyToEdit.litre_rate && partyToEdit.litre_rate > 0
                 ? String(partyToEdit.litre_rate)
                 : "")) ||
+          customInventoryEnabled !== Boolean(partyToEdit.custom_inventory_enabled) ||
+          JSON.stringify(ciPriceDrafts) !== JSON.stringify(ciInitialPriceDrafts) ||
           contactName.trim() ||
           contactDob ||
           bankAccountNo.trim() ||
@@ -401,6 +452,8 @@ export function CreateNewPartyModal({
         (creditLimit !== "" && creditLimit !== "0") ||
         (stepRateInput.trim() !== "" && stepRateInput.trim() !== "0") ||
         (isPrimarySeller && litreRateInput.trim() !== "" && litreRateInput.trim() !== "0") ||
+        customInventoryEnabled ||
+        Object.values(ciPriceDrafts).some((v) => v.trim().length > 0) ||
         contactName.trim() ||
         contactDob ||
         bankAccountNo.trim() ||
@@ -437,6 +490,9 @@ export function CreateNewPartyModal({
     creditLimit,
     stepRateInput,
     litreRateInput,
+    customInventoryEnabled,
+    ciPriceDrafts,
+    ciInitialPriceDrafts,
     isPrimarySeller,
     contactName,
     contactDob,
@@ -625,6 +681,31 @@ export function CreateNewPartyModal({
           ? Math.max(0, Number(litreRateInput || 0))
           : 0;
 
+      const persistPartyCustomPrices = async (savedParty: PartyRecord) => {
+        if (!orgId || savedParty.party_type !== "customer") return;
+        const allIds = new Set([
+          ...Object.keys(ciInitialPriceDrafts),
+          ...Object.keys(ciPriceDrafts),
+        ]);
+        const changed: Array<{ product_id: string; custom_price: number | null }> = [];
+        for (const productId of allIds) {
+          const prevRaw = (ciInitialPriceDrafts[productId] || "").trim();
+          const nextRaw = (ciPriceDrafts[productId] || "").trim();
+          if (prevRaw === nextRaw) continue;
+          if (nextRaw === "") {
+            changed.push({ product_id: productId, custom_price: null });
+          } else {
+            const parsed = Number(nextRaw);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+              changed.push({ product_id: productId, custom_price: parsed });
+            }
+          }
+        }
+        if (changed.length > 0) {
+          await partyPricesService.savePricesForParty(orgId, savedParty.id, changed);
+        }
+      };
+
       let created: PartyRecord;
       if (partyToEdit) {
         if (
@@ -641,6 +722,7 @@ export function CreateNewPartyModal({
             gstin: gstin.trim(),
             address: address.trim(),
             step_rate: numericStepRate,
+            custom_inventory_enabled: customInventoryEnabled,
             ...(numericStepRate !== Number(partyToEdit.step_rate || 0)
               ? { step_rate_source: "manual" as const }
               : {}),
@@ -670,12 +752,18 @@ export function CreateNewPartyModal({
             credit_limit: Number(creditLimit || 0),
             opening_balance: numericOpening,
             balance_type: balanceType,
-            ...(partyType === "customer" ? { step_rate: numericStepRate } : {}),
+            ...(partyType === "customer"
+              ? {
+                  step_rate: numericStepRate,
+                  custom_inventory_enabled: customInventoryEnabled,
+                }
+              : {}),
             ...(partyType === "customer" && isPrimarySeller
               ? { litre_rate: numericLitreRate }
               : {}),
           };
         }
+        await persistPartyCustomPrices(created);
         toast.success(`Party "${created.name}" updated`);
         const oldPartyName = (partyToEdit.name || "").trim();
         const oldPartyAddr = (partyToEdit.address || "").trim();
@@ -726,6 +814,7 @@ export function CreateNewPartyModal({
             balance_type: balanceType,
             step_rate: numericStepRate,
             step_rate_source: "manual",
+            custom_inventory_enabled: customInventoryEnabled,
             ...(isPrimarySeller && numericLitreRate > 0
               ? { litre_rate: numericLitreRate, litre_rate_source: "manual" as const }
               : {}),
@@ -764,13 +853,20 @@ export function CreateNewPartyModal({
           credit_limit: Number(creditLimit || 0),
           opening_balance: numericOpening,
           balance_type: balanceType,
-          ...(partyType === "customer" ? { step_rate: numericStepRate } : {}),
+          ...(partyType === "customer"
+            ? {
+                step_rate: numericStepRate,
+                custom_inventory_enabled: customInventoryEnabled,
+              }
+            : {}),
           ...(partyType === "customer" && isPrimarySeller
             ? { litre_rate: numericLitreRate }
             : {}),
           is_active: true,
         };
       }
+
+      await persistPartyCustomPrices(created);
 
       toast.success(
         `${partyType === "customer" ? "Customer" : "Supplier"} "${created.name}" created`
@@ -863,7 +959,9 @@ export function CreateNewPartyModal({
                 <p className="px-3 pb-1 text-[11px] font-semibold text-foreground">
                   Advance Details
                 </p>
-                {ADVANCE_TABS.map((tab) => {
+                {ADVANCE_TABS.filter(
+                  (t) => t.id !== "custom_inventory" || partyType === "customer"
+                ).map((tab) => {
                   const Icon = tab.icon;
                   const active = activeTab === tab.id;
                   return (
@@ -887,7 +985,9 @@ export function CreateNewPartyModal({
 
               {/* Mobile horizontal advance tabs */}
               <nav className="flex sm:hidden gap-1 overflow-x-auto no-scrollbar pt-1 border-t border-border">
-                {ADVANCE_TABS.map((tab) => {
+                {ADVANCE_TABS.filter(
+                  (t) => t.id !== "custom_inventory" || partyType === "customer"
+                ).map((tab) => {
                   const Icon = tab.icon;
                   const active = activeTab === tab.id;
                   return (
@@ -1416,9 +1516,52 @@ export function CreateNewPartyModal({
                           </div>
                         )}
                       </div>
+
+                      <div className="pt-2 border-t border-border flex items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-semibold text-foreground">
+                            Custom Inventory
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            Enable custom per-product pricing for this party.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {customInventoryEnabled && (
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              className="h-auto p-0 text-[11px]"
+                              onClick={() => setActiveTab("custom_inventory")}
+                            >
+                              Set Prices →
+                            </Button>
+                          )}
+                          <Switch
+                            aria-label="Custom Inventory Pricing"
+                            checked={customInventoryEnabled}
+                            onCheckedChange={setCustomInventoryEnabled}
+                          />
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
+              )}
+
+              {activeTab === "custom_inventory" && partyType === "customer" && (
+                <PartyProductPricesEditor
+                  partyName={name || partyToEdit?.name}
+                  customInventoryEnabled={customInventoryEnabled}
+                  onToggleCustomInventory={setCustomInventoryEnabled}
+                  products={ciProducts}
+                  loadingProducts={ciLoadingProducts}
+                  priceDrafts={ciPriceDrafts}
+                  onChangePriceDraft={(productId, val) =>
+                    setCiPriceDrafts((prev) => ({ ...prev, [productId]: val }))
+                  }
+                />
               )}
 
               {activeTab === "contact" && (

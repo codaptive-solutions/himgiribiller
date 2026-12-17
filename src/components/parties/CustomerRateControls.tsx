@@ -1,16 +1,39 @@
 import { useEffect, useState } from "react";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
+import { productsService, type ProductRecord } from "@/services/productsService";
+import { partyPricesService } from "@/services/partyPricesService";
+import { PartyProductPricesEditor } from "@/components/parties/PartyProductPricesEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatINR } from "@/lib/utils";
-import { Droplets, Layers } from "lucide-react";
+import { Droplets, Layers, Package, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 /**
- * Renders customer pricing badges (ladder step rate for all stores, tank litre rate strictly for Himgiri).
+ * Toggles custom_inventory_enabled for a customer and returns the updated record.
+ */
+export async function toggleCustomerCustomInventory(
+  orgId: string | null | undefined,
+  party: PartyRecord
+): Promise<PartyRecord | null> {
+  if (!orgId || party.party_type !== "customer") return null;
+  const nextVal = !Boolean(party.custom_inventory_enabled);
+  const updated = await partiesService.updateCustomer(orgId, party.id, {
+    custom_inventory_enabled: nextVal,
+  });
+  toast.success(
+    nextVal
+      ? `Custom Inventory enabled for ${party.name}`
+      : `Custom Inventory disabled for ${party.name}`
+  );
+  return updated;
+}
+
+/**
+ * Renders customer pricing badges (ladder step rate, Himgiri tank litre rate, custom inventory).
  */
 export function CustomerRateBadges({
   party,
@@ -22,7 +45,8 @@ export function CustomerRateBadges({
   if (party.party_type !== "customer") return null;
   const hasStepRate = Number(party.step_rate || 0) > 0;
   const hasLitreRate = isPrimarySeller && Number(party.litre_rate || 0) > 0;
-  if (!hasStepRate && !hasLitreRate) return null;
+  const hasCustomInventory = Boolean(party.custom_inventory_enabled);
+  if (!hasStepRate && !hasLitreRate && !hasCustomInventory) return null;
 
   return (
     <>
@@ -40,25 +64,38 @@ export function CustomerRateBadges({
           {party.litre_rate_source === "mart_sync" ? " • Mart" : " • Custom"}
         </Badge>
       )}
+      {hasCustomInventory && (
+        <Badge variant="secondary" className="font-mono text-[10px] gap-1">
+          <Package className="w-3 h-3 text-primary" />
+          Custom Inventory
+        </Badge>
+      )}
     </>
   );
 }
 
 /**
- * Renders side-by-side Set/Edit Step Rate and (Himgiri-only) Set/Edit Litre Rate buttons for a customer.
+ * Renders side-by-side Set/Edit Step Rate, (Himgiri-only) Set/Edit Litre Rate, and Custom Inventory controls for a customer.
  */
 export function CustomerRateActionButtons({
   party,
   isPrimarySeller,
+  togglingCustomInventory = false,
   onEditStepRate,
   onEditLitreRate,
+  onToggleCustomInventory,
+  onManageCustomInventory,
 }: {
   party: PartyRecord;
   isPrimarySeller: boolean;
+  togglingCustomInventory?: boolean;
   onEditStepRate: (party: PartyRecord) => void;
   onEditLitreRate: (party: PartyRecord) => void;
+  onToggleCustomInventory?: (party: PartyRecord) => void;
+  onManageCustomInventory?: (party: PartyRecord) => void;
 }) {
   if (party.party_type !== "customer") return null;
+  const customEnabled = Boolean(party.custom_inventory_enabled);
 
   return (
     <>
@@ -82,34 +119,78 @@ export function CustomerRateActionButtons({
           {Number(party.litre_rate || 0) > 0 ? "Edit Litre Rate" : "Set Litre Rate"}
         </Button>
       )}
+      {onToggleCustomInventory && (
+        <Button
+          size="sm"
+          variant={customEnabled ? "secondary" : "outline"}
+          aria-pressed={customEnabled}
+          disabled={togglingCustomInventory}
+          className="h-8 text-xs gap-1.5"
+          onClick={() => onToggleCustomInventory(party)}
+        >
+          <Package className="w-3.5 h-3.5 text-primary" />
+          <span>Custom Inventory</span>
+          <span
+            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+              customEnabled
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground"
+            }`}
+          >
+            {customEnabled ? "ON" : "OFF"}
+          </span>
+        </Button>
+      )}
+      {customEnabled && onManageCustomInventory && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/5"
+          onClick={() => onManageCustomInventory(party)}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          Product Prices
+        </Button>
+      )}
     </>
   );
 }
 
 /**
- * Shared dialogs for updating a customer's per-step ladder rate and (Himgiri-only) per-litre tank rate.
+ * Shared dialogs for updating a customer's per-step rate, tank per-litre rate, and per-product custom inventory prices.
  */
 export function CustomerRateDialogs({
   orgId,
   isPrimarySeller,
   stepParty,
   litreParty,
+  customInventoryParty = null,
   onCloseStep,
   onCloseLitre,
+  onCloseCustomInventory,
   onSaved,
 }: {
   orgId: string | null;
   isPrimarySeller: boolean;
   stepParty: PartyRecord | null;
   litreParty: PartyRecord | null;
+  customInventoryParty?: PartyRecord | null;
   onCloseStep: () => void;
   onCloseLitre: () => void;
+  onCloseCustomInventory?: () => void;
   onSaved: () => void;
 }) {
   const [editStepRate, setEditStepRate] = useState("");
   const [savingStepRate, setSavingStepRate] = useState(false);
   const [editLitreRate, setEditLitreRate] = useState("");
   const [savingLitreRate, setSavingLitreRate] = useState(false);
+
+  const [ciEnabled, setCiEnabled] = useState(false);
+  const [ciProducts, setCiProducts] = useState<ProductRecord[]>([]);
+  const [ciLoading, setCiLoading] = useState(false);
+  const [ciDrafts, setCiDrafts] = useState<Record<string, string>>({});
+  const [ciInitialDrafts, setCiInitialDrafts] = useState<Record<string, string>>({});
+  const [savingCustomInv, setSavingCustomInv] = useState(false);
 
   useEffect(() => {
     if (stepParty) {
@@ -126,6 +207,38 @@ export function CustomerRateDialogs({
       );
     }
   }, [litreParty]);
+
+  useEffect(() => {
+    if (!customInventoryParty || !orgId) return;
+    let cancelled = false;
+    setCiEnabled(Boolean(customInventoryParty.custom_inventory_enabled));
+    setCiLoading(true);
+    Promise.all([
+      productsService.list(orgId),
+      partyPricesService.listForParty(orgId, customInventoryParty.id),
+    ])
+      .then(([prods, prices]) => {
+        if (cancelled) return;
+        setCiProducts(prods);
+        const map: Record<string, string> = {};
+        for (const p of prices) {
+          map[p.product_id] = String(p.custom_price);
+        }
+        setCiDrafts(map);
+        setCiInitialDrafts(map);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : "Failed to load inventory prices");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCiLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [customInventoryParty, orgId]);
 
   const handleSaveStepRate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,6 +275,46 @@ export function CustomerRateDialogs({
       toast.error(err instanceof Error ? err.message : "Failed to update tank per-litre rate");
     } finally {
       setSavingLitreRate(false);
+    }
+  };
+
+  const handleSaveCustomInventory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orgId || !customInventoryParty) return;
+    setSavingCustomInv(true);
+    try {
+      await partiesService.updateCustomer(orgId, customInventoryParty.id, {
+        custom_inventory_enabled: ciEnabled,
+      });
+
+      const allIds = new Set([...Object.keys(ciInitialDrafts), ...Object.keys(ciDrafts)]);
+      const changed: Array<{ product_id: string; custom_price: number | null }> = [];
+      for (const productId of allIds) {
+        const prevRaw = (ciInitialDrafts[productId] || "").trim();
+        const nextRaw = (ciDrafts[productId] || "").trim();
+        if (prevRaw === nextRaw) continue;
+        if (nextRaw === "") {
+          changed.push({ product_id: productId, custom_price: null });
+        } else {
+          const parsed = Number(nextRaw);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            changed.push({ product_id: productId, custom_price: parsed });
+          }
+        }
+      }
+      if (changed.length > 0) {
+        await partyPricesService.savePricesForParty(orgId, customInventoryParty.id, changed);
+      }
+
+      toast.success(`Saved custom inventory pricing for ${customInventoryParty.name}`);
+      onCloseCustomInventory?.();
+      onSaved();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save custom inventory prices"
+      );
+    } finally {
+      setSavingCustomInv(false);
     }
   };
 
@@ -242,6 +395,42 @@ export function CustomerRateDialogs({
                 </Button>
                 <Button type="submit" disabled={savingLitreRate}>
                   {savingLitreRate ? "Saving..." : "Save Litre Rate"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {onCloseCustomInventory && (
+        <Dialog
+          open={Boolean(customInventoryParty)}
+          onOpenChange={(v) => !v && onCloseCustomInventory()}
+        >
+          <DialogContent className="sm:max-w-xl">
+            <DialogHeader>
+              <DialogTitle>
+                Custom Inventory Prices — {customInventoryParty?.name}
+              </DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSaveCustomInventory} className="space-y-4 text-xs">
+              <PartyProductPricesEditor
+                partyName={customInventoryParty?.name}
+                customInventoryEnabled={ciEnabled}
+                onToggleCustomInventory={setCiEnabled}
+                products={ciProducts}
+                loadingProducts={ciLoading}
+                priceDrafts={ciDrafts}
+                onChangePriceDraft={(productId, val) =>
+                  setCiDrafts((prev) => ({ ...prev, [productId]: val }))
+                }
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={onCloseCustomInventory}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingCustomInv}>
+                  {savingCustomInv ? "Saving..." : "Save Custom Prices"}
                 </Button>
               </div>
             </form>

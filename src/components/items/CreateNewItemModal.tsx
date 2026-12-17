@@ -26,13 +26,16 @@ import {
   type ProductItemKind,
   type ProductRecord,
 } from "@/services/productsService";
+import { partiesService, type PartyRecord } from "@/services/partiesService";
+import { partyPricesService } from "@/services/partyPricesService";
 import { useOrganization } from "@/hooks/useOrganization";
 import { inferTankLitres } from "@/utils/stepPricing";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
 import { searchHSNCodes, searchSACCodes } from "@/utils/hsnLookup";
 import { UnsavedChangesDialog } from "@/components/common/UnsavedChangesDialog";
-import { cn } from "@/lib/utils";
+import { Switch } from "@/components/ui/switch";
+import { cn, formatINR } from "@/lib/utils";
 import { toast } from "sonner";
 import {
   Barcode,
@@ -41,6 +44,7 @@ import {
   FileText,
   IndianRupee,
   Info,
+  Package,
   PackagePlus,
   Pause,
   Plus,
@@ -262,6 +266,15 @@ export function CreateNewItemModal({
   // Custom Fields
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
 
+  // Party Wise Prices
+  const [partyCustomers, setPartyCustomers] = useState<PartyRecord[]>([]);
+  const [loadingPartyPrices, setLoadingPartyPrices] = useState(false);
+  const [partyPriceSearch, setPartyPriceSearch] = useState("");
+  const [showAllPartiesInPriceTab, setShowAllPartiesInPriceTab] = useState(false);
+  const [partyPriceDrafts, setPartyPriceDrafts] = useState<Record<string, string>>({});
+  const [initialPartyPriceDrafts, setInitialPartyPriceDrafts] = useState<Record<string, string>>({});
+  const [togglingPartyPriceId, setTogglingPartyPriceId] = useState<string | null>(null);
+
   // Leave confirmation
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [pendingOpenItemSettings, setPendingOpenItemSettings] = useState(false);
@@ -312,6 +325,10 @@ export function CreateNewItemModal({
     setPurchaseTaxMode("with_tax");
     setSalesDiscountPercent("");
     setCustomValues({});
+    setPartyPriceSearch("");
+    setShowAllPartiesInPriceTab(false);
+    setPartyPriceDrafts({});
+    setInitialPartyPriceDrafts({});
     setLeaveConfirmOpen(false);
     setPendingOpenItemSettings(false);
   };
@@ -369,6 +386,39 @@ export function CreateNewItemModal({
       }
     }
   }, [open, itemToEdit]);
+
+  useEffect(() => {
+    if (!open || !orgId) return;
+    let cancelled = false;
+    setLoadingPartyPrices(true);
+    const loadList: [
+      Promise<PartyRecord[]>,
+      Promise<Array<{ party_id: string; custom_price: number }>>
+    ] = [
+      partiesService.listCustomers(orgId),
+      itemToEdit
+        ? partyPricesService.listForProduct(orgId, itemToEdit.id)
+        : Promise.resolve([]),
+    ];
+    Promise.all(loadList)
+      .then(([custs, prices]) => {
+        if (cancelled) return;
+        setPartyCustomers(custs);
+        const map: Record<string, string> = {};
+        for (const p of prices) {
+          map[p.party_id] = String(p.custom_price);
+        }
+        setPartyPriceDrafts(map);
+        setInitialPartyPriceDrafts(map);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingPartyPrices(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, orgId, itemToEdit]);
 
   // Close inline dropdowns on outside click
   useEffect(() => {
@@ -463,6 +513,7 @@ export function CreateNewItemModal({
           hsnCode.trim() !== (itemToEdit.hsn_code || "") ||
           purchasePrice.trim() !== initialPurchase ||
           tankLitres.trim() !== initialLitres ||
+          JSON.stringify(partyPriceDrafts) !== JSON.stringify(initialPartyPriceDrafts) ||
           description.trim() ||
           uploadedFiles.length > 0 ||
           salesDiscountPercent.trim() ||
@@ -488,6 +539,7 @@ export function CreateNewItemModal({
         uploadedFiles.length > 0 ||
         purchasePrice.trim() ||
         salesDiscountPercent.trim() ||
+        Object.values(partyPriceDrafts).some((v) => v.trim().length > 0) ||
         hasCustom
     );
   }, [
@@ -510,6 +562,8 @@ export function CreateNewItemModal({
     purchasePrice,
     tankLitres,
     salesDiscountPercent,
+    partyPriceDrafts,
+    initialPartyPriceDrafts,
     customValues,
   ]);
 
@@ -648,6 +702,31 @@ export function CreateNewItemModal({
             : null
           : itemToEdit?.litres ?? null;
 
+      const persistProductPartyPrices = async (savedProduct: ProductRecord) => {
+        if (!orgId) return;
+        const allPartyIds = new Set([
+          ...Object.keys(initialPartyPriceDrafts),
+          ...Object.keys(partyPriceDrafts),
+        ]);
+        const changed: Array<{ party_id: string; custom_price: number | null }> = [];
+        for (const pid of allPartyIds) {
+          const prevRaw = (initialPartyPriceDrafts[pid] || "").trim();
+          const nextRaw = (partyPriceDrafts[pid] || "").trim();
+          if (prevRaw === nextRaw) continue;
+          if (nextRaw === "") {
+            changed.push({ party_id: pid, custom_price: null });
+          } else {
+            const parsed = Number(nextRaw);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+              changed.push({ party_id: pid, custom_price: parsed });
+            }
+          }
+        }
+        if (changed.length > 0) {
+          await partyPricesService.savePricesForProduct(orgId, savedProduct.id, changed);
+        }
+      };
+
       let created: ProductRecord;
       if (itemToEdit) {
         const patch: Partial<ProductRecord> = {
@@ -683,6 +762,7 @@ export function CreateNewItemModal({
         } else {
           created = { ...itemToEdit, ...patch };
         }
+        await persistProductPartyPrices(created);
         toast.success(`Item "${created.name}" updated`);
         onCreated?.(created);
         onOpenChange(false);
@@ -744,6 +824,7 @@ export function CreateNewItemModal({
         };
       }
 
+      await persistProductPartyPrices(created);
       toast.success(`Item "${created.name}" created`);
       onCreated?.(created);
       onOpenChange(false);
@@ -1697,19 +1778,186 @@ export function CreateNewItemModal({
                 </div>
               )}
 
-              {activeTab === "party_prices" && (
-                <div className="h-full min-h-[340px] rounded-xl border border-border flex items-center justify-center p-6">
-                  <div className="rounded-xl bg-muted/40 px-8 py-7 text-center max-w-sm space-y-3">
-                    <div className="w-12 h-12 mx-auto rounded-xl bg-background border border-border flex items-center justify-center text-primary shadow-2xs">
-                      <IndianRupee className="w-6 h-6" />
+              {activeTab === "party_prices" && (() => {
+                const customEnabledParties = partyCustomers.filter(
+                  (c) => Boolean(c.custom_inventory_enabled) || Boolean(partyPriceDrafts[c.id])
+                );
+                const pool = showAllPartiesInPriceTab ? partyCustomers : customEnabledParties;
+                const q = partyPriceSearch.trim().toLowerCase();
+                const visibleParties = pool.filter((c) => {
+                  if (!q) return true;
+                  return (
+                    c.name.toLowerCase().includes(q) ||
+                    (c.phone || "").toLowerCase().includes(q) ||
+                    (c.gstin || "").toLowerCase().includes(q)
+                  );
+                });
+
+                const handleTogglePartyCustomInvInModal = async (cust: PartyRecord, nextVal: boolean) => {
+                  if (!orgId) return;
+                  setTogglingPartyPriceId(cust.id);
+                  try {
+                    const updated = await partiesService.updateCustomer(orgId, cust.id, {
+                      custom_inventory_enabled: nextVal,
+                    });
+                    setPartyCustomers((prev) =>
+                      prev.map((p) => (p.id === cust.id ? updated : p))
+                    );
+                    toast.success(
+                      nextVal
+                        ? `Custom Inventory enabled for ${cust.name}`
+                        : `Custom Inventory disabled for ${cust.name}`
+                    );
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error ? err.message : "Failed to update Custom Inventory toggle"
+                    );
+                  } finally {
+                    setTogglingPartyPriceId(null);
+                  }
+                };
+
+                return (
+                  <div className="rounded-xl border border-border overflow-hidden flex flex-col min-h-[340px]">
+                    <div className="p-3.5 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Users className="w-4 h-4 text-primary" />
+                          <p className="text-xs font-bold text-foreground">
+                            Party Wise Prices ({customEnabledParties.length} Custom Inventory enabled)
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Default Selling Price: {formatINR(Number(salesPrice || itemToEdit?.selling_price || 0))}.
+                          Leave blank to use default / step / litre rate.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={showAllPartiesInPriceTab ? "secondary" : "outline"}
+                        className="h-8 text-[11px]"
+                        onClick={() => setShowAllPartiesInPriceTab((prev) => !prev)}
+                      >
+                        {showAllPartiesInPriceTab
+                          ? `Showing All Parties (${partyCustomers.length})`
+                          : `Show All Parties (${partyCustomers.length})`}
+                      </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      To enable Party Wise Prices and set custom prices for parties, please
-                      save the item first
-                    </p>
+
+                    <div className="p-3 border-b border-border bg-background">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <Input
+                          value={partyPriceSearch}
+                          onChange={(e) => setPartyPriceSearch(e.target.value)}
+                          placeholder="Search party by name, phone, or GSTIN..."
+                          className="h-8 pl-8 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {loadingPartyPrices ? (
+                      <div className="flex-1 flex items-center justify-center p-8 text-xs text-muted-foreground">
+                        Loading parties...
+                      </div>
+                    ) : visibleParties.length === 0 ? (
+                      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+                        <div className="w-12 h-12 rounded-xl bg-muted/40 border border-border flex items-center justify-center text-primary">
+                          <Package className="w-6 h-6" />
+                        </div>
+                        <div className="max-w-sm space-y-1">
+                          <p className="text-xs font-semibold text-foreground">
+                            {customEnabledParties.length === 0
+                              ? "No parties have Custom Inventory enabled yet"
+                              : "No matching parties found"}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            {customEnabledParties.length === 0
+                              ? "Turn on the Custom Inventory toggle for any party in Parties & Khata, or show all parties below to enable it directly."
+                              : "Try a different search query or click Show All Parties."}
+                          </p>
+                        </div>
+                        {!showAllPartiesInPriceTab && partyCustomers.length > 0 && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="text-xs"
+                            onClick={() => setShowAllPartiesInPriceTab(true)}
+                          >
+                            Show All Parties ({partyCustomers.length})
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex-1 max-h-64 overflow-y-auto divide-y divide-border/60">
+                        {visibleParties.map((cust) => {
+                          const enabled = Boolean(cust.custom_inventory_enabled);
+                          const val = partyPriceDrafts[cust.id] ?? "";
+                          return (
+                            <div
+                              key={cust.id}
+                              className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-muted/20"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="font-semibold text-foreground truncate">{cust.name}</p>
+                                  <Badge
+                                    variant={enabled ? "secondary" : "outline"}
+                                    className="text-[10px] px-1.5 py-0"
+                                  >
+                                    {enabled ? "Custom Inventory ON" : "Custom Inventory OFF"}
+                                  </Badge>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground truncate">
+                                  {cust.phone || "No phone"} • GSTIN: {cust.gstin || "Unregistered"}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                <Switch
+                                  aria-label={`Custom Inventory for ${cust.name}`}
+                                  disabled={togglingPartyPriceId === cust.id}
+                                  checked={enabled}
+                                  onCheckedChange={(checked) =>
+                                    void handleTogglePartyCustomInvInModal(cust, checked)
+                                  }
+                                />
+                                <div className="flex items-center">
+                                  <span className="h-8 px-2 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-[11px] text-muted-foreground">
+                                    ₹
+                                  </span>
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    aria-label={`Party price for ${cust.name}`}
+                                    disabled={!enabled}
+                                    value={val}
+                                    onChange={(e) =>
+                                      setPartyPriceDrafts((prev) => ({
+                                        ...prev,
+                                        [cust.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={
+                                      enabled
+                                        ? String(Number(salesPrice || itemToEdit?.selling_price || 0))
+                                        : "Off"
+                                    }
+                                    className="h-8 w-28 rounded-l-none text-xs font-mono text-right"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {activeTab === "custom" && (
                 <div className="rounded-xl border border-border p-4 space-y-4 min-h-[340px] flex flex-col">

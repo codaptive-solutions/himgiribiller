@@ -13,6 +13,7 @@ import {
   CustomerRateActionButtons,
   CustomerRateBadges,
   CustomerRateDialogs,
+  toggleCustomerCustomInventory,
 } from "@/components/parties/CustomerRateControls";
 import { PartySettingsModal } from "@/components/parties/PartySettingsModal";
 import { BulkImportExportModal } from "@/components/bulk/BulkImportExportModal";
@@ -42,7 +43,23 @@ export default function Parties() {
 
   const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
   const [litreRateEditParty, setLitreRateEditParty] = useState<PartyRecord | null>(null);
+  const [customInvParty, setCustomInvParty] = useState<PartyRecord | null>(null);
+  const [togglingPartyId, setTogglingPartyId] = useState<string | null>(null);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+
+  const handleToggleCustomInventory = async (party: PartyRecord) => {
+    setTogglingPartyId(party.id);
+    try {
+      const updated = await toggleCustomerCustomInventory(orgId, party);
+      if (updated) {
+        setCustomers((prev) => prev.map((c) => (c.id === party.id ? updated : c)));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update custom inventory toggle");
+    } finally {
+      setTogglingPartyId(null);
+    }
+  };
 
   const load = () => {
     if (!orgId) return;
@@ -199,8 +216,11 @@ export default function Parties() {
                   <CustomerRateActionButtons
                     party={p}
                     isPrimarySeller={isPrimarySeller}
+                    togglingCustomInventory={togglingPartyId === p.id}
                     onEditStepRate={setRateEditParty}
                     onEditLitreRate={setLitreRateEditParty}
+                    onToggleCustomInventory={handleToggleCustomInventory}
+                    onManageCustomInventory={setCustomInvParty}
                   />
                   <Button asChild size="sm" variant="outline" className="w-full sm:w-auto shrink-0">
                     <Link to={`/parties/${p.party_type}/${p.id}`}>
@@ -265,8 +285,10 @@ export default function Parties() {
         isPrimarySeller={isPrimarySeller}
         stepParty={rateEditParty}
         litreParty={litreRateEditParty}
+        customInventoryParty={customInvParty}
         onCloseStep={() => setRateEditParty(null)}
         onCloseLitre={() => setLitreRateEditParty(null)}
+        onCloseCustomInventory={() => setCustomInvParty(null)}
         onSaved={() => load()}
       />
 

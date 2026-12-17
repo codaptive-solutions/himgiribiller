@@ -67,6 +67,8 @@ function mapDbRowToDocument(row: any): BusinessDocument {
               ? "step_rate"
               : it.pricing_mode === "litre_rate"
               ? "litre_rate"
+              : it.pricing_mode === "party_price"
+              ? "party_price"
               : "manual",
           quantity: Number(it.quantity || 0),
           unit: it.unit || "PCS",

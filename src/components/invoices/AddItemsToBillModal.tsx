@@ -28,10 +28,9 @@ import { CreateNewItemModal } from "@/components/items/CreateNewItemModal";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
 import {
   isTankProductOrLine,
-  resolveLadderUnitRate,
+  resolveProductUnitPrice,
   resolveStepsCount,
   resolveTankLitres,
-  resolveTankUnitRate,
 } from "@/utils/stepPricing";
 import { cn, formatINR } from "@/lib/utils";
 import { toast } from "sonner";
@@ -43,7 +42,7 @@ export interface SelectedBillItem {
   unitPrice: number;
   steps?: number | null;
   litres?: number | null;
-  pricingMode?: "manual" | "step_rate" | "litre_rate";
+  pricingMode?: "manual" | "step_rate" | "litre_rate" | "party_price";
 }
 
 interface AddItemsToBillModalProps {
@@ -59,6 +58,8 @@ interface AddItemsToBillModalProps {
   customerStepRate?: number;
   customerLitreRate?: number;
   isHimgiriStore?: boolean;
+  usePartyCustomInventory?: boolean;
+  partyProductPrices?: Record<string, number>;
   itemCustomFields?: PartyCustomFieldDef[];
   onOpenItemSettings?: () => void;
   onAddToBill: (items: SelectedBillItem[]) => void;
@@ -86,6 +87,8 @@ export function AddItemsToBillModal({
   customerStepRate = 0,
   customerLitreRate = 0,
   isHimgiriStore = false,
+  usePartyCustomInventory = false,
+  partyProductPrices = {},
   itemCustomFields = [],
   onOpenItemSettings,
   onAddToBill,
@@ -130,33 +133,25 @@ export function AddItemsToBillModal({
         pricingMode: "manual" as const,
       };
     }
-    if (
-      isHimgiriStore &&
-      customerLitreRate > 0 &&
-      isTankProductOrLine({
-        productName: p.name,
-        category: p.category,
-        itemKind,
-        litres: p.litres,
-      })
-    ) {
-      const litres = resolveTankLitres(p.name, p.litres, undefined, p.category, itemKind);
-      return resolveTankUnitRate({
-        litres,
-        customerLitreRate,
-        fallbackRate: p.selling_price,
-        isHimgiriStore,
-      });
-    }
-    if (customerStepRate > 0 && isLadderItemKind(itemKind)) {
-      const steps = resolveStepsCount(p.name, p.steps);
-      return resolveLadderUnitRate({
-        steps,
-        customerStepRate,
-        fallbackRate: p.selling_price,
-      });
-    }
-    return { rate: Number(p.selling_price || 0), pricingMode: "manual" as const };
+    const resolved = resolveProductUnitPrice({
+      productId: p.id,
+      productName: p.name,
+      category: p.category,
+      itemKind,
+      steps: p.steps,
+      litres: p.litres,
+      fallbackRate: p.selling_price,
+      customerStepRate: isLadderItemKind(itemKind) ? customerStepRate : 0,
+      customerLitreRate,
+      isHimgiriStore,
+      isPurchase: false,
+      usePartyCustomPrices: usePartyCustomInventory,
+      partyProductPrices,
+    });
+    return {
+      rate: resolved.rate,
+      pricingMode: resolved.pricingMode,
+    };
   };
 
   const visibleProducts = useMemo(() => {
@@ -484,6 +479,11 @@ export function AddItemsToBillModal({
                                 <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
                                   {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
                                 </Badge>
+                                {resolved.pricingMode === "party_price" && (
+                                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-primary/40 text-primary">
+                                    Party Price
+                                  </Badge>
+                                )}
                                 {resolved.pricingMode === "step_rate" && (
                                   <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                                     Step Rate

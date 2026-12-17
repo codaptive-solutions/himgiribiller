@@ -41,7 +41,7 @@ export interface DocumentLineItem {
   stepRate?: number | null;
   litres?: number | null;
   litreRate?: number | null;
-  pricingMode?: "manual" | "step_rate" | "litre_rate";
+  pricingMode?: "manual" | "step_rate" | "litre_rate" | "party_price";
   quantity: number;
   unit: string;
   altUnit?: string;

@@ -29,6 +29,7 @@ export interface PartyRecord {
   litre_rate?: number;
   litre_rate_source?: "manual" | "mart_sync";
   apply_volume_tier_discount?: boolean;
+  custom_inventory_enabled?: boolean;
   is_active: boolean;
   created_at?: string;
 }
@@ -50,6 +51,27 @@ export interface CreditTransactionRecord {
 const LOCAL_CUSTOMERS_PREFIX = "himgiri_biller_customers_";
 const LOCAL_SUPPLIERS_PREFIX = "himgiri_biller_suppliers_";
 const LOCAL_KHATA_PREFIX = "himgiri_biller_khata_";
+const LOCAL_CUSTOM_INV_FLAGS_PREFIX = "himgiri_biller_party_custom_inv_flags_";
+
+function readLocalCustomInvFlags(orgId: string): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(`${LOCAL_CUSTOM_INV_FLAGS_PREFIX}${orgId}`);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalCustomInvFlag(orgId: string, customerId: string, enabled: boolean) {
+  try {
+    const current = readLocalCustomInvFlags(orgId);
+    current[customerId] = enabled;
+    localStorage.setItem(`${LOCAL_CUSTOM_INV_FLAGS_PREFIX}${orgId}`, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readLocalList<T>(key: string): T[] {
   try {
@@ -83,11 +105,16 @@ export const partiesService = {
       .order("name", { ascending: true });
 
     if (error) throw new Error(error.message);
+    const localFlags = readLocalCustomInvFlags(orgId);
     const mapped = (data || []).map((row: any) => ({
       ...row,
       step_rate: Number(row.step_rate || 0),
       litre_rate: Number(row.litre_rate || 0),
       apply_volume_tier_discount: row.apply_volume_tier_discount !== false,
+      custom_inventory_enabled:
+        row.custom_inventory_enabled !== undefined
+          ? Boolean(row.custom_inventory_enabled)
+          : Boolean(localFlags[row.id]),
       party_type: "customer" as const,
     }));
     writeLocalList(`${LOCAL_CUSTOMERS_PREFIX}${orgId}`, mapped);
@@ -144,6 +171,9 @@ export const partiesService = {
           }
         : {}),
       apply_volume_tier_discount: input.apply_volume_tier_discount !== false,
+      ...(input.custom_inventory_enabled !== undefined
+        ? { custom_inventory_enabled: Boolean(input.custom_inventory_enabled) }
+        : {}),
     };
 
     if (!isSupabaseConfigured) {
@@ -159,17 +189,41 @@ export const partiesService = {
       return localParty;
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("customers")
       .insert(rowPayload)
       .select("*")
       .single();
 
+    if (
+      error &&
+      /custom_inventory_enabled/i.test(error.message || "") &&
+      "custom_inventory_enabled" in rowPayload
+    ) {
+      const { custom_inventory_enabled: omittedFlag, ...fallbackPayload } = rowPayload as any;
+      const retry = await supabase
+        .from("customers")
+        .insert(fallbackPayload)
+        .select("*")
+        .single();
+      data = retry.data;
+      error = retry.error;
+      if (data && omittedFlag !== undefined) {
+        writeLocalCustomInvFlag(orgId, (data as any).id, Boolean(omittedFlag));
+      }
+    }
+
     if (error || !data) throw new Error(error?.message || "Failed to create customer");
+    if (input.custom_inventory_enabled !== undefined) {
+      writeLocalCustomInvFlag(orgId, (data as any).id, Boolean(input.custom_inventory_enabled));
+    }
     return {
       ...(data as any),
       step_rate: Number((data as any).step_rate || 0),
       litre_rate: Number((data as any).litre_rate || 0),
+      custom_inventory_enabled: Boolean(
+        (data as any).custom_inventory_enabled ?? input.custom_inventory_enabled
+      ),
       party_type: "customer",
     };
   },
@@ -202,6 +256,9 @@ export const partiesService = {
     if (patch.litre_rate_source !== undefined) payload.litre_rate_source = patch.litre_rate_source;
     if (patch.apply_volume_tier_discount !== undefined) {
       payload.apply_volume_tier_discount = patch.apply_volume_tier_discount;
+    }
+    if (patch.custom_inventory_enabled !== undefined) {
+      payload.custom_inventory_enabled = Boolean(patch.custom_inventory_enabled);
     }
 
     if (!isSupabaseConfigured || customerId.startsWith("local-")) {
@@ -236,7 +293,7 @@ export const partiesService = {
       return updated;
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("customers")
       .update(payload)
       .eq("id", customerId)
@@ -244,11 +301,37 @@ export const partiesService = {
       .select("*")
       .single();
 
+    if (
+      error &&
+      /custom_inventory_enabled/i.test(error.message || "") &&
+      "custom_inventory_enabled" in payload
+    ) {
+      const { custom_inventory_enabled: omittedFlag, ...fallbackPayload } = payload;
+      const retry = await supabase
+        .from("customers")
+        .update(fallbackPayload)
+        .eq("id", customerId)
+        .eq("org_id", orgId)
+        .select("*")
+        .single();
+      data = retry.data;
+      error = retry.error;
+      if (!error && omittedFlag !== undefined) {
+        writeLocalCustomInvFlag(orgId, customerId, Boolean(omittedFlag));
+      }
+    }
+
     if (error || !data) throw new Error(error?.message || "Failed to update customer");
+    if (patch.custom_inventory_enabled !== undefined) {
+      writeLocalCustomInvFlag(orgId, customerId, Boolean(patch.custom_inventory_enabled));
+    }
     return {
       ...(data as any),
       step_rate: Number((data as any).step_rate || 0),
       litre_rate: Number((data as any).litre_rate || 0),
+      custom_inventory_enabled: Boolean(
+        (data as any).custom_inventory_enabled ?? patch.custom_inventory_enabled
+      ),
       party_type: "customer",
     };
   },
