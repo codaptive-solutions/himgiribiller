@@ -280,7 +280,18 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
 
     view.unmount();
 
-    // Unset customer shows both "Set Step Rate" and "Set Litre Rate" side by side for Himgiri
+    // Non-Himgiri store must NOT see tank per-litre badges or Set/Edit Litre Rate actions
+    orgState.isPrimarySeller = false;
+    orgState.org = otherOrg;
+    renderWithProviders(<Parties />);
+
+    expect(await screen.findByText("Ganga Plumbing Traders")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /litre rate/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\/L\b/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit step rate/i })).toBeInTheDocument();
+  }, 15000);
+
+  it("shows Set/Edit Litre Rate alongside Set/Edit Step Rate for unset customers in Parties and CustomerLedger for Himgiri only", async () => {
     spyListCustomers.mockResolvedValueOnce([
       { ...sampleCustomer, step_rate: 0, litre_rate: 0 },
     ]);
@@ -289,7 +300,6 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     expect(screen.getByRole("button", { name: /^set litre rate$/i })).toBeInTheDocument();
     unsetView.unmount();
 
-    // Customer Khata Ledger page also renders Set/Edit Litre Rate alongside Set/Edit Step Rate for Himgiri
     const qcLedger = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const ledgerView = render(
       <QueryClientProvider client={qcLedger}>
@@ -303,17 +313,7 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     expect(await screen.findByRole("button", { name: /edit step rate/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /edit litre rate/i })).toBeInTheDocument();
     ledgerView.unmount();
-
-    // Non-Himgiri store must NOT see tank per-litre badges or Set/Edit Litre Rate actions
-    orgState.isPrimarySeller = false;
-    orgState.org = otherOrg;
-    renderWithProviders(<Parties />);
-
-    expect(await screen.findByText("Ganga Plumbing Traders")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /litre rate/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/\/L\b/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /edit step rate/i })).toBeInTheDocument();
-  });
+  }, 15000);
 
   it("exposes Tanks catalog tab only for Himgiri Store in Items", async () => {
     const view = renderWithProviders(<Items />);

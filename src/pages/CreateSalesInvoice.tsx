@@ -3536,19 +3536,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         onOpenPartySettings={() => {
           setPartySettingsOpen(true);
         }}
-        onCreated={async (created, extras) => {
+        onCreated={(created, extras) => {
           setParties((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
-          let latestMatrix = partyPricesMatrix;
-          if (orgId && !isPurchase) {
-            try {
-              const rows = await partyPricesService.listForOrg(orgId);
-              latestMatrix = partyPricesService.buildPartyPriceMatrix(rows);
-              setPartyPricesMatrix(latestMatrix);
-            } catch {
-              // ignore fetch failure and keep existing matrix
-            }
-          }
-          handleSelectInvoiceParty(created, latestMatrix);
+          handleSelectInvoiceParty(created);
           setEditingParty(null);
           if (extras?.customValues) {
             setPartyCustomValues(extras.customValues);
@@ -3561,6 +3551,16 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                 selectedId: extras.selectedShippingAddress?.id || null,
               },
             }));
+          }
+          if (orgId && !isPurchase && created.custom_inventory_enabled) {
+            partyPricesService
+              .listForOrg(orgId)
+              .then((rows) => {
+                const latestMatrix = partyPricesService.buildPartyPriceMatrix(rows);
+                setPartyPricesMatrix(latestMatrix);
+                handleSelectInvoiceParty(created, latestMatrix);
+              })
+              .catch(() => {});
           }
         }}
       />
