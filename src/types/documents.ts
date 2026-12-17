@@ -35,11 +35,13 @@ export interface DocumentLineItem {
   barcode?: string;
   sku?: string;
   hsn?: string;
-  itemKind?: "finished" | "assembly" | "component" | "raw_material" | "general" | "service";
+  itemKind?: "finished" | "assembly" | "component" | "raw_material" | "general" | "service" | "tank";
   trackInStockflow?: boolean;
   steps?: number | null;
   stepRate?: number | null;
-  pricingMode?: "manual" | "step_rate";
+  litres?: number | null;
+  litreRate?: number | null;
+  pricingMode?: "manual" | "step_rate" | "litre_rate";
   quantity: number;
   unit: string;
   altUnit?: string;

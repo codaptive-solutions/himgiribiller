@@ -7,7 +7,8 @@ export type ProductItemKind =
   | "component"
   | "raw_material"
   | "general"
-  | "service";
+  | "service"
+  | "tank";
 
 export const PRODUCT_ITEM_KIND_LABELS: Record<ProductItemKind, string> = {
   finished: "Finished Ladder",
@@ -16,10 +17,11 @@ export const PRODUCT_ITEM_KIND_LABELS: Record<ProductItemKind, string> = {
   raw_material: "Raw Material",
   general: "Non-Ladder / General",
   service: "Service",
+  tank: "Water Tank",
 };
 
 export function resolveProductItemKind(
-  product?: Partial<Pick<ProductRecord, "item_kind" | "category" | "steps" | "stockflow_item_id">> | null
+  product?: Partial<Pick<ProductRecord, "item_kind" | "category" | "steps" | "litres" | "stockflow_item_id">> | null
 ): ProductItemKind {
   if (product?.item_kind) return product.item_kind;
   const cat = (product?.category || "").trim().toLowerCase();
@@ -28,11 +30,16 @@ export function resolveProductItemKind(
   if (cat.includes("raw")) return "raw_material";
   if (product?.steps != null || product?.stockflow_item_id) return "finished";
   if (cat.includes("ladder")) return "finished";
+  if (product?.litres != null || cat.includes("tank")) return "tank";
   return "general";
 }
 
 export function isLadderItemKind(kind?: ProductItemKind | null): boolean {
   return kind === "finished" || kind === "assembly";
+}
+
+export function isTankItemKind(kind?: ProductItemKind | null): boolean {
+  return kind === "tank";
 }
 
 export function isComponentOrRawKind(kind?: ProductItemKind | null): boolean {
@@ -51,6 +58,7 @@ export interface ProductRecord {
   track_in_stockflow?: boolean;
   material: string;
   steps?: number | null;
+  litres?: number | null;
   unit: string;
   alt_unit?: string | null;
   alt_unit_conversion?: number | null;
@@ -126,11 +134,20 @@ export const productsService = {
       sku: input.sku || `HL-${Date.now().toString(36).toUpperCase()}`,
       barcode: input.barcode || "",
       hsn_code: input.hsn_code || inferLadderHsn(input.name, input.material),
-      category: input.category || (resolvedKind === "service" ? "Services" : isLadderItemKind(resolvedKind) ? "Ladders" : "General"),
+      category:
+        input.category ||
+        (resolvedKind === "service"
+          ? "Services"
+          : resolvedKind === "tank"
+          ? "Water Tanks"
+          : isLadderItemKind(resolvedKind)
+          ? "Ladders"
+          : "General"),
       item_kind: resolvedKind,
       track_in_stockflow: Boolean(input.track_in_stockflow || input.stockflow_item_id),
       material: input.material || "",
       steps: input.steps ?? null,
+      ...(input.litres != null ? { litres: Number(input.litres) } : {}),
       unit: (input.unit || "PCS").toUpperCase(),
       alt_unit: input.alt_unit || null,
       alt_unit_conversion: input.alt_unit_conversion ?? null,

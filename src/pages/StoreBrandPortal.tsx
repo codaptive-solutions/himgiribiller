@@ -26,6 +26,7 @@ export default function StoreBrandPortal() {
       if (res) {
         setResolvedStoreName(res.branding.store_name || res.name);
         setPortalStorePreference(res.org_id, res.brand_slug);
+        window.dispatchEvent(new CustomEvent("himgiri_portal_changed", { detail: res }));
       }
     });
   }, [cleanSlug]);

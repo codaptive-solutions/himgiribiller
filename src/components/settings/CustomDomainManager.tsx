@@ -8,8 +8,9 @@ import {
   isApexDomain,
   type DnsRecordSpec,
   type DomainVerificationStatus,
+  type VercelVerificationChallenge,
 } from "@/services/domainVerificationService";
-import { buildStorePortalUrl, normalizeCustomDomain } from "@/utils/storeBrandUrl";
+import { buildStorePortalUrl, normalizeCustomDomain, slugifyBrandSlug } from "@/utils/storeBrandUrl";
 import { HIMGIRI_VERCEL_HOST } from "@/config/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,7 +106,10 @@ export function CustomDomainManager({
   const [disconnecting, setDisconnecting] = useState(false);
   const [vercelSyncState, setVercelSyncState] = useState<{
     synced: boolean | null;
+    attached?: boolean;
+    verified?: boolean;
     detail?: string;
+    challenges?: VercelVerificationChallenge[];
   }>({ synced: null });
 
   useEffect(() => {
@@ -125,7 +129,26 @@ export function CustomDomainManager({
           })
         : []
     );
+    if (customDomain && normalizeCustomDomain(customDomain) !== HIMGIRI_VERCEL_HOST) {
+      let active = true;
+      domainVerificationService.getVercelDomainStatus(orgId, customDomain).then((vState) => {
+        if (!active || !vState) return;
+        setVercelSyncState({
+          synced: vState.attached && vState.verified,
+          attached: vState.attached,
+          verified: vState.verified,
+          detail: vState.detail,
+          challenges: vState.challenges,
+        });
+      });
+      return () => {
+        active = false;
+      };
+    } else {
+      setVercelSyncState({ synced: null });
+    }
   }, [
+    orgId,
     customDomain,
     customDomainStatus,
     customDomainVerificationToken,
@@ -184,7 +207,10 @@ export function CustomDomainManager({
       setRecords(res.records);
       setVercelSyncState({
         synced: typeof res.vercelSynced === "boolean" ? res.vercelSynced : null,
+        attached: res.vercelAttached,
+        verified: res.vercelVerified,
         detail: res.vercelSyncDetail,
+        challenges: res.vercelVerificationRecords,
       });
       toast.success(
         regenerateToken
@@ -216,7 +242,10 @@ export function CustomDomainManager({
       setRecords(result.records);
       setVercelSyncState({
         synced: typeof result.vercelSynced === "boolean" ? result.vercelSynced : null,
+        attached: result.vercelAttached,
+        verified: result.vercelVerified,
         detail: result.vercelSyncDetail,
+        challenges: result.vercelVerificationRecords,
       });
       if (result.verified) {
         toast.success(result.message);
@@ -251,7 +280,9 @@ export function CustomDomainManager({
 
   const badgeMeta = STATUS_BADGE_MAP[status] || STATUS_BADGE_MAP.unconfigured;
   const StatusIcon = badgeMeta.icon;
-  const slugUrl = brandSlug ? buildStorePortalUrl({ brandSlug }) : "";
+  const cleanSlug = slugifyBrandSlug(brandSlug);
+  const slugUrl = cleanSlug ? buildStorePortalUrl({ brandSlug: cleanSlug }) : "";
+  const slugFallbackHref = cleanSlug ? `/s/${cleanSlug}` : "";
   const defaultExpectedTarget = domainInput
     ? isApexDomain(domainInput)
       ? DEFAULT_A_TARGET
@@ -279,7 +310,7 @@ export function CustomDomainManager({
               Copy
             </Button>
             <Button asChild type="button" size="sm" variant="outline" className="h-7 px-2.5 text-[11px]">
-              <a href={`/s/${brandSlug}`} target="_blank" rel="noreferrer">
+              <a href={slugFallbackHref} target="_blank" rel="noreferrer">
                 <ExternalLink className="w-3 h-3 mr-1" />
                 Open
               </a>
@@ -430,6 +461,7 @@ export function CustomDomainManager({
 
           {activeDomain &&
             normalizeCustomDomain(activeDomain) !== HIMGIRI_VERCEL_HOST &&
+            !vercelSyncState.attached &&
             vercelSyncState.synced !== true && (
               <div className="px-3.5 py-2.5 bg-amber-500/10 border-b border-amber-500/25 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -465,6 +497,69 @@ export function CustomDomainManager({
                 )}
               </div>
             )}
+
+          {activeDomain &&
+            normalizeCustomDomain(activeDomain) !== HIMGIRI_VERCEL_HOST &&
+            vercelSyncState.attached &&
+            vercelSyncState.verified === false && (
+              <div className="px-3.5 py-2.5 bg-blue-500/10 border-b border-blue-500/25 text-[11px] space-y-2">
+                <p className="font-bold text-blue-800 dark:text-blue-200 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  Vercel Ownership Verification Required for {activeDomain} (Clears 404: DEPLOYMENT_NOT_FOUND)
+                </p>
+                <p className="text-blue-900/90 dark:text-blue-200/90 leading-relaxed">
+                  <strong>{activeDomain}</strong> is attached to your Vercel project, but Vercel
+                  requires ownership verification before routing live HTTPS traffic. Add the TXT
+                  record below in your DNS provider (Cloudflare / registrar), then click{" "}
+                  <strong>Verify DNS Records</strong>:
+                </p>
+                {vercelSyncState.challenges && vercelSyncState.challenges.length > 0 ? (
+                  <div className="space-y-1.5 rounded-lg border border-blue-500/20 bg-background/80 p-2.5">
+                    {vercelSyncState.challenges.map((ch, idx) => (
+                      <div key={idx} className="font-mono text-[10px] flex flex-wrap items-center gap-2">
+                        <Badge variant="outline" className="text-[9px]">{ch.type}</Badge>
+                        <span>
+                          Host: <strong>{ch.domain}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(ch.domain, "Vercel TXT host")}
+                          className="p-0.5 rounded hover:bg-muted text-muted-foreground"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        <span className="break-all">
+                          Value: <strong>{ch.value}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(ch.value, "Vercel verification value")}
+                          className="p-0.5 rounded hover:bg-muted text-muted-foreground"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-muted-foreground">
+                    Open <strong>Vercel -&gt; Project -&gt; Settings -&gt; Domains -&gt; {activeDomain}</strong>{" "}
+                    and expand the red <strong>Verification Required</strong> dropdown to copy Vercel&apos;s{" "}
+                    <span className="font-mono">_vercel</span> TXT record.
+                  </p>
+                )}
+              </div>
+            )}
+
+          {/* Cloudflare / Registrar Tip */}
+          <div className="px-3.5 py-2 bg-muted/20 border-b border-border text-[10px] text-muted-foreground leading-relaxed">
+            <strong>DNS Tip (Cloudflare / GoDaddy / Namecheap):</strong> Keep{" "}
+            <span className="font-mono text-foreground">{records[0]?.recordType}</span> proxy set to{" "}
+            <strong>DNS Only (Grey Cloud)</strong> on Cloudflare (or set Cloudflare SSL/TLS to{" "}
+            <strong>Full (strict)</strong> if proxied), and add the{" "}
+            <span className="font-mono text-foreground">TXT</span> verification record using the
+            exact Name/Host listed in the table below.
+          </div>
 
           {/* Desktop & Scrollable Mobile Table */}
           <div className="overflow-x-auto">

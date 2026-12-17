@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { partiesService, type PartyRecord, type PartyType } from "@/services/partiesService";
+import { useOrganization } from "@/hooks/useOrganization";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import { UnsavedChangesDialog } from "@/components/common/UnsavedChangesDialog";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
@@ -185,6 +186,7 @@ export function CreateNewPartyModal({
   onOpenPartySettings,
   onCreated,
 }: CreateNewPartyModalProps) {
+  const { isPrimarySeller } = useOrganization();
   const [activeTab, setActiveTab] = useState<PartySectionTab>("basic");
   const [saving, setSaving] = useState(false);
 
@@ -220,10 +222,12 @@ export function CreateNewPartyModal({
   const [editingShippingEntry, setEditingShippingEntry] = useState<ShippingAddressEntry | null>(null);
   const [addShippingOpen, setAddShippingOpen] = useState(false);
 
-  // Credit Settings
+  // Credit Settings & Partner Rates
   const [creditPeriodValue, setCreditPeriodValue] = useState("30");
   const [creditPeriodUnit, setCreditPeriodUnit] = useState<"Days" | "Weeks" | "Months">("Days");
   const [creditLimit, setCreditLimit] = useState("0");
+  const [stepRateInput, setStepRateInput] = useState("");
+  const [litreRateInput, setLitreRateInput] = useState("");
 
   // Contact Person Details
   const [contactName, setContactName] = useState("");
@@ -269,6 +273,8 @@ export function CreateNewPartyModal({
     setCreditPeriodValue("30");
     setCreditPeriodUnit("Days");
     setCreditLimit("0");
+    setStepRateInput("");
+    setLitreRateInput("");
     setContactName("");
     setContactDob("");
     setDobPickerOpen(false);
@@ -317,6 +323,14 @@ export function CreateNewPartyModal({
         setStateName(partyToEdit.state || "");
         setCity(partyToEdit.city || "");
         setCreditLimit(String(partyToEdit.credit_limit ?? 0));
+        setStepRateInput(
+          partyToEdit.step_rate && partyToEdit.step_rate > 0 ? String(partyToEdit.step_rate) : ""
+        );
+        setLitreRateInput(
+          isPrimarySeller && partyToEdit.litre_rate && partyToEdit.litre_rate > 0
+            ? String(partyToEdit.litre_rate)
+            : ""
+        );
         setShippingAddresses(seededShippingList);
         setSelectedShippingId(
           initialSelectedShippingId || seededShippingList[0]?.id || null
@@ -348,6 +362,15 @@ export function CreateNewPartyModal({
           (creditPeriodValue !== "" && creditPeriodValue !== "30") ||
           creditPeriodUnit !== "Days" ||
           creditLimit !== String(partyToEdit.credit_limit ?? 0) ||
+          stepRateInput.trim() !==
+            (partyToEdit.step_rate && partyToEdit.step_rate > 0
+              ? String(partyToEdit.step_rate)
+              : "") ||
+          (isPrimarySeller &&
+            litreRateInput.trim() !==
+              (partyToEdit.litre_rate && partyToEdit.litre_rate > 0
+                ? String(partyToEdit.litre_rate)
+                : "")) ||
           contactName.trim() ||
           contactDob ||
           bankAccountNo.trim() ||
@@ -376,6 +399,8 @@ export function CreateNewPartyModal({
         (creditPeriodValue !== "" && creditPeriodValue !== "30") ||
         creditPeriodUnit !== "Days" ||
         (creditLimit !== "" && creditLimit !== "0") ||
+        (stepRateInput.trim() !== "" && stepRateInput.trim() !== "0") ||
+        (isPrimarySeller && litreRateInput.trim() !== "" && litreRateInput.trim() !== "0") ||
         contactName.trim() ||
         contactDob ||
         bankAccountNo.trim() ||
@@ -410,6 +435,9 @@ export function CreateNewPartyModal({
     creditPeriodValue,
     creditPeriodUnit,
     creditLimit,
+    stepRateInput,
+    litreRateInput,
+    isPrimarySeller,
     contactName,
     contactDob,
     bankAccountNo,
@@ -590,6 +618,13 @@ export function CreateNewPartyModal({
         )?.[0] || "";
       const stateCode = extractStateCode(gstin) || matchedCode || "09";
 
+      const numericStepRate =
+        partyType === "customer" ? Math.max(0, Number(stepRateInput || 0)) : 0;
+      const numericLitreRate =
+        partyType === "customer" && isPrimarySeller
+          ? Math.max(0, Number(litreRateInput || 0))
+          : 0;
+
       let created: PartyRecord;
       if (partyToEdit) {
         if (
@@ -605,6 +640,18 @@ export function CreateNewPartyModal({
             email: email.trim(),
             gstin: gstin.trim(),
             address: address.trim(),
+            step_rate: numericStepRate,
+            ...(numericStepRate !== Number(partyToEdit.step_rate || 0)
+              ? { step_rate_source: "manual" as const }
+              : {}),
+            ...(isPrimarySeller
+              ? {
+                  litre_rate: numericLitreRate,
+                  ...(numericLitreRate !== Number(partyToEdit.litre_rate || 0)
+                    ? { litre_rate_source: "manual" as const }
+                    : {}),
+                }
+              : {}),
           });
         } else {
           created = {
@@ -623,6 +670,10 @@ export function CreateNewPartyModal({
             credit_limit: Number(creditLimit || 0),
             opening_balance: numericOpening,
             balance_type: balanceType,
+            ...(partyType === "customer" ? { step_rate: numericStepRate } : {}),
+            ...(partyType === "customer" && isPrimarySeller
+              ? { litre_rate: numericLitreRate }
+              : {}),
           };
         }
         toast.success(`Party "${created.name}" updated`);
@@ -673,6 +724,11 @@ export function CreateNewPartyModal({
             credit_limit: Number(creditLimit || 0),
             opening_balance: numericOpening,
             balance_type: balanceType,
+            step_rate: numericStepRate,
+            step_rate_source: "manual",
+            ...(isPrimarySeller && numericLitreRate > 0
+              ? { litre_rate: numericLitreRate, litre_rate_source: "manual" as const }
+              : {}),
           });
         } else {
           created = await partiesService.createSupplier(orgId, {
@@ -708,6 +764,10 @@ export function CreateNewPartyModal({
           credit_limit: Number(creditLimit || 0),
           opening_balance: numericOpening,
           balance_type: balanceType,
+          ...(partyType === "customer" ? { step_rate: numericStepRate } : {}),
+          ...(partyType === "customer" && isPrimarySeller
+            ? { litre_rate: numericLitreRate }
+            : {}),
           is_active: true,
         };
       }
@@ -1262,52 +1322,102 @@ export function CreateNewPartyModal({
               )}
 
               {activeTab === "credit" && (
-                <div className="rounded-xl border border-border p-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-medium">Credit Period</Label>
-                      <div className="flex items-center">
-                        <Input
-                          type="number"
-                          min={0}
-                          value={creditPeriodValue}
-                          onChange={(e) => setCreditPeriodValue(e.target.value)}
-                          className="h-9 rounded-r-none text-xs font-mono"
-                        />
-                        <Select
-                          value={creditPeriodUnit}
-                          onValueChange={(v) =>
-                            setCreditPeriodUnit(v as "Days" | "Weeks" | "Months")
-                          }
-                        >
-                          <SelectTrigger className="h-9 w-28 rounded-l-none border-l-0 text-xs">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Days">Days</SelectItem>
-                            <SelectItem value="Weeks">Weeks</SelectItem>
-                            <SelectItem value="Months">Months</SelectItem>
-                          </SelectContent>
-                        </Select>
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-border p-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-[11px] font-medium">Credit Period</Label>
+                        <div className="flex items-center">
+                          <Input
+                            type="number"
+                            min={0}
+                            value={creditPeriodValue}
+                            onChange={(e) => setCreditPeriodValue(e.target.value)}
+                            className="h-9 rounded-r-none text-xs font-mono"
+                          />
+                          <Select
+                            value={creditPeriodUnit}
+                            onValueChange={(v) =>
+                              setCreditPeriodUnit(v as "Days" | "Weeks" | "Months")
+                            }
+                          >
+                            <SelectTrigger className="h-9 w-28 rounded-l-none border-l-0 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Days">Days</SelectItem>
+                              <SelectItem value="Weeks">Weeks</SelectItem>
+                              <SelectItem value="Months">Months</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-medium">Credit Limit</Label>
-                      <div className="flex items-center">
-                        <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
-                          ₹
-                        </span>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={creditLimit}
-                          onChange={(e) => setCreditLimit(e.target.value)}
-                          className="h-9 rounded-l-none text-xs font-mono"
-                        />
+                      <div className="space-y-1.5">
+                        <Label className="text-[11px] font-medium">Credit Limit</Label>
+                        <div className="flex items-center">
+                          <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                            ₹
+                          </span>
+                          <Input
+                            type="number"
+                            min={0}
+                            value={creditLimit}
+                            onChange={(e) => setCreditLimit(e.target.value)}
+                            className="h-9 rounded-l-none text-xs font-mono"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
+
+                  {partyType === "customer" && (
+                    <div className="rounded-xl border border-border p-4 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <Label className="text-[11px] font-medium">
+                            Ladder Per-Step Rate (₹/Step)
+                          </Label>
+                          <div className="flex items-center">
+                            <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                              ₹
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={stepRateInput}
+                              onChange={(e) => setStepRateInput(e.target.value)}
+                              placeholder="e.g. 500"
+                              className="h-9 rounded-l-none text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        {isPrimarySeller && (
+                          <div className="space-y-1.5">
+                            <Label className="text-[11px] font-medium">
+                              Tank Per-Litre Rate (₹/Litre)
+                            </Label>
+                            <div className="flex items-center">
+                              <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                                ₹
+                              </span>
+                              <Input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={litreRateInput}
+                                onChange={(e) => setLitreRateInput(e.target.value)}
+                                placeholder="e.g. 4.50"
+                                className="h-9 rounded-l-none text-xs font-mono"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

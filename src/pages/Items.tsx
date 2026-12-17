@@ -8,9 +8,11 @@ import {
   PRODUCT_ITEM_KIND_LABELS,
   resolveProductItemKind,
   isLadderItemKind,
+  isTankItemKind,
   isComponentOrRawKind,
   type ProductRecord,
 } from "@/services/productsService";
+import { isTankProductOrLine, resolveTankLitres } from "@/utils/stepPricing";
 import {
   DEFAULT_INVOICE_QUICK_SETTINGS,
   useInvoiceQuickSettings,
@@ -46,7 +48,7 @@ export default function Items() {
   const quickSettings = quickSettingsData || DEFAULT_INVOICE_QUICK_SETTINGS;
 
   const [products, setProducts] = useState<ProductRecord[]>([]);
-  const [kindTab, setKindTab] = useState<"all" | "ladders" | "components" | "general" | "services">("all");
+  const [kindTab, setKindTab] = useState<"all" | "ladders" | "tanks" | "components" | "general" | "services">("all");
   const [inwardModalOpen, setInwardModalOpen] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
@@ -85,6 +87,17 @@ export default function Items() {
     return products.filter((p) => {
       const k = resolveProductItemKind(p);
       if (kindTab === "ladders") return isLadderItemKind(k);
+      if (kindTab === "tanks") {
+        return (
+          isTankItemKind(k) ||
+          isTankProductOrLine({
+            productName: p.name,
+            category: p.category,
+            itemKind: k,
+            litres: p.litres,
+          })
+        );
+      }
       if (kindTab === "components") return isComponentOrRawKind(k);
       if (kindTab === "general") return k === "general";
       if (kindTab === "services") return k === "service";
@@ -196,6 +209,22 @@ export default function Items() {
           <TabsTrigger value="ladders">
             Ladders ({products.filter((p) => isLadderItemKind(resolveProductItemKind(p))).length})
           </TabsTrigger>
+          {isPrimarySeller && (
+            <TabsTrigger value="tanks">
+              Tanks (
+              {
+                products.filter((p) =>
+                  isTankProductOrLine({
+                    productName: p.name,
+                    category: p.category,
+                    itemKind: resolveProductItemKind(p),
+                    litres: p.litres,
+                  })
+                ).length
+              }
+              )
+            </TabsTrigger>
+          )}
           <TabsTrigger value="components">
             Components &amp; Raw ({products.filter((p) => isComponentOrRawKind(resolveProductItemKind(p))).length})
           </TabsTrigger>
@@ -227,6 +256,22 @@ export default function Items() {
                       <Badge variant="secondary" className="text-[9px] shrink-0">
                         {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
                       </Badge>
+                      {isPrimarySeller &&
+                        (() => {
+                          const tankL = isTankProductOrLine({
+                            productName: p.name,
+                            category: p.category,
+                            itemKind: resolveProductItemKind(p),
+                            litres: p.litres,
+                          })
+                            ? resolveTankLitres(p.name, p.litres, undefined, p.category, resolveProductItemKind(p))
+                            : null;
+                          return tankL ? (
+                            <Badge variant="outline" className="text-[9px] font-mono shrink-0">
+                              {tankL} L
+                            </Badge>
+                          ) : null;
+                        })()}
                       {p.stockflow_item_id && (
                         <Badge variant="outline" className="text-[9px] shrink-0">
                           Stockflow
@@ -306,6 +351,22 @@ export default function Items() {
                         <Badge variant="secondary" className="text-[10px] font-medium">
                           {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
                         </Badge>
+                        {isPrimarySeller &&
+                          (() => {
+                            const tankL = isTankProductOrLine({
+                              productName: p.name,
+                              category: p.category,
+                              itemKind: resolveProductItemKind(p),
+                              litres: p.litres,
+                            })
+                              ? resolveTankLitres(p.name, p.litres, undefined, p.category, resolveProductItemKind(p))
+                              : null;
+                            return tankL ? (
+                              <Badge variant="outline" className="text-[10px] font-mono font-medium">
+                                {tankL} L
+                              </Badge>
+                            ) : null;
+                          })()}
                         {p.stockflow_item_id && (
                           <Badge variant="outline" className="text-[10px] font-medium">
                             Stockflow

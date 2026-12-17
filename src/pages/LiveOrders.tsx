@@ -154,6 +154,11 @@ export default function LiveOrders() {
                             {formatINR(Number(order.customer_step_rate))}/step
                           </Badge>
                         )}
+                        {Number(order.customer_litre_rate || 0) > 0 && (
+                          <Badge variant="outline" className="text-[10px] font-mono border-sky-500/40 text-primary">
+                            {formatINR(Number(order.customer_litre_rate))}/L
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs font-semibold">
                         {order.company_name || order.customer_name}

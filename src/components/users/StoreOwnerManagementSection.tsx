@@ -421,15 +421,30 @@ export function StoreOwnerManagementSection({
                             >
                               <Copy className="w-3 h-3" />
                             </button>
-                            {so.brandSlug && (
+                            {(so.customDomain || so.brandSlug) && (
                               <a
-                                href={`/s/${so.brandSlug}`}
+                                href={
+                                  buildStorePortalUrl({
+                                    brandSlug: so.brandSlug,
+                                    customDomain: so.customDomain,
+                                  }) || `/s/${so.brandSlug}`
+                                }
                                 target="_blank"
                                 rel="noreferrer"
                                 aria-label={`Open portal for ${so.storeName}`}
                                 className="p-0.5 rounded hover:bg-primary/10"
                               >
                                 <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                            {so.customDomain && so.brandSlug && (
+                              <a
+                                href={`/s/${so.brandSlug}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[10px] underline text-muted-foreground hover:text-primary"
+                              >
+                                /s/{so.brandSlug}
                               </a>
                             )}
                           </span>

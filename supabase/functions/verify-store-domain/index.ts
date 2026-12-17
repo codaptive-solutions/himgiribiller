@@ -9,6 +9,41 @@ const corsHeaders = {
 const DEFAULT_CNAME_TARGET = "cname.vercel-dns.com";
 const DEFAULT_A_TARGET = "76.76.21.21";
 
+function isVercelIp(ip: string): boolean {
+  const clean = ip.trim();
+  if (!clean) return false;
+  if (clean === DEFAULT_A_TARGET || clean === "76.76.21.98" || clean === "76.76.21.142") return true;
+  if (/^76\.76\.21\.\d{1,3}$/.test(clean)) return true;
+  if (/^216\.198\.79\.\d{1,3}$/.test(clean)) return true;
+  if (/^64\.29\.17\.\d{1,3}$/.test(clean)) return true;
+  return false;
+}
+
+function isCloudflareProxyIp(ip: string): boolean {
+  const m = ip.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  // Cloudflare Anycast IPv4 ranges used by proxied records
+  if (a === 104 && b >= 16 && b <= 31) return true;
+  if (a === 172 && b >= 64 && b <= 71) return true;
+  if (a === 162 && (b === 158 || b === 159)) return true;
+  if (a === 188 && b === 114) return true;
+  if (a === 198 && b === 41) return true;
+  if (a === 190 && b === 93) return true;
+  return false;
+}
+
+function extractRootDomain(domain: string): string {
+  const parts = domain.split(".").filter(Boolean);
+  if (parts.length <= 2) return domain;
+  const tailTwo = parts.slice(-2).join(".");
+  if (TWO_LEVEL_TLDS.has(tailTwo) && parts.length >= 3) {
+    return parts.slice(-3).join(".");
+  }
+  return parts.slice(-2).join(".");
+}
+
 const TWO_LEVEL_TLDS = new Set([
   "co.in",
   "com.in",
@@ -118,13 +153,75 @@ async function queryDohRecords(
   return [];
 }
 
+interface VercelSyncResult {
+  attempted: boolean;
+  ok: boolean;
+  attached?: boolean;
+  verifiedByVercel?: boolean;
+  misconfigured?: boolean;
+  configuredBy?: string | null;
+  verificationRecords?: Array<{ type: string; domain: string; value: string }>;
+  reason?: string;
+  detail?: string;
+}
+
+async function resolveVercelTeamId(
+  token: string,
+  projectId: string,
+  explicitTeamId: string
+): Promise<string> {
+  if (explicitTeamId) return explicitTeamId;
+
+  const direct = await fetch(
+    `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  ).catch(() => null);
+  if (direct?.ok) {
+    return "";
+  }
+
+  // Check defaultTeamId from /v2/user first (fast path for single-team Hobby/Pro tokens)
+  const userResp = await fetch("https://api.vercel.com/v2/user", {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  const userData: any = userResp?.ok ? await userResp.json().catch(() => null) : null;
+  const defaultTeamId = String(userData?.user?.defaultTeamId || "").trim();
+  if (defaultTeamId) {
+    const defProbe = await fetch(
+      `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}?teamId=${encodeURIComponent(defaultTeamId)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    ).catch(() => null);
+    if (defProbe?.ok) return defaultTeamId;
+  }
+
+  const teamsResp = await fetch("https://api.vercel.com/v2/teams", {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  if (!teamsResp?.ok) return defaultTeamId;
+
+  const teamsData = await teamsResp.json().catch(() => ({}));
+  const teams = Array.isArray(teamsData?.teams) ? teamsData.teams : [];
+  for (const t of teams) {
+    const tid = String(t?.id || "").trim();
+    if (!tid) continue;
+    const probe = await fetch(
+      `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}?teamId=${encodeURIComponent(tid)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    ).catch(() => null);
+    if (probe?.ok) {
+      return tid;
+    }
+  }
+  return defaultTeamId;
+}
+
 async function syncVercelProjectDomain(
   method: "POST" | "DELETE",
   domain: string
-): Promise<{ attempted: boolean; ok: boolean; reason?: string; detail?: string }> {
-  const token = Deno.env.get("VERCEL_API_TOKEN") || "";
-  const projectId = Deno.env.get("VERCEL_PROJECT_ID") || "";
-  const teamId = Deno.env.get("VERCEL_TEAM_ID") || "";
+): Promise<VercelSyncResult> {
+  const token = (Deno.env.get("VERCEL_API_TOKEN") || "").trim();
+  const projectId = (Deno.env.get("VERCEL_PROJECT_ID") || "").trim();
+  const explicitTeamId = (Deno.env.get("VERCEL_TEAM_ID") || "").trim();
   if (!token || !projectId) {
     return {
       attempted: false,
@@ -134,42 +231,86 @@ async function syncVercelProjectDomain(
     };
   }
 
-  const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
-  const url =
-    method === "POST"
-      ? `https://api.vercel.com/v10/projects/${encodeURIComponent(projectId)}/domains${teamParam}`
-      : `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(domain)}${teamParam}`;
-
   try {
-    const resp = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      ...(method === "POST" ? { body: JSON.stringify({ name: domain }) } : {}),
-    });
-    const body = await resp.json().catch(() => ({}));
+    const teamId = await resolveVercelTeamId(token, projectId, explicitTeamId);
+    const teamParam = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
 
-    if (method === "POST" && !resp.ok) {
-      // Check if domain is already attached to THIS project vs another project
-      const checkResp = await fetch(
+    if (method === "DELETE") {
+      const delResp = await fetch(
         `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(domain)}${teamParam}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
+      );
+      const delBody = await delResp.json().catch(() => ({}));
+      return {
+        attempted: true,
+        ok: delResp.ok || delResp.status === 404,
+        attached: false,
+        detail: delBody?.error?.message || "Removed from Vercel project.",
+      };
+    }
+
+    const addResp = await fetch(
+      `https://api.vercel.com/v10/projects/${encodeURIComponent(projectId)}/domains${teamParam}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: domain }),
+      }
+    );
+    const addBody = await addResp.json().catch(() => ({}));
+
+    // Read authoritative domain status + trigger Vercel verification if pending
+    const getResp = await fetch(
+      `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(domain)}${teamParam}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    ).catch(() => null);
+    let domainObj: any = getResp?.ok ? await getResp.json().catch(() => null) : null;
+    const attached = Boolean(addResp.ok || domainObj?.name);
+
+    if (attached && domainObj && !domainObj.verified) {
+      const verResp = await fetch(
+        `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(domain)}/verify${teamParam}`,
+        { method: "POST", headers: { Authorization: `Bearer ${token}` } }
       ).catch(() => null);
-      if (checkResp?.ok) {
-        return {
-          attempted: true,
-          ok: true,
-          detail: "Attached to Vercel project.",
-        };
+      if (verResp?.ok) {
+        domainObj = await verResp.json().catch(() => domainObj);
       }
     }
 
+    const cfgResp = await fetch(
+      `https://api.vercel.com/v6/domains/${encodeURIComponent(domain)}/config${teamParam}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    ).catch(() => null);
+    const cfgBody: any = cfgResp?.ok ? await cfgResp.json().catch(() => null) : null;
+
+    const verificationRecords = Array.isArray(domainObj?.verification)
+      ? domainObj.verification
+          .filter((v: any) => v?.type && v?.domain && v?.value)
+          .map((v: any) => ({
+            type: String(v.type),
+            domain: String(v.domain),
+            value: String(v.value),
+          }))
+      : [];
+
     return {
       attempted: true,
-      ok: resp.ok,
-      detail: body?.error?.message || (resp.ok ? "Synced with Vercel project." : `HTTP ${resp.status}`),
+      ok: attached,
+      attached,
+      verifiedByVercel: Boolean(domainObj?.verified),
+      misconfigured: typeof cfgBody?.misconfigured === "boolean" ? cfgBody.misconfigured : undefined,
+      configuredBy: cfgBody?.configuredBy ?? null,
+      verificationRecords,
+      detail:
+        addBody?.error?.message ||
+        (attached
+          ? domainObj?.verified
+            ? "Attached & verified on Vercel."
+            : "Attached to Vercel project (awaiting Vercel domain verification)."
+          : `HTTP ${addResp.status}`),
     };
   } catch (err) {
     return {
@@ -177,6 +318,39 @@ async function syncVercelProjectDomain(
       ok: false,
       detail: err instanceof Error ? err.message : "Vercel API error",
     };
+  }
+}
+
+async function probeLiveDeploymentHttps(domain: string): Promise<{
+  reachable: boolean;
+  isDeploymentNotFound: boolean;
+  status?: number;
+}> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(`https://${domain}/`, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    const vercelErr = resp.headers.get("x-vercel-error") || "";
+    const text = await resp.text().catch(() => "");
+    const isNotFound =
+      vercelErr === "DEPLOYMENT_NOT_FOUND" ||
+      (resp.status === 404 && /DEPLOYMENT_NOT_FOUND/i.test(text));
+    const looksLikeOurSpa =
+      resp.ok &&
+      (/<div id="root"><\/div>/i.test(text) || /CredSmart|Himgiri/i.test(text));
+    return {
+      reachable: looksLikeOurSpa,
+      isDeploymentNotFound: isNotFound,
+      status: resp.status,
+    };
+  } catch {
+    return { reachable: false, isDeploymentNotFound: false };
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -231,6 +405,15 @@ serve(async (req) => {
       Boolean(orgMem && ["tool_owner", "store_owner", "admin"].includes(String(orgMem.role)));
     if (!allowed) {
       return json({ error: "Only Tool Owners, Store Owners, or Admins can manage store domains." }, 403);
+    }
+
+    if (action === "vercel_status") {
+      const domain = normalizeDomain(body?.customDomain || orgRow.custom_domain);
+      if (!isValidDomain(domain)) {
+        return json({ ok: true, vercelSync: { attempted: false, ok: false } });
+      }
+      const vercelSync = await syncVercelProjectDomain("POST", domain);
+      return json({ ok: true, vercelSync });
     }
 
     if (action === "configure") {
@@ -371,45 +554,86 @@ serve(async (req) => {
         normalizeDomain(orgRow.custom_domain_dns_target) ||
         (apex ? DEFAULT_A_TARGET : DEFAULT_CNAME_TARGET);
       const subLabel = extractSubdomainLabel(domain);
-      const txtHostFull = apex ? `_biller-verify.${domain}` : `_biller-verify.${domain}`;
+      const rootDomain = extractRootDomain(domain);
+      const txtHostFull = `_biller-verify.${domain}`;
+      const txtRootSubFull = `_biller-verify.${rootDomain}`;
       const expectedTxt = `biller-domain-verify=${tokenVal}`;
 
-      const [txtSubVals, txtRootVals, cnameVals, aVals] = await Promise.all([
+      // Attach domain to Vercel first so custom domain requests don't return 404 DEPLOYMENT_NOT_FOUND
+      const vercelSync = await syncVercelProjectDomain("POST", domain);
+
+      const [txtSubVals, txtDomainVals, txtRootVerifyVals, cnameVals, aVals, initialProbe] = await Promise.all([
         queryDohRecords(txtHostFull, "TXT"),
         queryDohRecords(domain, "TXT"),
+        txtRootSubFull !== txtHostFull
+          ? queryDohRecords(txtRootSubFull, "TXT")
+          : Promise.resolve([] as string[]),
         apex ? Promise.resolve([] as string[]) : queryDohRecords(domain, "CNAME"),
         queryDohRecords(domain, "A"),
+        probeLiveDeploymentHttps(domain),
       ]);
 
-      const observedTxt = Array.from(new Set([...txtSubVals, ...txtRootVals]));
-      const txtMatched = observedTxt.some((val) => val.includes(expectedTxt));
+      let liveProbe = initialProbe;
+      if (vercelSync.attached && liveProbe.isDeploymentNotFound) {
+        await new Promise((r) => setTimeout(r, 1500));
+        liveProbe = await probeLiveDeploymentHttps(domain);
+      }
 
-      let routingMatched = false;
-      const observedRouting = apex ? aVals : cnameVals.length > 0 ? cnameVals : aVals;
+      const observedTxt = Array.from(
+        new Set([...txtSubVals, ...txtDomainVals, ...txtRootVerifyVals])
+      );
+      const txtMatched =
+        observedTxt.some((val) => val.includes(expectedTxt)) ||
+        Boolean(vercelSync.verifiedByVercel && vercelSync.attached && liveProbe.reachable);
 
-      if (apex) {
-        routingMatched = aVals.includes(expectedTarget) || aVals.includes(DEFAULT_A_TARGET);
-      } else {
-        routingMatched =
-          cnameVals.some(
+      const isCloudflareProxied = aVals.some(isCloudflareProxyIp);
+      const observedRouting = apex
+        ? aVals
+        : cnameVals.length > 0
+          ? cnameVals
+          : aVals;
+
+      const directDnsMatched = apex
+        ? aVals.some((ip) => ip === expectedTarget || isVercelIp(ip))
+        : cnameVals.some(
             (val) =>
               val === expectedTarget ||
               val === DEFAULT_CNAME_TARGET ||
-              val.endsWith(".vercel-dns.com")
-          ) ||
-          aVals.includes(DEFAULT_A_TARGET);
-      }
+              val.endsWith(".vercel-dns.com") ||
+              /\.vercel-dns-\d+\.com$/i.test(val) ||
+              val === "himgiribiller-ochre.vercel.app"
+          ) || aVals.some(isVercelIp);
+
+      const proxiedToVercelMatched = Boolean(
+        vercelSync.attached &&
+          ((vercelSync.misconfigured === false && vercelSync.configuredBy) ||
+            (isCloudflareProxied && liveProbe.reachable))
+      );
+
+      const routingMatched = directDnsMatched || proxiedToVercelMatched;
 
       const verified = txtMatched && routingMatched;
       const nowIso = new Date().toISOString();
 
       const failureReasons: string[] = [];
       if (!routingMatched) {
-        failureReasons.push(
-          `${routingType} record on "${subLabel === "@" ? domain : domain}" did not resolve to ${expectedTarget} (observed: ${
-            observedRouting.length ? observedRouting.join(", ") : "none"
-          }).`
-        );
+        if (isCloudflareProxied) {
+          failureReasons.push(
+            `Cloudflare Proxy (Orange Cloud) detected on "${domain}" (IPs: ${observedRouting.join(", ")})${
+              liveProbe.isDeploymentNotFound
+                ? " and Vercel returned 404 DEPLOYMENT_NOT_FOUND — ensure the domain is added in Vercel Project Domains"
+                : liveProbe.reachable
+                  ? ""
+                  : " — set Cloudflare Proxy Status on this CNAME to DNS Only (Grey Cloud) or ensure Full (Strict) SSL forwards to Vercel"
+            }.`
+          );
+        } else {
+          failureReasons.push(
+            `${routingType} record on "${domain}" did not resolve to ${expectedTarget} (observed: ${
+              observedRouting.length ? observedRouting.join(", ") : "none"
+            }).`
+          );
+        }
       }
       if (!txtMatched) {
         failureReasons.push(
@@ -440,16 +664,14 @@ serve(async (req) => {
 
       if (updErr) return json({ error: updErr.message }, 400);
 
-      const vercelSync = verified
-        ? await syncVercelProjectDomain("POST", domain)
-        : { attempted: false, ok: false, detail: "Verify DNS first before attaching to Vercel." };
-
       return json({
         ok: true,
         verified,
         status: nextStatus,
         org: updated,
         vercelSync,
+        cloudflareProxied: isCloudflareProxied,
+        liveReachable: liveProbe.reachable,
         checks: {
           routing: {
             type: routingType,
@@ -457,6 +679,7 @@ serve(async (req) => {
             expected: expectedTarget,
             observed: observedRouting,
             matched: routingMatched,
+            cloudflareProxied: isCloudflareProxied,
           },
           txt: {
             type: "TXT",
@@ -467,9 +690,11 @@ serve(async (req) => {
           },
         },
         message: verified
-          ? vercelSync.ok
-            ? `Domain "${domain}" is verified and attached to Vercel.`
-            : `DNS verified for "${domain}". Next: add "${domain}" in Vercel Project -> Settings -> Domains (or configure VERCEL_API_TOKEN & VERCEL_PROJECT_ID).`
+          ? vercelSync.attached
+            ? vercelSync.verifiedByVercel
+              ? `Domain "${domain}" is verified${isCloudflareProxied ? " (via Cloudflare Proxy)" : ""} and active on Vercel.`
+              : `DNS records verified, but Vercel requires domain ownership verification (_vercel TXT) before serving HTTPS traffic.`
+            : `DNS verified for "${domain}". Next: ensure "${domain}" is added in Vercel Project -> Settings -> Domains.`
           : lastError,
       });
     }

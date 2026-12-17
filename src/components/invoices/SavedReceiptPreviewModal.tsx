@@ -136,6 +136,8 @@ export function SavedReceiptPreviewModal({
           igstAmount: it.igstAmount,
           steps: it.steps,
           stepRate: it.stepRate,
+          litres: it.litres,
+          litreRate: it.litreRate,
           altQty: it.altQty,
           altUnit: it.altUnit,
         }));

@@ -4,7 +4,9 @@ import {
   COLOR_SCHEMES,
   createBlankBrandingPreset,
   createDefaultBrandingPreset,
+  createStoreDefaultBrandingPreset,
   getBrandInitials,
+  isHimgiriOrganization,
   normalizeHexColor,
   STORE_METADATA,
   type BrandFontPreset,
@@ -100,8 +102,11 @@ export function BrandingStudio({
   onUpdateOrganization,
   onOpenInvoiceCustomizer,
 }: BrandingStudioProps) {
-  const { data: branding } = useBrandingSettings(orgId);
-  const { data: theme } = useThemeSettings(orgId);
+  const isHimgiri = Boolean(org && isHimgiriOrganization(org));
+  const fallbackBranding = org ? createStoreDefaultBrandingPreset(org) : undefined;
+  const defaultScheme = org && !isHimgiri ? "cobalt" : "himgiri";
+  const { data: branding } = useBrandingSettings(orgId, fallbackBranding);
+  const { data: theme } = useThemeSettings(orgId, defaultScheme);
   const { data: watermark } = useWatermarkSettings(orgId);
   const { data: invoiceDesign } = useInvoiceDesignSettings(orgId);
 
@@ -294,16 +299,19 @@ export function BrandingStudio({
 
   const handleResetToDefault = () => {
     markDirty();
-    const def = createDefaultBrandingPreset();
+    const def =
+      org && !isHimgiri
+        ? createStoreDefaultBrandingPreset(org)
+        : createDefaultBrandingPreset();
     applyBrandingState(def);
-    setColorScheme("himgiri");
+    setColorScheme(defaultScheme);
     setRadius(0.5);
     setFontFamily("inter");
     setWmEnabled(false);
-    setWmText(STORE_METADATA.name.toUpperCase());
+    setWmText((org?.name || STORE_METADATA.name).toUpperCase());
     setWmOpacity(0.06);
-    if (!orgDisplayName) setOrgDisplayName(STORE_METADATA.name);
-    if (!legalName) setLegalName(STORE_METADATA.legalName);
+    if (!orgDisplayName) setOrgDisplayName(org?.name || STORE_METADATA.name);
+    if (!legalName) setLegalName(org?.legal_name || STORE_METADATA.legalName);
     toast.info("Loaded default branding preset. Click Save All Branding to apply.");
   };
 
@@ -602,7 +610,16 @@ export function BrandingStudio({
                         Copy Store URL
                       </Button>
                       <Button asChild type="button" size="sm" variant="outline" className="h-7 px-2.5 text-[11px]">
-                        <a href={`/s/${slugifyBrandSlug(brandSlug)}`} target="_blank" rel="noreferrer">
+                        <a
+                          href={
+                            buildStorePortalUrl({
+                              brandSlug,
+                              customDomain: org?.custom_domain,
+                            }) || `/s/${slugifyBrandSlug(brandSlug)}`
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                        >
                           <ExternalLink className="w-3 h-3 mr-1" />
                           Open Portal
                         </a>

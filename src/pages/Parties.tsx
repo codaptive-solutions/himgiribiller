@@ -21,7 +21,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { ArrowUpDown, BookOpen, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpDown, BookOpen, Droplets, Layers, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
 
 export default function Parties() {
   const { org, orgId, isPrimarySeller } = useOrganization();
@@ -43,6 +43,9 @@ export default function Parties() {
   const [rateEditParty, setRateEditParty] = useState<PartyRecord | null>(null);
   const [editStepRate, setEditStepRate] = useState("");
   const [savingRate, setSavingRate] = useState(false);
+  const [litreRateEditParty, setLitreRateEditParty] = useState<PartyRecord | null>(null);
+  const [editLitreRate, setEditLitreRate] = useState("");
+  const [savingLitreRate, setSavingLitreRate] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const load = () => {
@@ -131,6 +134,30 @@ export default function Parties() {
     }
   };
 
+  const openEditLitreRateModal = (party: PartyRecord) => {
+    setLitreRateEditParty(party);
+    setEditLitreRate(party.litre_rate && party.litre_rate > 0 ? String(party.litre_rate) : "");
+  };
+
+  const handleSaveEditedLitreRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orgId || !litreRateEditParty || !isPrimarySeller) return;
+    setSavingLitreRate(true);
+    try {
+      await partiesService.updateCustomer(orgId, litreRateEditParty.id, {
+        litre_rate: Number(editLitreRate || 0),
+        litre_rate_source: "manual",
+      });
+      toast.success(`Updated tank per-litre rate for ${litreRateEditParty.name}`);
+      setLitreRateEditParty(null);
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update tank per-litre rate");
+    } finally {
+      setSavingLitreRate(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -203,6 +230,13 @@ export default function Parties() {
                         {p.step_rate_source === "mart_sync" ? " • Mart" : " • Custom"}
                       </Badge>
                     )}
+                    {isPrimarySeller && p.party_type === "customer" && Number(p.litre_rate || 0) > 0 && (
+                      <Badge variant="secondary" className="font-mono text-[10px] gap-1">
+                        <Droplets className="w-3 h-3 text-primary" />
+                        {formatINR(Number(p.litre_rate))}/L
+                        {p.litre_rate_source === "mart_sync" ? " • Mart" : " • Custom"}
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-muted-foreground truncate">
                     {p.phone || "No phone"} • GSTIN: {p.gstin || "Unregistered"}
@@ -230,6 +264,17 @@ export default function Parties() {
                     >
                       <Pencil className="w-3.5 h-3.5 text-primary" />
                       {Number(p.step_rate || 0) > 0 ? "Edit Step Rate" : "Set Step Rate"}
+                    </Button>
+                  )}
+                  {isPrimarySeller && p.party_type === "customer" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-xs"
+                      onClick={() => openEditLitreRateModal(p)}
+                    >
+                      <Droplets className="w-3.5 h-3.5 text-primary" />
+                      {Number(p.litre_rate || 0) > 0 ? "Edit Litre Rate" : "Set Litre Rate"}
                     </Button>
                   )}
                   <Button asChild size="sm" variant="outline" className="w-full sm:w-auto shrink-0">
@@ -329,6 +374,48 @@ export default function Parties() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {isPrimarySeller && (
+        <Dialog open={Boolean(litreRateEditParty)} onOpenChange={(v) => !v && setLitreRateEditParty(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Per-Litre Rate (Tanks) — {litreRateEditParty?.name}</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSaveEditedLitreRate} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <Label>Negotiated Price Per Litre (₹)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editLitreRate}
+                  onChange={(e) => setEditLitreRate(e.target.value)}
+                  placeholder="e.g. 4.50"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Used automatically on Himgiri Sales Invoices &amp; Quotations (Tank Litres × ₹/Litre).
+                </p>
+              </div>
+              {Number(editLitreRate || 0) > 0 && (
+                <div className="p-3 rounded-xl bg-muted/40 border border-border grid grid-cols-2 gap-2 font-mono text-[11px]">
+                  <div>500L Tank: {formatINR(500 * Number(editLitreRate))}</div>
+                  <div>750L Tank: {formatINR(750 * Number(editLitreRate))}</div>
+                  <div>1000L Tank: {formatINR(1000 * Number(editLitreRate))}</div>
+                  <div>2000L Tank: {formatINR(2000 * Number(editLitreRate))}</div>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setLitreRateEditParty(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingLitreRate}>
+                  {savingLitreRate ? "Saving..." : "Save Litre Rate"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <BulkImportExportModal
         open={bulkModalOpen}

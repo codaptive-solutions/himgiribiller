@@ -8,7 +8,11 @@ import {
   STORE_METADATA,
   writeActiveBrandSnapshot,
 } from "@/config/brand";
-import { detectPortalHostMode } from "@/utils/storeBrandUrl";
+import {
+  clearPortalStorePreference,
+  detectPortalHostMode,
+  normalizeCustomDomain,
+} from "@/utils/storeBrandUrl";
 
 export const ACTIVE_ORG_KEY = "himgiri_biller_active_org_id";
 export const REGISTERED_ORGS_CACHE_KEY = "himgiri_biller_registered_orgs_cache";
@@ -224,14 +228,19 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
 
       const portalMatched =
         domainMatchedOrg ||
-        (portalOrgId && list.find((o) => o.id === portalOrgId)) ||
         (urlSlug &&
-          list.find((o) => (o.brand_slug || "").trim().toLowerCase() === urlSlug));
+          list.find((o) => (o.brand_slug || "").trim().toLowerCase() === urlSlug)) ||
+        (portalMode.mode === "store" && portalOrgId && list.find((o) => o.id === portalOrgId));
 
       const selected = portalMatched || list.find((o) => o.id === savedId) || list[0] || null;
       setOrg(selected);
       if (selected) {
-        localStorage.setItem(ACTIVE_ORG_KEY, selected.id);
+        if (!portalMode.isCustomDomainHost) {
+          localStorage.setItem(ACTIVE_ORG_KEY, selected.id);
+        }
+        if (portalMode.mode !== "store") {
+          clearPortalStorePreference();
+        }
         const snap = readStoreBrandSnapshot(selected.id) || createStoreDefaultBrandingPreset(selected);
         writeActiveBrandSnapshot(snap, selected.id);
       }
@@ -249,6 +258,8 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   const switchOrganization = async (id: string) => {
     const next = organizations.find((o) => o.id === id) || getLocalOrgRegistry().find((o) => o.id === id);
     if (!next) return;
+    if (detectPortalHostMode().isCustomDomainHost) return;
+    clearPortalStorePreference();
     setOrg(next);
     localStorage.setItem(ACTIVE_ORG_KEY, next.id);
     const snap = readStoreBrandSnapshot(next.id) || createStoreDefaultBrandingPreset(next);

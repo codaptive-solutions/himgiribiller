@@ -104,7 +104,7 @@ export function BulkImportExportPanel({
   onDatasetLoaded,
   compact = false,
 }: BulkImportExportPanelProps) {
-  const { org, orgId } = useOrganization();
+  const { org, orgId, isPrimarySeller } = useOrganization();
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -227,6 +227,7 @@ export function BulkImportExportPanel({
         toDate: supportsDateFilter ? toDate : undefined,
         partyTypeFilter: supportsPartyFilter ? partyFilter : undefined,
         productKindFilter: supportsProductFilter ? productKindFilter : undefined,
+        isHimgiri: isPrimarySeller,
       }),
     [
       entityType,
@@ -238,6 +239,7 @@ export function BulkImportExportPanel({
       partyFilter,
       supportsProductFilter,
       productKindFilter,
+      isPrimarySeller,
     ]
   );
 
@@ -248,6 +250,7 @@ export function BulkImportExportPanel({
         toDate: supportsDateFilter ? toDate : undefined,
         partyTypeFilter: supportsPartyFilter ? partyFilter : undefined,
         productKindFilter: supportsProductFilter ? productKindFilter : undefined,
+        isHimgiri: isPrimarySeller,
       });
       toast.success(`Exported ${res.filename} (${res.recordCount} record(s))`);
     } catch (err) {
@@ -277,12 +280,13 @@ export function BulkImportExportPanel({
             : "sales_invoice",
         sellerGstin: org?.gstin,
         sellerStateCode: org?.state_code,
+        isHimgiri: isPrimarySeller,
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to parse uploaded file");
       return null;
     }
-  }, [rawImportFile, entityType, importDefaultPartyType, importDefaultDocType, org?.gstin, org?.state_code]);
+  }, [rawImportFile, entityType, importDefaultPartyType, importDefaultDocType, org?.gstin, org?.state_code, isPrimarySeller]);
 
   const previewSummary = useMemo(() => {
     if (!parsedResult) return null;
@@ -346,6 +350,7 @@ export function BulkImportExportPanel({
           recordKhataOnDocuments: recordKhataOnDocs,
           skipInvalidRows,
           skipDuplicateKhataEntries: skipDuplicateKhata,
+          isHimgiriStore: isPrimarySeller,
           userId: user?.id,
           onProgress: (p) => setProgress(p),
         }

@@ -60,7 +60,14 @@ function mapDbRowToDocument(row: any): BusinessDocument {
           hsn: it.hsn_code || undefined,
           steps: it.steps != null ? Number(it.steps) : undefined,
           stepRate: it.step_rate != null ? Number(it.step_rate) : undefined,
-          pricingMode: it.pricing_mode === "step_rate" ? "step_rate" : "manual",
+          litres: it.litres != null ? Number(it.litres) : undefined,
+          litreRate: it.litre_rate != null ? Number(it.litre_rate) : undefined,
+          pricingMode:
+            it.pricing_mode === "step_rate"
+              ? "step_rate"
+              : it.pricing_mode === "litre_rate"
+              ? "litre_rate"
+              : "manual",
           quantity: Number(it.quantity || 0),
           unit: it.unit || "PCS",
           altUnit: it.alt_unit || undefined,
@@ -187,6 +194,8 @@ function buildDbDocumentItemRows(
     hsn_code: it.hsn || "76169990",
     steps: it.steps ?? null,
     step_rate: it.stepRate ?? null,
+    ...(it.litres != null ? { litres: it.litres } : {}),
+    ...(it.litreRate != null ? { litre_rate: it.litreRate } : {}),
     pricing_mode: it.pricingMode || "manual",
     quantity: it.quantity,
     unit: it.unit || "PCS",

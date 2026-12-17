@@ -4,6 +4,10 @@ import {
   resolveLadderUnitRate,
   getAggregateVolumeTierForLines,
   recalculateLinesForCustomerStepRate,
+  isTankProductOrLine,
+  inferTankLitres,
+  resolveTankLitres,
+  resolveTankUnitRate,
 } from "@/utils/stepPricing";
 import type { ProductRecord } from "@/services/productsService";
 
@@ -43,6 +47,26 @@ const sampleProducts: ProductRecord[] = [
     mrp: 5299,
     gst_rate: 18,
     stock_quantity: 30,
+    low_stock_alert: 5,
+    is_active: true,
+  },
+  {
+    id: "prod-tank-1000",
+    org_id: "org-1",
+    name: "Himgiri 3L 1000L Water Tank",
+    sku: "HT-3L-1000",
+    barcode: "",
+    hsn_code: "39251000",
+    category: "Water Tanks",
+    item_kind: "tank",
+    material: "HDPE",
+    litres: 1000,
+    unit: "PCS",
+    purchase_price: 3200,
+    selling_price: 5500,
+    mrp: 6999,
+    gst_rate: 18,
+    stock_quantity: 20,
     low_stock_alert: 5,
     is_active: true,
   },
@@ -126,5 +150,82 @@ describe("Per-User Step-Rate Pricing Engine", () => {
     ]);
     expect(tierInfo.totalLadderUnits).toBe(50);
     expect(tierInfo.tier.discountPercentage).toBe(10);
+  });
+
+  it("resolves tank litres and computes Himgiri-only per-litre unit rates accurately", () => {
+    expect(isTankProductOrLine({ productName: "Himgiri 1000L Water Tank" })).toBe(true);
+    expect(isTankProductOrLine({ productName: "5L Engine Oil", itemKind: "general" })).toBe(false);
+
+    expect(inferTankLitres("Himgiri 1000L Water Tank")).toBe(1000);
+    expect(inferTankLitres("Himgiri 3-Layer 750 Litre Water Tank")).toBe(750);
+    expect(inferTankLitres("Himgiri 3L 1500L Overhead Tank")).toBe(1500);
+    expect(inferTankLitres("5L Engine Oil", null, "Lubricants", "general")).toBeNull();
+    expect(resolveTankLitres("Custom Storage Tank", 2000, null, "Water Tanks", "tank")).toBe(2000);
+
+    const himgiriRate = resolveTankUnitRate({
+      litres: 1000,
+      customerLitreRate: 4.5,
+      fallbackRate: 5500,
+      isHimgiriStore: true,
+    });
+    expect(himgiriRate).toEqual({ rate: 4500, pricingMode: "litre_rate" });
+
+    const nonHimgiriRate = resolveTankUnitRate({
+      litres: 1000,
+      customerLitreRate: 4.5,
+      fallbackRate: 5500,
+      isHimgiriStore: false,
+    });
+    expect(nonHimgiriRate).toEqual({ rate: 5500, pricingMode: "manual" });
+  });
+
+  it("recalculates mixed ladder + tank invoice lines strictly applying per-litre pricing to Himgiri Store", () => {
+    const mixedDraft = [
+      {
+        productId: "prod-6",
+        productName: "Himgiri 6-Step Aluminium Ladder",
+        quantity: 20,
+        rate: 3950,
+        discountPercent: 0,
+      },
+      {
+        productId: "prod-tank-1000",
+        productName: "Himgiri 3L 1000L Water Tank",
+        itemKind: "tank" as const,
+        quantity: 4,
+        rate: 5500,
+        discountPercent: 0,
+      },
+    ];
+
+    const himgiriRes = recalculateLinesForCustomerStepRate({
+      lines: mixedDraft,
+      products: sampleProducts,
+      customerStepRate: 450,
+      customerLitreRate: 4.25,
+      applyVolumeTiers: true,
+      isHimgiriStore: true,
+    });
+
+    expect(himgiriRes.lines[0].pricingMode).toBe("step_rate");
+    expect(himgiriRes.lines[0].rate).toBe(2700);
+    expect(himgiriRes.lines[0].discountPercent).toBe(5);
+    expect(himgiriRes.lines[1].pricingMode).toBe("litre_rate");
+    expect(himgiriRes.lines[1].litres).toBe(1000);
+    expect(himgiriRes.lines[1].litreRate).toBe(4.25);
+    expect(himgiriRes.lines[1].rate).toBe(4250);
+    expect(himgiriRes.lines[1].discountPercent).toBe(0);
+
+    const otherStoreRes = recalculateLinesForCustomerStepRate({
+      lines: mixedDraft,
+      products: sampleProducts,
+      customerStepRate: 450,
+      customerLitreRate: 4.25,
+      applyVolumeTiers: true,
+      isHimgiriStore: false,
+    });
+    expect(otherStoreRes.lines[1].pricingMode).toBe("manual");
+    expect(otherStoreRes.lines[1].litreRate).toBeNull();
+    expect(otherStoreRes.lines[1].rate).toBe(5500);
   });
 });

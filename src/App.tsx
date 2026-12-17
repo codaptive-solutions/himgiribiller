@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
@@ -46,21 +46,29 @@ const queryClient = new QueryClient({
 
 function BrandOverlays() {
   const { org, orgId } = useOrganization();
+  const location = useLocation();
   const [portalStore, setPortalStore] = useState<PublicStoreBrandingPayload | null>(null);
 
   useEffect(() => {
+    let active = true;
     const syncUrlBrand = () => {
-      const target = extractStoreTargetFromLocation();
+      const target = extractStoreTargetFromLocation({
+        pathname: location.pathname,
+        search: location.search,
+      });
       if (!target.slug && !target.domain) {
         setPortalStore(null);
         return;
       }
       resolvePublicStoreBranding(target).then((res) => {
+        if (!active) return;
         if (res) {
           setPortalStore(res);
           if (!orgId) {
             writeActiveBrandSnapshot(res.branding, res.org_id);
           }
+        } else {
+          setPortalStore(null);
         }
       });
     };
@@ -77,10 +85,11 @@ function BrandOverlays() {
     window.addEventListener("popstate", syncUrlBrand);
     window.addEventListener("himgiri_portal_changed", onPortalChanged);
     return () => {
+      active = false;
       window.removeEventListener("popstate", syncUrlBrand);
       window.removeEventListener("himgiri_portal_changed", onPortalChanged);
     };
-  }, [orgId]);
+  }, [orgId, location.pathname, location.search]);
 
   const effectiveOrgId = orgId || portalStore?.org_id || null;
   return (
@@ -88,6 +97,8 @@ function BrandOverlays() {
       <ThemeManager
         orgId={effectiveOrgId}
         org={org}
+        pathname={location.pathname}
+        search={location.search}
         brandingOverride={!orgId ? portalStore?.branding : null}
         themeOverride={!orgId ? portalStore?.theme : null}
       />
@@ -102,10 +113,10 @@ export default function App() {
       <AuthProvider>
         <OrgProvider>
           <NetworkInvoicesProvider>
-            <BrandOverlays />
             <Toaster position="top-right" richColors />
             <AppPreloader>
               <BrowserRouter>
+                <BrandOverlays />
                 <Routes>
                   <Route path="/auth" element={<Auth />} />
                   <Route path="/request-access" element={<RequestStoreAccess />} />

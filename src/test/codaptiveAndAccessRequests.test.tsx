@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   writeActiveBrandSnapshot,
   createDefaultBrandingPreset,
@@ -14,6 +15,7 @@ import { accessRequestsService } from "@/services/accessRequestsService";
 import { usersService } from "@/services/usersService";
 import Auth from "@/pages/Auth";
 import RequestStoreAccess from "@/pages/RequestStoreAccess";
+import { BrandingStudio } from "@/components/settings/BrandingStudio";
 import { StoreOwnerManagementSection } from "@/components/users/StoreOwnerManagementSection";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 
@@ -203,6 +205,22 @@ describe("CredSmart Platform Split, Custom Domain Isolation & Tool Owner Approva
       domain: "billing.customshop.com",
       isCustomDomainHost: true,
       isHimgiriVercelHost: false,
+    });
+
+    // External store domain ignores any /s/ or ?store= override attempts
+    expect(
+      detectPortalHostMode({
+        hostname: "biller.woodzire.com",
+        pathname: "/s/himgiri-ladders",
+        search: "?store=himgiri-ladders",
+      })
+    ).toEqual({
+      mode: "store",
+      domain: "biller.woodzire.com",
+      slug: undefined,
+      isCustomDomainHost: true,
+      isHimgiriVercelHost: false,
+      hostname: "biller.woodzire.com",
     });
 
     const shop = await usersService.createStoreOwner({
@@ -452,6 +470,11 @@ describe("CredSmart Platform Split, Custom Domain Isolation & Tool Owner Approva
       expect(screen.getByText("billing.ganeshhardware.in")).toBeInTheDocument();
     });
 
+    // External open portal link uses https://billing.ganeshhardware.in rather than /s/
+    expect(
+      screen.getByRole("link", { name: /open portal for ganesh hardware & tools/i })
+    ).toHaveAttribute("href", "https://billing.ganeshhardware.in");
+
     // Verify approved domain resolves purely Ganesh branding with zero Himgiri defaults
     const resolvedGanesh = await resolvePublicStoreBranding({
       domain: "billing.ganeshhardware.in",
@@ -460,5 +483,49 @@ describe("CredSmart Platform Split, Custom Domain Isolation & Tool Owner Approva
     expect(resolvedGanesh?.branding.store_name).toBe("Ganesh Hardware & Tools");
     expect(resolvedGanesh?.branding.store_name).not.toContain("Himgiri");
     expect(resolvedGanesh?.theme.color_scheme).toBe("cobalt");
+  });
+
+  it("never pre-fills Himgiri slogan or contact defaults inside BrandingStudio for a separate Store Owner", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <BrandingStudio
+            orgId="woodzire-org-99"
+            org={{
+              id: "woodzire-org-99",
+              name: "Woodzire",
+              legal_name: "Woodzire",
+              address: "",
+              phone: "9528050221",
+              email: "ashwin@woodzire.business",
+              gstin: "09BWPPB2005Q1Z9",
+              pan: "BWPPB2005Q",
+              state: "Uttar Pradesh",
+              state_code: "09",
+              invoice_prefix: "INV",
+              logo_url: "",
+              brand_slug: "woodzire",
+              custom_domain: "biller.woodzire.com",
+              tax_rate: 18,
+              business_type: "Furniture",
+              is_primary_seller: false,
+            }}
+            onUpdateOrganization={vi.fn(async () => null)}
+            onOpenInvoiceCustomizer={vi.fn()}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const taglineInput = await screen.findByPlaceholderText(/your custom slogan/i);
+    await waitFor(() => {
+      expect((taglineInput as HTMLInputElement).value).toBe("Furniture");
+    });
+    expect((taglineInput as HTMLInputElement).value).not.toContain("STRONGER");
+    expect(screen.getByRole("link", { name: /open portal/i })).toHaveAttribute(
+      "href",
+      "https://biller.woodzire.com"
+    );
   });
 });

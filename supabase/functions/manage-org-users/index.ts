@@ -372,9 +372,35 @@ async function provisionStoreAndOwner(
     if (requestedDomain) {
       const vercelToken = Deno.env.get("VERCEL_API_TOKEN") || "";
       const vercelProjectId = Deno.env.get("VERCEL_PROJECT_ID") || "";
-      const vercelTeamId = Deno.env.get("VERCEL_TEAM_ID") || "";
+      const explicitTeamId = Deno.env.get("VERCEL_TEAM_ID") || "";
       if (vercelToken && vercelProjectId) {
-        const teamParam = vercelTeamId ? `?teamId=${encodeURIComponent(vercelTeamId)}` : "";
+        let resolvedTeamId = explicitTeamId;
+        if (!resolvedTeamId) {
+          const direct = await fetch(
+            `https://api.vercel.com/v9/projects/${encodeURIComponent(vercelProjectId)}`,
+            { headers: { Authorization: `Bearer ${vercelToken}` } }
+          ).catch(() => null);
+          if (!direct?.ok) {
+            const tResp = await fetch("https://api.vercel.com/v2/teams", {
+              headers: { Authorization: `Bearer ${vercelToken}` },
+            }).catch(() => null);
+            const tJson = tResp?.ok ? await tResp.json().catch(() => ({})) : {};
+            const teams = Array.isArray(tJson?.teams) ? tJson.teams : [];
+            for (const t of teams) {
+              const tid = String(t?.id || "").trim();
+              if (!tid) continue;
+              const p = await fetch(
+                `https://api.vercel.com/v9/projects/${encodeURIComponent(vercelProjectId)}?teamId=${encodeURIComponent(tid)}`,
+                { headers: { Authorization: `Bearer ${vercelToken}` } }
+              ).catch(() => null);
+              if (p?.ok) {
+                resolvedTeamId = tid;
+                break;
+              }
+            }
+          }
+        }
+        const teamParam = resolvedTeamId ? `?teamId=${encodeURIComponent(resolvedTeamId)}` : "";
         await fetch(
           `https://api.vercel.com/v10/projects/${encodeURIComponent(vercelProjectId)}/domains${teamParam}`,
           {

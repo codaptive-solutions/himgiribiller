@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import CredSmartLogo from "@/assets/credsmart-logo.jpg";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { createPlatformDefaultBrandingPreset, PLATFORM_METADATA } from "@/config/brand";
 import { accessRequestsService, type StoreAccessRequest } from "@/services/accessRequestsService";
-import { normalizeCustomDomain, slugifyBrandSlug } from "@/utils/storeBrandUrl";
+import { detectPortalHostMode, normalizeCustomDomain, slugifyBrandSlug } from "@/utils/storeBrandUrl";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -25,6 +25,10 @@ import {
 
 export default function RequestStoreAccess() {
   const _platformBrand = createPlatformDefaultBrandingPreset();
+  const portalMode = detectPortalHostMode();
+  if (portalMode.isCustomDomainHost) {
+    return <Navigate to="/" replace />;
+  }
 
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");

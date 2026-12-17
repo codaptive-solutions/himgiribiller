@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useAuth } from "@/contexts/AuthContext";
-import { productsService, type ProductRecord } from "@/services/productsService";
+import { productsService, resolveProductItemKind, type ProductRecord } from "@/services/productsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
 import { documentsService } from "@/services/documentsService";
 import { networkInvoicingService } from "@/services/networkInvoicingService";
@@ -22,9 +22,12 @@ import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCa
 import { inferLadderHsn } from "@/utils/bundlePricing";
 import {
   getAggregateVolumeTierForLines,
+  isTankProductOrLine,
   recalculateLinesForCustomerStepRate,
   resolveLadderUnitRate,
   resolveStepsCount,
+  resolveTankLitres,
+  resolveTankUnitRate,
 } from "@/utils/stepPricing";
 import type { BusinessDocument, DocumentLineItem, DocumentType } from "@/types/documents";
 import type { EwayTransMode } from "@/types/ewayBill";
@@ -41,7 +44,7 @@ import {
 } from "@/utils/ewayBillValidation";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Layers, Loader2, Plus, Radio, Trash2, Truck } from "lucide-react";
+import { ChevronDown, ChevronUp, Droplets, Layers, Loader2, Plus, Radio, Trash2, Truck } from "lucide-react";
 
 interface DocumentEditorModalProps {
   open: boolean;
@@ -59,7 +62,9 @@ interface DraftLine {
   hsn: string;
   steps?: number | null;
   stepRate?: number | null;
-  pricingMode?: "manual" | "step_rate";
+  litres?: number | null;
+  litreRate?: number | null;
+  pricingMode?: "manual" | "step_rate" | "litre_rate";
   quantity: number;
   unit: string;
   rate: number;
@@ -75,7 +80,7 @@ export function DocumentEditorModal({
   onSaved,
 }: DocumentEditorModalProps) {
   const isEditing = Boolean(initialDocument);
-  const { org, orgId } = useOrganization();
+  const { org, orgId, isPrimarySeller } = useOrganization();
   const { user } = useAuth();
 
   const [docType, setDocType] = useState<DocumentType>(defaultDocType);
@@ -105,6 +110,7 @@ export function DocumentEditorModal({
   const [sendToNetwork, setSendToNetwork] = useState(true);
   const [matchedOrg, setMatchedOrg] = useState<ConnectedOrgInfo | null>(null);
   const [customerStepRate, setCustomerStepRate] = useState<number>(0);
+  const [customerLitreRate, setCustomerLitreRate] = useState<number>(0);
   const [applyVolumeTiers, setApplyVolumeTiers] = useState<boolean>(true);
   const [saving, setSaving] = useState(false);
 
@@ -153,6 +159,8 @@ export function DocumentEditorModal({
               hsn: it.hsn || "",
               steps: it.steps ?? null,
               stepRate: it.stepRate ?? null,
+              litres: it.litres ?? null,
+              litreRate: it.litreRate ?? null,
               pricingMode: it.pricingMode || "manual",
               quantity: it.quantity,
               unit: it.unit || "PCS",
@@ -162,6 +170,16 @@ export function DocumentEditorModal({
             }))
           : [{ productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 }]
       );
+      const initStepRate = Number(
+        initialDocument.items.find((it) => Number(it.stepRate || 0) > 0)?.stepRate || 0
+      );
+      const initLitreRate = isPrimarySeller
+        ? Number(
+            initialDocument.items.find((it) => Number(it.litreRate || 0) > 0)?.litreRate || 0
+          )
+        : 0;
+      setCustomerStepRate(initStepRate);
+      setCustomerLitreRate(initLitreRate);
       return;
     }
 
@@ -187,8 +205,10 @@ export function DocumentEditorModal({
     setLrNumber("");
     setDispatchDate(new Date().toISOString().split("T")[0]);
     setEwayBillNo("");
+    setCustomerStepRate(0);
+    setCustomerLitreRate(0);
     setLines([{ productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 }]);
-  }, [open, initialDocument, defaultDocType, org?.state_code, org?.state]);
+  }, [open, initialDocument, defaultDocType, org?.state_code, org?.state, isPrimarySeller]);
 
   useEffect(() => {
     if (!open || !orgId) return;
@@ -264,16 +284,20 @@ export function DocumentEditorModal({
 
       if (!isPurchaseDoc) {
         const nextRate = Math.max(0, Number(p.step_rate || 0));
+        const nextLitreRate = isPrimarySeller ? Math.max(0, Number(p.litre_rate || 0)) : 0;
         const nextTiers = p.apply_volume_tier_discount !== false;
         setCustomerStepRate(nextRate);
+        setCustomerLitreRate(nextLitreRate);
         setApplyVolumeTiers(nextTiers);
         setLines((prev) =>
           recalculateLinesForCustomerStepRate({
             lines: prev,
             products,
             customerStepRate: nextRate,
+            customerLitreRate: nextLitreRate,
             applyVolumeTiers: nextTiers,
             isPurchase: false,
+            isHimgiriStore: isPrimarySeller,
           }).lines
         );
       }
@@ -288,8 +312,27 @@ export function DocumentEditorModal({
         lines: prev,
         products,
         customerStepRate: safeRate,
+        customerLitreRate,
         applyVolumeTiers,
         isPurchase: isPurchaseDoc,
+        isHimgiriStore: isPrimarySeller,
+      }).lines
+    );
+  };
+
+  const handleLitreRateOverride = (nextRateValue: number) => {
+    if (!isPrimarySeller) return;
+    const safeRate = Math.max(0, Number.isFinite(nextRateValue) ? nextRateValue : 0);
+    setCustomerLitreRate(safeRate);
+    setLines((prev) =>
+      recalculateLinesForCustomerStepRate({
+        lines: prev,
+        products,
+        customerStepRate,
+        customerLitreRate: safeRate,
+        applyVolumeTiers,
+        isPurchase: isPurchaseDoc,
+        isHimgiriStore: isPrimarySeller,
       }).lines
     );
   };
@@ -301,8 +344,10 @@ export function DocumentEditorModal({
         lines: prev,
         products,
         customerStepRate,
+        customerLitreRate,
         applyVolumeTiers: checked,
         isPurchase: isPurchaseDoc,
+        isHimgiriStore: isPrimarySeller,
       }).lines
     );
   };
@@ -310,14 +355,31 @@ export function DocumentEditorModal({
   const handleSelectProduct = (idx: number, prodId: string) => {
     const prod = products.find((p) => p.id === prodId);
     if (!prod) return;
-    const steps = resolveStepsCount(prod.name, prod.steps);
-    const resolved = !isPurchaseDoc
-      ? resolveLadderUnitRate({
+    const itemKind = resolveProductItemKind(prod);
+    const isTank = isTankProductOrLine({
+      productName: prod.name,
+      category: prod.category,
+      itemKind,
+      litres: prod.litres,
+    });
+    const litres = isTank
+      ? resolveTankLitres(prod.name, prod.litres, undefined, prod.category, itemKind)
+      : null;
+    const steps = isTank ? null : resolveStepsCount(prod.name, prod.steps);
+    const resolved = isPurchaseDoc
+      ? { rate: prod.purchase_price, pricingMode: "manual" as const }
+      : isPrimarySeller && isTank
+      ? resolveTankUnitRate({
+          litres,
+          customerLitreRate,
+          fallbackRate: prod.selling_price,
+          isHimgiriStore: isPrimarySeller,
+        })
+      : resolveLadderUnitRate({
           steps,
           customerStepRate,
           fallbackRate: prod.selling_price,
-        })
-      : { rate: prod.purchase_price, pricingMode: "manual" as const };
+        });
 
     setLines((prev) => {
       const updated = prev.map((l, i) =>
@@ -331,6 +393,8 @@ export function DocumentEditorModal({
               hsn: prod.hsn_code || inferLadderHsn(prod.name, prod.material),
               steps,
               stepRate: resolved.pricingMode === "step_rate" ? customerStepRate : null,
+              litres,
+              litreRate: resolved.pricingMode === "litre_rate" ? customerLitreRate : null,
               pricingMode: resolved.pricingMode,
               unit: prod.unit || "PCS",
               rate: resolved.rate,
@@ -339,13 +403,15 @@ export function DocumentEditorModal({
           : l
       );
 
-      if (!isPurchaseDoc && customerStepRate > 0) {
+      if (!isPurchaseDoc && (customerStepRate > 0 || (isPrimarySeller && customerLitreRate > 0))) {
         return recalculateLinesForCustomerStepRate({
           lines: updated,
           products,
           customerStepRate,
+          customerLitreRate,
           applyVolumeTiers,
           isPurchase: false,
+          isHimgiriStore: isPrimarySeller,
         }).lines;
       }
       return updated;
@@ -407,6 +473,8 @@ export function DocumentEditorModal({
           hsn: l.hsn,
           steps: l.steps ?? null,
           stepRate: l.stepRate ?? null,
+          litres: l.litres ?? null,
+          litreRate: l.litreRate ?? null,
           pricingMode: l.pricingMode || "manual",
           quantity: l.quantity,
           unit: l.unit,
@@ -659,6 +727,46 @@ export function DocumentEditorModal({
             </div>
           )}
 
+          {!isPurchaseDoc && isPrimarySeller && (
+            <div className="p-3.5 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Droplets className="w-4 h-4 text-primary" />
+                  <div>
+                    <p className="font-bold text-xs">
+                      Tank Per-Litre Pricing
+                      {customerLitreRate > 0 ? ` — ${formatINR(customerLitreRate)}/L` : " (Not set)"}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Tank unit rate auto-computes as <span className="font-mono">Litres × ₹/Litre</span>.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Label className="text-[11px] whitespace-nowrap">₹/Litre:</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className="h-8 w-24 font-mono font-bold text-xs"
+                    value={customerLitreRate || ""}
+                    placeholder="0"
+                    onChange={(e) => handleLitreRateOverride(Number(e.target.value || 0))}
+                  />
+                </div>
+              </div>
+              {customerLitreRate > 0 && (
+                <div className="flex flex-wrap gap-3 text-[11px] font-mono text-muted-foreground pt-1 border-t border-sky-500/20">
+                  <span>500L: {formatINR(500 * customerLitreRate)}</span>
+                  <span>750L: {formatINR(750 * customerLitreRate)}</span>
+                  <span>1000L: {formatINR(1000 * customerLitreRate)}</span>
+                  <span>2000L: {formatINR(2000 * customerLitreRate)}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {docType === "sales_invoice" && (
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-primary/30 bg-primary/5">
               <div className="flex items-center gap-2.5">
@@ -749,13 +857,15 @@ export function DocumentEditorModal({
                         const updated = prev.map((l, i) =>
                           i === idx ? { ...l, quantity: nextQty } : l
                         );
-                        if (!isPurchaseDoc && customerStepRate > 0 && applyVolumeTiers) {
+                        if (!isPurchaseDoc && (customerStepRate > 0 || (isPrimarySeller && customerLitreRate > 0)) && applyVolumeTiers) {
                           return recalculateLinesForCustomerStepRate({
                             lines: updated,
                             products,
                             customerStepRate,
+                            customerLitreRate,
                             applyVolumeTiers: true,
                             isPurchase: false,
+                            isHimgiriStore: isPrimarySeller,
                           }).lines;
                         }
                         return updated;
@@ -770,6 +880,10 @@ export function DocumentEditorModal({
                       <span className="ml-1 text-[10px] font-normal text-primary">
                         ({line.steps}×₹{line.stepRate})
                       </span>
+                    ) : line.pricingMode === "litre_rate" && line.litres && line.litreRate ? (
+                      <span className="ml-1 text-[10px] font-normal text-primary">
+                        ({line.litres}L×₹{line.litreRate})
+                      </span>
                     ) : null}
                   </Label>
                   <Input
@@ -779,7 +893,13 @@ export function DocumentEditorModal({
                       setLines((prev) =>
                         prev.map((l, i) =>
                           i === idx
-                            ? { ...l, rate: Number(e.target.value), pricingMode: "manual", stepRate: null }
+                            ? {
+                                ...l,
+                                rate: Number(e.target.value),
+                                pricingMode: "manual",
+                                stepRate: null,
+                                litreRate: null,
+                              }
                             : l
                         )
                       )

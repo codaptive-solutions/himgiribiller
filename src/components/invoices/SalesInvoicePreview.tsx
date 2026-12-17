@@ -8,7 +8,7 @@ import {
   type InvoiceDesignSettings,
 } from "@/hooks/useStoreSettings";
 import { formatINR } from "@/lib/utils";
-import { getBrandInitials, readActiveBrandSnapshot } from "@/config/brand";
+import { getBrandInitials, isHimgiriOrganization, readActiveBrandSnapshot } from "@/config/brand";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { getTransModeLabel } from "@/utils/ewayBillValidation";
 import type { EwayTransMode } from "@/types/ewayBill";
@@ -32,6 +32,8 @@ export interface PreviewInvoiceLine {
   igstAmount?: number;
   steps?: number | null;
   stepRate?: number | null;
+  litres?: number | null;
+  litreRate?: number | null;
   altQty?: number;
   altUnit?: string;
 }
@@ -349,18 +351,36 @@ export function SalesInvoicePreview({
         ? 0
         : Number((lineTaxTotal / 2).toFixed(2));
 
-    const steps = resolvedDesign.showStepSubUnits && line.steps && line.steps > 0 ? Number(line.steps) : 0;
+    const isHimgiriPreviewOrg = Boolean(
+      org && (org.is_primary_seller || isHimgiriOrganization(org))
+    );
+    const steps =
+      resolvedDesign.showStepSubUnits && line.steps && line.steps > 0 ? Number(line.steps) : 0;
+    const litres =
+      resolvedDesign.showStepSubUnits &&
+      line.litres &&
+      line.litres > 0 &&
+      (isHimgiriPreviewOrg || Number(line.litreRate || 0) > 0)
+        ? Number(line.litres)
+        : 0;
+
     let subQtyText = "";
     if (resolvedDesign.showStepSubUnits) {
       if (line.altQty && line.altUnit) {
         subQtyText = `${formatAmountPlain(line.altQty)} ${line.altUnit}`;
+      } else if (litres > 0 && qty > 0) {
+        subQtyText = `${formatAmountPlain(qty * litres)} LTR`;
       } else if (steps > 0 && qty > 0) {
         subQtyText = `${formatAmountPlain(qty * steps)} NOS`;
       }
     }
 
     let subRateText = "";
-    if (resolvedDesign.showStepSubUnits && steps > 0 && rate > 0) {
+    if (resolvedDesign.showStepSubUnits && litres > 0 && rate > 0) {
+      const perLitre =
+        line.litreRate && line.litreRate > 0 ? Number(line.litreRate) : rate / litres;
+      subRateText = `₹${formatAmountPlain(perLitre)}/LTR`;
+    } else if (resolvedDesign.showStepSubUnits && steps > 0 && rate > 0) {
       const perStep =
         line.stepRate && line.stepRate > 0 ? Number(line.stepRate) : rate / steps;
       subRateText = `₹${formatAmountPlain(perStep)}/NOS`;

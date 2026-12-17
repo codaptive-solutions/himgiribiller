@@ -16,6 +16,7 @@ import {
   writeActiveBrandSnapshot,
 } from "@/config/brand";
 import {
+  clearPortalStorePreference,
   detectPortalHostMode,
   resolvePublicStoreBranding,
   setPortalStorePreference,
@@ -64,6 +65,7 @@ export default function Auth({ brandSlug: propBrandSlug }: AuthProps) {
       setPortalStore(null);
       setPortalNotFound(false);
       setResolvingPortal(false);
+      clearPortalStorePreference();
       return;
     }
 

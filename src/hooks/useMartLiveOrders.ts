@@ -168,10 +168,11 @@ export function useMartLiveOrders() {
               order.customer_phone.replace(/\D/g, "").slice(-10))
       );
 
-      const { items, totals, isInterState, defaultTaxType, effectiveStepRate } =
+      const { items, totals, isInterState, defaultTaxType, effectiveStepRate, effectiveLitreRate } =
         buildInvoiceDraftFromMartOrder(order, org.state_code, {
           products: catalogProducts,
           fallbackStepRate: matchedCustomer?.step_rate || 0,
+          fallbackLitreRate: matchedCustomer?.litre_rate || 0,
         });
       const docNumber = await documentsService.nextNumber(orgId, "sales_invoice");
       const nowIso = new Date().toISOString();
@@ -214,6 +215,8 @@ export function useMartLiveOrders() {
           status: isPaid ? "paid" : "unpaid",
           notes: `Generated from Live Mart Order #${order.order_number}${
             effectiveStepRate > 0 ? ` • Partner Step Rate: ₹${effectiveStepRate}/step` : ""
+          }${
+            effectiveLitreRate > 0 ? ` • Tank Rate: ₹${effectiveLitreRate}/L` : ""
           }`,
           martOrderId: order.id,
           created_at: nowIso,

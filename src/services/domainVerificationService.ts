@@ -26,6 +26,12 @@ export interface DnsRecordSpec {
   observed?: string[];
 }
 
+export interface VercelVerificationChallenge {
+  type: string;
+  domain: string;
+  value: string;
+}
+
 export interface DomainVerificationResult {
   verified: boolean;
   status: DomainVerificationStatus;
@@ -34,11 +40,48 @@ export interface DomainVerificationResult {
   org?: Partial<OrgData>;
   records: DnsRecordSpec[];
   vercelSynced?: boolean;
+  vercelAttached?: boolean;
+  vercelVerified?: boolean;
   vercelSyncDetail?: string;
+  vercelVerificationRecords?: VercelVerificationChallenge[];
+  cloudflareProxied?: boolean;
 }
 
 export const DEFAULT_CNAME_TARGET = "cname.vercel-dns.com";
 export const DEFAULT_A_TARGET = "76.76.21.21";
+
+export function isVercelIp(ip: string): boolean {
+  const clean = ip.trim();
+  if (!clean) return false;
+  if (/^76\.76\.21\.\d{1,3}$/.test(clean)) return true;
+  if (/^216\.198\.79\.\d{1,3}$/.test(clean)) return true;
+  if (/^64\.29\.17\.\d{1,3}$/.test(clean)) return true;
+  return false;
+}
+
+export function isCloudflareProxyIp(ip: string): boolean {
+  const m = ip.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 104 && b >= 16 && b <= 31) return true;
+  if (a === 172 && b >= 64 && b <= 71) return true;
+  if (a === 162 && (b === 158 || b === 159)) return true;
+  if (a === 188 && b === 114) return true;
+  if (a === 198 && b === 41) return true;
+  if (a === 190 && b === 93) return true;
+  return false;
+}
+
+function extractRootDomain(domain: string): string {
+  const parts = normalizeCustomDomain(domain).split(".").filter(Boolean);
+  if (parts.length <= 2) return parts.join(".");
+  const tailTwo = parts.slice(-2).join(".");
+  if (TWO_LEVEL_TLDS.has(tailTwo) && parts.length >= 3) {
+    return parts.slice(-3).join(".");
+  }
+  return parts.slice(-2).join(".");
+}
 
 const TWO_LEVEL_TLDS = new Set([
   "co.in",
@@ -238,7 +281,10 @@ export const domainVerificationService = {
     orgPatch: Partial<OrgData>;
     records: DnsRecordSpec[];
     vercelSynced?: boolean;
+    vercelAttached?: boolean;
+    vercelVerified?: boolean;
     vercelSyncDetail?: string;
+    vercelVerificationRecords?: VercelVerificationChallenge[];
   }> {
     const cleanDomain = normalizeCustomDomain(params.domain);
     if (!isValidCustomDomain(cleanDomain)) {
@@ -302,8 +348,13 @@ export const domainVerificationService = {
             dnsTarget: orgRow.custom_domain_dns_target,
           }),
           vercelSynced: Boolean(fnData.vercelSync?.ok),
+          vercelAttached: Boolean(fnData.vercelSync?.attached),
+          vercelVerified: Boolean(fnData.vercelSync?.verifiedByVercel),
           vercelSyncDetail:
             typeof fnData.vercelSync?.detail === "string" ? fnData.vercelSync.detail : undefined,
+          vercelVerificationRecords: Array.isArray(fnData.vercelSync?.verificationRecords)
+            ? fnData.vercelSync.verificationRecords
+            : undefined,
         };
       }
 
@@ -471,8 +522,14 @@ export const domainVerificationService = {
           org: orgPatch,
           records: enriched,
           vercelSynced: Boolean(fnData.vercelSync?.ok),
+          vercelAttached: Boolean(fnData.vercelSync?.attached),
+          vercelVerified: Boolean(fnData.vercelSync?.verifiedByVercel),
           vercelSyncDetail:
             typeof fnData.vercelSync?.detail === "string" ? fnData.vercelSync.detail : undefined,
+          vercelVerificationRecords: Array.isArray(fnData.vercelSync?.verificationRecords)
+            ? fnData.vercelSync.verificationRecords
+            : undefined,
+          cloudflareProxied: Boolean(fnData.cloudflareProxied),
         };
       }
 
@@ -488,38 +545,50 @@ export const domainVerificationService = {
       verificationToken: token,
       dnsTarget: cleanTarget,
     });
+    const rootDomain = extractRootDomain(cleanDomain);
     const txtFqdn = `_biller-verify.${cleanDomain}`;
+    const txtRootSub = `_biller-verify.${rootDomain}`;
     const expectedTxt = `biller-domain-verify=${token}`;
 
-    const [txtSubVals, txtRootVals, cnameVals, aVals] = await Promise.all([
+    const [txtSubVals, txtDomainVals, txtRootVals, cnameVals, aVals] = await Promise.all([
       queryDohRecords(txtFqdn, "TXT"),
       queryDohRecords(cleanDomain, "TXT"),
+      txtRootSub !== txtFqdn ? queryDohRecords(txtRootSub, "TXT") : Promise.resolve([] as string[]),
       apex ? Promise.resolve([] as string[]) : queryDohRecords(cleanDomain, "CNAME"),
       queryDohRecords(cleanDomain, "A"),
     ]);
 
-    const observedTxt = Array.from(new Set([...txtSubVals, ...txtRootVals]));
+    const observedTxt = Array.from(new Set([...txtSubVals, ...txtDomainVals, ...txtRootVals]));
     const txtMatched = observedTxt.some((v) => v.includes(expectedTxt));
 
+    const cloudflareProxied = aVals.some(isCloudflareProxyIp);
     const observedRouting = apex ? aVals : cnameVals.length > 0 ? cnameVals : aVals;
     const routingMatched = apex
-      ? aVals.includes(cleanTarget) || aVals.includes(DEFAULT_A_TARGET)
+      ? aVals.some((ip) => ip === cleanTarget || isVercelIp(ip))
       : cnameVals.some(
           (val) =>
             val === cleanTarget ||
             val === DEFAULT_CNAME_TARGET ||
-            val.endsWith(".vercel-dns.com")
-        ) || aVals.includes(DEFAULT_A_TARGET);
+            val.endsWith(".vercel-dns.com") ||
+            /\.vercel-dns-\d+\.com$/i.test(val) ||
+            val === HIMGIRI_VERCEL_HOST
+        ) || aVals.some(isVercelIp);
 
     const verified = txtMatched && routingMatched;
     const nowIso = new Date().toISOString();
     const reasons: string[] = [];
     if (!routingMatched) {
-      reasons.push(
-        `${apex ? "A" : "CNAME"} record on "${cleanDomain}" must point to ${cleanTarget} (observed: ${
-          observedRouting.length ? observedRouting.join(", ") : "none"
-        }).`
-      );
+      if (cloudflareProxied) {
+        reasons.push(
+          `Cloudflare Proxy (Orange Cloud) detected on "${cleanDomain}" (${observedRouting.join(", ")}) — switch Proxy status to DNS Only (Grey Cloud) or ensure Full (Strict) SSL points to Vercel.`
+        );
+      } else {
+        reasons.push(
+          `${apex ? "A" : "CNAME"} record on "${cleanDomain}" must point to ${cleanTarget} (observed: ${
+            observedRouting.length ? observedRouting.join(", ") : "none"
+          }).`
+        );
+      }
     }
     if (!txtMatched) {
       reasons.push(
@@ -561,12 +630,43 @@ export const domainVerificationService = {
       checkedAt: nowIso,
       org: orgPatch,
       vercelSynced: false,
+      cloudflareProxied,
       records: records.map((rec) =>
         rec.id === "routing"
           ? { ...rec, matched: routingMatched, observed: observedRouting }
           : { ...rec, matched: txtMatched, observed: observedTxt }
       ),
     };
+  },
+
+  async getVercelDomainStatus(orgId: string, domain: string): Promise<{
+    attached: boolean;
+    verified: boolean;
+    detail?: string;
+    challenges?: VercelVerificationChallenge[];
+  } | null> {
+    const clean = normalizeCustomDomain(domain);
+    if (!orgId || !clean || clean === HIMGIRI_VERCEL_HOST) return null;
+    if (!isSupabaseConfigured || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      return null;
+    }
+    try {
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke("verify-store-domain", {
+        body: { action: "vercel_status", orgId, customDomain: clean },
+      });
+      if (fnErr || !fnData?.ok || !fnData?.vercelSync) return null;
+      return {
+        attached: Boolean(fnData.vercelSync.attached),
+        verified: Boolean(fnData.vercelSync.verifiedByVercel),
+        detail:
+          typeof fnData.vercelSync.detail === "string" ? fnData.vercelSync.detail : undefined,
+        challenges: Array.isArray(fnData.vercelSync.verificationRecords)
+          ? fnData.vercelSync.verificationRecords
+          : undefined,
+      };
+    } catch {
+      return null;
+    }
   },
 
   async disconnectDomain(params: {

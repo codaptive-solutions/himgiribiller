@@ -164,16 +164,20 @@ export function useUpdateBrandingSettings(orgId?: string | null) {
   return useMutation({
     mutationFn: (value: BrandingSettingsValue) => upsertStoreSetting(orgId, "branding", value),
     onSuccess: (data) => {
-      qc.setQueryData(["store-setting", orgId || "local", "branding"], data);
-      qc.invalidateQueries({ queryKey: ["store-setting"] });
+      qc.setQueriesData({ queryKey: ["store-setting", orgId || "local", "branding"] }, data);
+      qc.invalidateQueries({ queryKey: ["store-setting", orgId || "local", "branding"] });
     },
   });
 }
 
-export function useThemeSettings(orgId?: string | null) {
+export function useThemeSettings(orgId?: string | null, defaultScheme = "himgiri") {
+  const fallback: ThemeSettingsValue = {
+    ...DEFAULT_THEME,
+    color_scheme: defaultScheme,
+  };
   return useQuery({
-    queryKey: ["store-setting", orgId || "local", "theme"],
-    queryFn: () => fetchStoreSetting(orgId, "theme", DEFAULT_THEME),
+    queryKey: ["store-setting", orgId || "local", "theme", defaultScheme],
+    queryFn: () => fetchStoreSetting(orgId, "theme", fallback),
     staleTime: 60_000,
   });
 }
@@ -183,8 +187,8 @@ export function useUpdateThemeSettings(orgId?: string | null) {
   return useMutation({
     mutationFn: (value: ThemeSettingsValue) => upsertStoreSetting(orgId, "theme", value),
     onSuccess: (data) => {
-      qc.setQueryData(["store-setting", orgId || "local", "theme"], data);
-      qc.invalidateQueries({ queryKey: ["store-setting"] });
+      qc.setQueriesData({ queryKey: ["store-setting", orgId || "local", "theme"] }, data);
+      qc.invalidateQueries({ queryKey: ["store-setting", orgId || "local", "theme"] });
     },
   });
 }

@@ -70,6 +70,9 @@ export function getDiscountTier(totalUnits: number): BundleTier {
 
 export function inferLadderHsn(productName: string, material?: string): string {
   const haystack = `${productName} ${material || ""}`.toLowerCase();
+  if (haystack.includes("tank")) {
+    return "39251000";
+  }
   if (haystack.includes("iron") || haystack.includes("steel") || haystack.includes("ms ")) {
     return "73269099";
   }

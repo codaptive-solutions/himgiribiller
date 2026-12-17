@@ -21,6 +21,7 @@ import {
   SalesInvoicePreview,
   type SalesInvoicePreviewProps,
 } from "@/components/invoices/SalesInvoicePreview";
+import { isHimgiriOrganization } from "@/config/brand";
 import { toast } from "sonner";
 import {
   Check,
@@ -598,8 +599,16 @@ export function CustomizeInvoiceModal({
                       />
                       <CustomizerToggleRow
                         id="design-show-step-sub"
-                        label="Show Ladder Step Sub-Units (NOS)"
-                        hint="Displays step count (e.g. 75 NOS) & per-NOS rate"
+                        label={
+                          isHimgiriOrganization(org) || org?.is_primary_seller
+                            ? "Show Step (NOS) & Tank Litre (LTR) Sub-Units"
+                            : "Show Ladder Step Sub-Units (NOS)"
+                        }
+                        hint={
+                          isHimgiriOrganization(org) || org?.is_primary_seller
+                            ? "Displays step count (e.g. 75 NOS) or tank litres (e.g. 5,000 LTR) & unit rate"
+                            : "Displays step count (e.g. 75 NOS) & per-NOS rate"
+                        }
                         checked={draft.showStepSubUnits}
                         onCheckedChange={(checked) => updateField("showStepSubUnits", checked)}
                       />

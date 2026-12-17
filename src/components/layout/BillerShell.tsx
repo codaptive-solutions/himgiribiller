@@ -21,6 +21,7 @@ import { getOfflineQueueCount } from "@/utils/offlineQueue";
 import { flushOfflineMutations } from "@/utils/offlineSyncRunner";
 import { canManageOrgUsers, canManageStoreOwners } from "@/types/users";
 import { detectPortalHostMode } from "@/utils/storeBrandUrl";
+import { PLATFORM_METADATA } from "@/config/brand";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
@@ -71,6 +72,8 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
     pathname: location.pathname,
     search: location.search,
   });
+  const isPlatformConsoleRoute =
+    portalMode.mode === "platform" && location.pathname.startsWith("/store-owners");
   const canSeeStoreOwners =
     (isToolOwner || canManageStoreOwners(userRole)) && !portalMode.isCustomDomainHost;
   useStockflowInventorySync({ enableAutoPoll: true });
@@ -315,8 +318,20 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-border bg-card p-4 justify-between print:hidden">
         <div className="space-y-6">
-          <Link to="/" className="block px-1">
-            <BrandLogo size="md" badgeText="Biller" />
+          <Link to={isPlatformConsoleRoute ? "/store-owners" : "/"} className="block px-1">
+            <BrandLogo
+              size="md"
+              badgeText={isPlatformConsoleRoute ? "Platform" : "Biller"}
+              {...(isPlatformConsoleRoute
+                ? {
+                    customName: PLATFORM_METADATA.appName,
+                    customLogoUrl: "",
+                    customTagline: PLATFORM_METADATA.tagline,
+                    useMonogramOnly: true,
+                    monogramText: PLATFORM_METADATA.monogram,
+                  }
+                : {})}
+            />
           </Link>
 
           {organizations.length > 1 && !portalMode.isCustomDomainHost && (
@@ -354,8 +369,23 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
           <aside className="relative z-10 w-72 max-w-[85vw] bg-card border-r border-border h-full flex flex-col justify-between p-4 pt-safe pb-safe overflow-y-auto shadow-elevation-5">
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-2">
-                <Link to="/" onClick={() => setMobileMenuOpen(false)}>
-                  <BrandLogo size="sm" badgeText="Biller" />
+                <Link
+                  to={isPlatformConsoleRoute ? "/store-owners" : "/"}
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  <BrandLogo
+                    size="sm"
+                    badgeText={isPlatformConsoleRoute ? "Platform" : "Biller"}
+                    {...(isPlatformConsoleRoute
+                      ? {
+                          customName: PLATFORM_METADATA.appName,
+                          customLogoUrl: "",
+                          customTagline: PLATFORM_METADATA.tagline,
+                          useMonogramOnly: true,
+                          monogramText: PLATFORM_METADATA.monogram,
+                        }
+                      : {})}
+                  />
                 </Link>
                 <Button
                   variant="ghost"
@@ -367,7 +397,7 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </div>
 
-              {organizations.length > 1 && (
+              {organizations.length > 1 && !portalMode.isCustomDomainHost && (
                 <select
                   value={org?.id || ""}
                   onChange={(e) => switchOrganization(e.target.value)}
@@ -405,15 +435,31 @@ export function BillerShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-5 h-5" />
             </Button>
-            <Link to="/" className="min-w-0">
-              <BrandLogo size="sm" showTagline={false} badgeText="Biller" />
+            <Link to={isPlatformConsoleRoute ? "/store-owners" : "/"} className="min-w-0">
+              <BrandLogo
+                size="sm"
+                showTagline={false}
+                badgeText={isPlatformConsoleRoute ? "Platform" : "Biller"}
+                {...(isPlatformConsoleRoute
+                  ? {
+                      customName: PLATFORM_METADATA.appName,
+                      customLogoUrl: "",
+                      useMonogramOnly: true,
+                      monogramText: PLATFORM_METADATA.monogram,
+                    }
+                  : {})}
+              />
             </Link>
           </div>
           <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground min-w-0">
             <Receipt className="w-4 h-4 text-primary shrink-0" />
-            <span className="font-semibold text-foreground truncate">{org?.name}</span>
+            <span className="font-semibold text-foreground truncate">
+              {isPlatformConsoleRoute ? PLATFORM_METADATA.appName : org?.name}
+            </span>
             <span>•</span>
-            <span>GST Billing &amp; B2B Network</span>
+            <span>
+              {isPlatformConsoleRoute ? PLATFORM_METADATA.tagline : "GST Billing & B2B Network"}
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">

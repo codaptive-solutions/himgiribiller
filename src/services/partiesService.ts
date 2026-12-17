@@ -26,6 +26,8 @@ export interface PartyRecord {
   step_rate?: number;
   step_rate_source?: "manual" | "mart_sync";
   step_rate_synced_at?: string | null;
+  litre_rate?: number;
+  litre_rate_source?: "manual" | "mart_sync";
   apply_volume_tier_discount?: boolean;
   is_active: boolean;
   created_at?: string;
@@ -84,6 +86,7 @@ export const partiesService = {
     const mapped = (data || []).map((row: any) => ({
       ...row,
       step_rate: Number(row.step_rate || 0),
+      litre_rate: Number(row.litre_rate || 0),
       apply_volume_tier_discount: row.apply_volume_tier_discount !== false,
       party_type: "customer" as const,
     }));
@@ -134,6 +137,12 @@ export const partiesService = {
       mart_user_id: input.mart_user_id || null,
       step_rate: Number(input.step_rate || 0),
       step_rate_source: input.step_rate_source || "manual",
+      ...(Number(input.litre_rate || 0) > 0
+        ? {
+            litre_rate: Number(input.litre_rate || 0),
+            litre_rate_source: input.litre_rate_source || "manual",
+          }
+        : {}),
       apply_volume_tier_discount: input.apply_volume_tier_discount !== false,
     };
 
@@ -157,7 +166,12 @@ export const partiesService = {
       .single();
 
     if (error || !data) throw new Error(error?.message || "Failed to create customer");
-    return { ...(data as any), step_rate: Number((data as any).step_rate || 0), party_type: "customer" };
+    return {
+      ...(data as any),
+      step_rate: Number((data as any).step_rate || 0),
+      litre_rate: Number((data as any).litre_rate || 0),
+      party_type: "customer",
+    };
   },
 
   async updateCustomer(
@@ -184,6 +198,8 @@ export const partiesService = {
     if (patch.balance_type !== undefined) payload.balance_type = patch.balance_type;
     if (patch.step_rate !== undefined) payload.step_rate = Math.max(0, Number(patch.step_rate || 0));
     if (patch.step_rate_source !== undefined) payload.step_rate_source = patch.step_rate_source;
+    if (patch.litre_rate !== undefined) payload.litre_rate = Math.max(0, Number(patch.litre_rate || 0));
+    if (patch.litre_rate_source !== undefined) payload.litre_rate_source = patch.litre_rate_source;
     if (patch.apply_volume_tier_discount !== undefined) {
       payload.apply_volume_tier_discount = patch.apply_volume_tier_discount;
     }
@@ -229,7 +245,12 @@ export const partiesService = {
       .single();
 
     if (error || !data) throw new Error(error?.message || "Failed to update customer");
-    return { ...(data as any), step_rate: Number((data as any).step_rate || 0), party_type: "customer" };
+    return {
+      ...(data as any),
+      step_rate: Number((data as any).step_rate || 0),
+      litre_rate: Number((data as any).litre_rate || 0),
+      party_type: "customer",
+    };
   },
 
   async syncPartnerRatesFromMart(overwriteManual = false): Promise<{

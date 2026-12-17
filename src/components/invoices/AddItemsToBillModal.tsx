@@ -20,12 +20,19 @@ import {
   PRODUCT_ITEM_KIND_LABELS,
   isComponentOrRawKind,
   isLadderItemKind,
+  isTankItemKind,
   resolveProductItemKind,
   type ProductRecord,
 } from "@/services/productsService";
 import { CreateNewItemModal } from "@/components/items/CreateNewItemModal";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
-import { resolveLadderUnitRate, resolveStepsCount } from "@/utils/stepPricing";
+import {
+  isTankProductOrLine,
+  resolveLadderUnitRate,
+  resolveStepsCount,
+  resolveTankLitres,
+  resolveTankUnitRate,
+} from "@/utils/stepPricing";
 import { cn, formatINR } from "@/lib/utils";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Minus, Plus, ScanBarcode, Search } from "lucide-react";
@@ -35,7 +42,8 @@ export interface SelectedBillItem {
   quantity: number;
   unitPrice: number;
   steps?: number | null;
-  pricingMode?: "manual" | "step_rate";
+  litres?: number | null;
+  pricingMode?: "manual" | "step_rate" | "litre_rate";
 }
 
 interface AddItemsToBillModalProps {
@@ -49,12 +57,21 @@ interface AddItemsToBillModalProps {
   showPurchasePrice?: boolean;
   restrictOutOfStock?: boolean;
   customerStepRate?: number;
+  customerLitreRate?: number;
+  isHimgiriStore?: boolean;
   itemCustomFields?: PartyCustomFieldDef[];
   onOpenItemSettings?: () => void;
   onAddToBill: (items: SelectedBillItem[]) => void;
 }
 
-type ItemKindFilter = "recommended" | "components" | "general" | "ladders" | "services" | "all";
+type ItemKindFilter =
+  | "recommended"
+  | "components"
+  | "general"
+  | "ladders"
+  | "tanks"
+  | "services"
+  | "all";
 
 export function AddItemsToBillModal({
   open,
@@ -67,6 +84,8 @@ export function AddItemsToBillModal({
   showPurchasePrice = true,
   restrictOutOfStock = false,
   customerStepRate = 0,
+  customerLitreRate = 0,
+  isHimgiriStore = false,
   itemCustomFields = [],
   onOpenItemSettings,
   onAddToBill,
@@ -111,6 +130,24 @@ export function AddItemsToBillModal({
         pricingMode: "manual" as const,
       };
     }
+    if (
+      isHimgiriStore &&
+      customerLitreRate > 0 &&
+      isTankProductOrLine({
+        productName: p.name,
+        category: p.category,
+        itemKind,
+        litres: p.litres,
+      })
+    ) {
+      const litres = resolveTankLitres(p.name, p.litres, undefined, p.category, itemKind);
+      return resolveTankUnitRate({
+        litres,
+        customerLitreRate,
+        fallbackRate: p.selling_price,
+        isHimgiriStore,
+      });
+    }
     if (customerStepRate > 0 && isLadderItemKind(itemKind)) {
       const steps = resolveStepsCount(p.name, p.steps);
       return resolveLadderUnitRate({
@@ -134,9 +171,9 @@ export function AddItemsToBillModal({
       if (kindFilter === "recommended") {
         if (priceMode === "purchase") {
           // Purchase bills default to Components, Raw Materials & Non-Ladder General items
-          if (isLadderItemKind(kind) || kind === "service") return false;
+          if (isLadderItemKind(kind) || isTankItemKind(kind) || kind === "service") return false;
         } else {
-          // Sales / Quotation / Challan / Proforma default to Finished Ladders, General items & Services
+          // Sales / Quotation / Challan / Proforma default to Finished Ladders, Tanks, General items & Services
           if (isComponentOrRawKind(kind)) return false;
         }
       } else if (kindFilter === "components") {
@@ -145,6 +182,18 @@ export function AddItemsToBillModal({
         if (kind !== "general") return false;
       } else if (kindFilter === "ladders") {
         if (!isLadderItemKind(kind)) return false;
+      } else if (kindFilter === "tanks") {
+        if (
+          !isTankItemKind(kind) &&
+          !isTankProductOrLine({
+            productName: p.name,
+            category: p.category,
+            itemKind: kind,
+            litres: p.litres,
+          })
+        ) {
+          return false;
+        }
       } else if (kindFilter === "services") {
         if (kind !== "service") return false;
       }
@@ -189,16 +238,28 @@ export function AddItemsToBillModal({
       .map((p) => {
         const qty = quantities[p.id] || 0;
         const resolved = getEffectiveUnitPrice(p);
-        const steps = resolveStepsCount(p.name, p.steps);
+        const itemKind = resolveProductItemKind(p);
+        const isTank = isTankProductOrLine({
+          productName: p.name,
+          category: p.category,
+          itemKind,
+          litres: p.litres,
+        });
+        const steps = isTank ? null : resolveStepsCount(p.name, p.steps);
+        const litres =
+          isHimgiriStore && isTank
+            ? resolveTankLitres(p.name, p.litres, undefined, p.category, itemKind)
+            : null;
         return {
           product: p,
           quantity: qty,
           unitPrice: resolved.rate,
           steps,
+          litres,
           pricingMode: resolved.pricingMode,
         };
       });
-  }, [products, quantities, customerStepRate]);
+  }, [products, quantities, customerStepRate, customerLitreRate, isHimgiriStore]);
 
   const selectedCount = selectedEntries.length;
   const totalSelectedQty = selectedEntries.reduce((sum, e) => sum + e.quantity, 0);
@@ -350,6 +411,7 @@ export function AddItemsToBillModal({
                   { id: "components", label: "Components & Raw" },
                   { id: "general", label: "Non-Ladder / General" },
                   { id: "ladders", label: "Finished Ladders" },
+                  ...(isHimgiriStore ? [{ id: "tanks" as const, label: "Tanks" }] : []),
                   { id: "services", label: "Services" },
                   { id: "all", label: "All Items" },
                 ] as const
@@ -425,6 +487,11 @@ export function AddItemsToBillModal({
                                 {resolved.pricingMode === "step_rate" && (
                                   <Badge variant="outline" className="text-[10px] px-1.5 py-0">
                                     Step Rate
+                                  </Badge>
+                                )}
+                                {resolved.pricingMode === "litre_rate" && (
+                                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-primary/40 text-primary">
+                                    Litre Rate
                                   </Badge>
                                 )}
                               </div>

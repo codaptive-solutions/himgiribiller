@@ -13,7 +13,12 @@ import {
 import type { BusinessDocument, DocumentLineItem, DocumentStatus } from "@/types/documents";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { inferLadderHsn } from "@/utils/bundlePricing";
-import { resolveStepsCount } from "@/utils/stepPricing";
+import {
+  isTankProductOrLine,
+  recalculateLinesForCustomerStepRate,
+  resolveStepsCount,
+  resolveTankLitres,
+} from "@/utils/stepPricing";
 import {
   EWB_NUMBER_MAX_LENGTH,
   sanitizeEwbNumberInput,
@@ -81,11 +86,13 @@ import {
   Building2,
   Camera,
   ChevronDown,
+  Droplets,
   Eye,
   FilePlus2,
   HelpCircle,
   Info,
   Keyboard,
+  Layers,
   Paintbrush,
   Pencil,
   Percent,
@@ -130,6 +137,11 @@ interface DraftInvoiceLine {
   trackInStockflow?: boolean;
   productName: string;
   hsn: string;
+  steps?: number | null;
+  stepRate?: number | null;
+  litres?: number | null;
+  litreRate?: number | null;
+  pricingMode?: "manual" | "step_rate" | "litre_rate";
   quantity: number;
   unit: string;
   rate: number;
@@ -328,6 +340,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   // Party / Bill To state
   const [parties, setParties] = useState<PartyRecord[]>([]);
   const [selectedParty, setSelectedParty] = useState<PartyRecord | null>(null);
+  const [customerStepRateOverride, setCustomerStepRateOverride] = useState<number | null>(null);
+  const [customerLitreRateOverride, setCustomerLitreRateOverride] = useState<number | null>(null);
   const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
   const [partySearch, setPartySearch] = useState("");
   const [createPartyOpen, setCreatePartyOpen] = useState(false);
@@ -471,6 +485,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     if (!orgId) return;
     if (!isEditingDocument) {
       setSelectedParty(null);
+      setCustomerStepRateOverride(null);
+      setCustomerLitreRateOverride(null);
     }
     setRepeatInvoice(false);
     const loader = isPurchase
@@ -542,6 +558,11 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
             trackInStockflow: it.trackInStockflow,
             productName: it.productName,
             hsn: it.hsn || "",
+            steps: it.steps ?? null,
+            stepRate: it.stepRate ?? null,
+            litres: it.litres ?? null,
+            litreRate: it.litreRate ?? null,
+            pricingMode: it.pricingMode || "manual",
             quantity: Number(it.quantity || 1),
             unit: it.unit || "PCS",
             rate: Number(it.rate || 0),
@@ -990,11 +1011,40 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     Number((invoiceCalc.totals.grandTotal - effectivePaidAmount).toFixed(2))
   );
 
+  const effectiveCustomerStepRate = isPurchase
+    ? 0
+    : Math.max(0, Number(customerStepRateOverride ?? selectedParty?.step_rate ?? 0));
+  const effectiveCustomerLitreRate =
+    isPurchase || !isPrimarySeller
+      ? 0
+      : Math.max(0, Number(customerLitreRateOverride ?? selectedParty?.litre_rate ?? 0));
+
   const previewLines = useMemo<PreviewInvoiceLine[]>(() => {
     const productById = new Map(products.map((p) => [p.id, p]));
     return invoiceLines.map((line, idx) => {
       const calc = invoiceCalc.recalculatedItems[idx];
       const matched = line.productId ? productById.get(line.productId) : undefined;
+      const itemKind = line.itemKind || (matched ? resolveProductItemKind(matched) : undefined);
+      const isTank = isTankProductOrLine({
+        productName: line.productName || matched?.name,
+        category: matched?.category,
+        itemKind,
+        litres: line.litres ?? matched?.litres,
+      });
+      const resolvedLitres =
+        isPrimarySeller && isTank
+          ? line.litres ??
+            resolveTankLitres(
+              line.productName || matched?.name,
+              matched?.litres,
+              undefined,
+              matched?.category,
+              itemKind
+            )
+          : null;
+      const resolvedSteps = isTank
+        ? null
+        : line.steps ?? resolveStepsCount(line.productName, matched?.steps);
       return {
         id: line.id,
         productName: line.productName,
@@ -1010,11 +1060,26 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         cgstAmount: calc?.cgstAmount,
         sgstAmount: calc?.sgstAmount,
         igstAmount: calc?.igstAmount,
-        steps: resolveStepsCount(line.productName, matched?.steps),
-        stepRate: selectedParty?.step_rate ? Number(selectedParty.step_rate) : null,
+        steps: resolvedSteps,
+        stepRate:
+          !isTank && (line.stepRate || effectiveCustomerStepRate > 0)
+            ? Number(line.stepRate || effectiveCustomerStepRate)
+            : null,
+        litres: resolvedLitres,
+        litreRate:
+          isPrimarySeller && isTank && (line.litreRate || effectiveCustomerLitreRate > 0)
+            ? Number(line.litreRate || effectiveCustomerLitreRate)
+            : null,
       };
     });
-  }, [invoiceLines, invoiceCalc.recalculatedItems, products, selectedParty?.step_rate]);
+  }, [
+    invoiceLines,
+    invoiceCalc.recalculatedItems,
+    products,
+    effectiveCustomerStepRate,
+    effectiveCustomerLitreRate,
+    isPrimarySeller,
+  ]);
 
   const previewPlaceOfSupply = useMemo(() => {
     if (selectedParty?.state_code && selectedParty?.state) {
@@ -1052,16 +1117,95 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     };
   }, [selectedQrPayload.uri]);
 
+  const handleSelectInvoiceParty = (party: PartyRecord) => {
+    setSelectedParty(party);
+    setCustomerStepRateOverride(null);
+    setCustomerLitreRateOverride(null);
+    setPartyDropdownOpen(false);
+    if (!isPurchase) {
+      const nextStepRate = Math.max(0, Number(party.step_rate || 0));
+      const nextLitreRate = isPrimarySeller ? Math.max(0, Number(party.litre_rate || 0)) : 0;
+      const nextTiers = party.apply_volume_tier_discount !== false;
+      setInvoiceLines((prev) =>
+        prev.length > 0
+          ? recalculateLinesForCustomerStepRate({
+              lines: prev,
+              products,
+              customerStepRate: nextStepRate,
+              customerLitreRate: nextLitreRate,
+              applyVolumeTiers: nextTiers,
+              isPurchase: false,
+              isHimgiriStore: isPrimarySeller,
+            }).lines
+          : prev
+      );
+    }
+  };
+
+  const handleInvoiceStepRateOverride = (nextRateVal: number) => {
+    const safeRate = Math.max(0, Number.isFinite(nextRateVal) ? nextRateVal : 0);
+    setCustomerStepRateOverride(safeRate);
+    if (!isPurchase) {
+      setInvoiceLines((prev) =>
+        prev.length > 0
+          ? recalculateLinesForCustomerStepRate({
+              lines: prev,
+              products,
+              customerStepRate: safeRate,
+              customerLitreRate: effectiveCustomerLitreRate,
+              applyVolumeTiers: selectedParty?.apply_volume_tier_discount !== false,
+              isPurchase: false,
+              isHimgiriStore: isPrimarySeller,
+            }).lines
+          : prev
+      );
+    }
+  };
+
+  const handleInvoiceLitreRateOverride = (nextRateVal: number) => {
+    if (!isPrimarySeller) return;
+    const safeRate = Math.max(0, Number.isFinite(nextRateVal) ? nextRateVal : 0);
+    setCustomerLitreRateOverride(safeRate);
+    if (!isPurchase) {
+      setInvoiceLines((prev) =>
+        prev.length > 0
+          ? recalculateLinesForCustomerStepRate({
+              lines: prev,
+              products,
+              customerStepRate: effectiveCustomerStepRate,
+              customerLitreRate: safeRate,
+              applyVolumeTiers: selectedParty?.apply_volume_tier_discount !== false,
+              isPurchase: false,
+              isHimgiriStore: isPrimarySeller,
+            }).lines
+          : prev
+      );
+    }
+  };
+
   const handleAddBillItems = (selected: SelectedBillItem[]) => {
     setInvoiceLines((prev) => {
       const next = [...prev];
       for (const entry of selected) {
         const existingIdx = next.findIndex((l) => l.productId === entry.product.id);
+        const appliedStepRate =
+          entry.pricingMode === "step_rate" && effectiveCustomerStepRate > 0
+            ? effectiveCustomerStepRate
+            : null;
+        const appliedLitreRate =
+          entry.pricingMode === "litre_rate" && effectiveCustomerLitreRate > 0
+            ? effectiveCustomerLitreRate
+            : null;
         if (existingIdx >= 0) {
           next[existingIdx] = {
             ...next[existingIdx],
             quantity: next[existingIdx].quantity + entry.quantity,
             rate: entry.unitPrice,
+            steps: entry.steps ?? next[existingIdx].steps ?? null,
+            stepRate: appliedStepRate,
+            litres: entry.litres ?? next[existingIdx].litres ?? null,
+            litreRate: appliedLitreRate,
+            pricingMode: entry.pricingMode || "manual",
           };
         } else {
           next.push({
@@ -1075,6 +1219,11 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
             hsn:
               entry.product.hsn_code ||
               inferLadderHsn(entry.product.name, entry.product.material),
+            steps: entry.steps ?? null,
+            stepRate: appliedStepRate,
+            litres: entry.litres ?? null,
+            litreRate: appliedLitreRate,
+            pricingMode: entry.pricingMode || "manual",
             quantity: entry.quantity,
             unit: entry.product.unit || "PCS",
             rate: entry.unitPrice,
@@ -1091,6 +1240,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const resetForNewInvoice = async (justSavedNumber?: string) => {
     const todayIso = new Date().toISOString().split("T")[0];
     setSelectedParty(null);
+    setCustomerStepRateOverride(null);
+    setCustomerLitreRateOverride(null);
     setPartyDropdownOpen(false);
     setPartySearch("");
     setPartyCustomValues({});
@@ -1191,6 +1342,28 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
       const hasRealProductId =
         Boolean(line.productId) && !line.productId?.startsWith("local-prod-");
 
+      const itemKind = line.itemKind || resolveProductItemKind(matchedProduct);
+      const isTank = isTankProductOrLine({
+        productName: line.productName || matchedProduct?.name,
+        category: matchedProduct?.category,
+        itemKind,
+        litres: line.litres ?? matchedProduct?.litres,
+      });
+      const resolvedLitres =
+        isPrimarySeller && isTank
+          ? line.litres ??
+            resolveTankLitres(
+              line.productName || matchedProduct?.name,
+              matchedProduct?.litres,
+              undefined,
+              matchedProduct?.category,
+              itemKind
+            )
+          : null;
+      const resolvedSteps = isTank
+        ? null
+        : line.steps ?? resolveStepsCount(line.productName || matchedProduct?.name, matchedProduct?.steps);
+
       return {
         id: line.id,
         productId: hasRealProductId ? line.productId : undefined,
@@ -1198,10 +1371,21 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         sku: matchedProduct?.sku || "",
         barcode: matchedProduct?.barcode || "",
         hsn: line.hsn,
-        itemKind: line.itemKind || resolveProductItemKind(matchedProduct),
+        itemKind,
         trackInStockflow:
           line.trackInStockflow ??
           Boolean(matchedProduct?.track_in_stockflow || matchedProduct?.stockflow_item_id),
+        steps: resolvedSteps,
+        stepRate:
+          line.pricingMode === "step_rate"
+            ? line.stepRate ?? (effectiveCustomerStepRate > 0 ? effectiveCustomerStepRate : null)
+            : null,
+        litres: resolvedLitres,
+        litreRate:
+          isPrimarySeller && line.pricingMode === "litre_rate"
+            ? line.litreRate ?? (effectiveCustomerLitreRate > 0 ? effectiveCustomerLitreRate : null)
+            : null,
+        pricingMode: line.pricingMode || "manual",
         quantity: line.quantity,
         unit: line.unit,
         rate: line.rate,
@@ -1389,10 +1573,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               <button
                 key={party.id}
                 type="button"
-                onClick={() => {
-                  setSelectedParty(party);
-                  setPartyDropdownOpen(false);
-                }}
+                onClick={() => handleSelectInvoiceParty(party)}
                 className="w-full px-3 py-2.5 text-xs flex items-center justify-between hover:bg-primary/5 transition-colors text-left"
               >
                 <div className="min-w-0">
@@ -1720,6 +1901,25 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                               {selectedParty.address}
                             </p>
                           )}
+
+                          {!isPurchase &&
+                            (effectiveCustomerStepRate > 0 ||
+                              (isPrimarySeller && effectiveCustomerLitreRate > 0)) && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {effectiveCustomerStepRate > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-mono">
+                                    <Layers className="w-3 h-3 text-primary" />
+                                    {formatINR(effectiveCustomerStepRate)}/step
+                                  </span>
+                                )}
+                                {isPrimarySeller && effectiveCustomerLitreRate > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-mono text-primary">
+                                    <Droplets className="w-3 h-3" />
+                                    {formatINR(effectiveCustomerLitreRate)}/L
+                                  </span>
+                                )}
+                              </div>
+                            )}
 
                           {quickSettings.partyDetails.customFields.filter((f) => f.name.trim())
                             .length > 0 && (
@@ -2195,6 +2395,71 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                 </div>
               </div>
 
+              {!isPurchase &&
+                (effectiveCustomerStepRate > 0 ||
+                  (isPrimarySeller &&
+                    (effectiveCustomerLitreRate > 0 ||
+                      (selectedParty && selectedParty.id !== "cash-sale-demo") ||
+                      invoiceLines.some(
+                        (l) =>
+                          l.pricingMode === "litre_rate" ||
+                          isTankProductOrLine({
+                            productName: l.productName,
+                            itemKind: l.itemKind,
+                            litres: l.litres,
+                          })
+                      )))) && (
+                  <div className="px-4 py-2.5 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-4">
+                      {effectiveCustomerStepRate > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            ₹/Step:
+                          </span>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={effectiveCustomerStepRate || ""}
+                            placeholder="0"
+                            onChange={(e) =>
+                              handleInvoiceStepRateOverride(Number(e.target.value || 0))
+                            }
+                            className="h-7 w-20 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+                      {isPrimarySeller && (
+                        <div className="flex items-center gap-1.5">
+                          <Droplets className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            Tank ₹/Litre:
+                          </span>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={effectiveCustomerLitreRate || ""}
+                            placeholder="0.00"
+                            onChange={(e) =>
+                              handleInvoiceLitreRateOverride(Number(e.target.value || 0))
+                            }
+                            className="h-7 w-24 text-xs font-mono"
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {isPrimarySeller && effectiveCustomerLitreRate > 0 && (
+                      <div className="flex flex-wrap gap-3 text-[11px] font-mono text-muted-foreground">
+                        <span>500L: {formatINR(500 * effectiveCustomerLitreRate)}</span>
+                        <span>1000L: {formatINR(1000 * effectiveCustomerLitreRate)}</span>
+                        <span>2000L: {formatINR(2000 * effectiveCustomerLitreRate)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
               {/* Item Table Section */}
               <div className="border-b border-border overflow-x-auto">
                 <table className="w-full text-xs border-collapse min-w-[720px]">
@@ -2296,13 +2561,28 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                                 setInvoiceLines((prev) =>
                                   prev.map((l) =>
                                     l.id === line.id
-                                      ? { ...l, rate: Math.max(0, Number(e.target.value) || 0) }
+                                      ? {
+                                          ...l,
+                                          rate: Math.max(0, Number(e.target.value) || 0),
+                                          pricingMode: "manual",
+                                          stepRate: null,
+                                          litreRate: null,
+                                        }
                                       : l
                                   )
                                 )
                               }
                               className="h-7 text-xs font-mono text-right"
                             />
+                            {line.pricingMode === "step_rate" && line.steps && line.stepRate ? (
+                              <p className="text-[10px] text-primary font-mono text-right mt-0.5">
+                                {line.steps}×₹{line.stepRate}/step
+                              </p>
+                            ) : line.pricingMode === "litre_rate" && line.litres && line.litreRate ? (
+                              <p className="text-[10px] text-primary font-mono text-right mt-0.5">
+                                {line.litres}L×₹{line.litreRate}/L
+                              </p>
+                            ) : null}
                           </td>
                           {itemTableDetails.fixedColumns.discount && (
                             <td className="px-2 py-1.5 border-r border-border/60">
@@ -3211,7 +3491,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         }}
         onCreated={(created, extras) => {
           setParties((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
-          setSelectedParty(created);
+          handleSelectInvoiceParty(created);
           setEditingParty(null);
           if (extras?.customValues) {
             setPartyCustomValues(extras.customValues);
@@ -3252,7 +3532,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         }
         showPurchasePrice={itemTableDetails.showPurchasePrice}
         restrictOutOfStock={!isPurchase && itemTableDetails.restrictOutOfStock}
-        customerStepRate={isPurchase ? 0 : Number(selectedParty?.step_rate || 0)}
+        customerStepRate={effectiveCustomerStepRate}
+        customerLitreRate={effectiveCustomerLitreRate}
+        isHimgiriStore={isPrimarySeller}
         itemCustomFields={itemTableDetails.itemCustomFields || []}
         onOpenItemSettings={() => setItemSettingsOpen(true)}
         onAddToBill={handleAddBillItems}

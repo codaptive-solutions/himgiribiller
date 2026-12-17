@@ -28,6 +28,8 @@ function buildMonogramFaviconUri(initials: string, bgHex: string): string {
 interface ThemeManagerProps {
   orgId?: string | null;
   org?: OrgData | null;
+  pathname?: string;
+  search?: string;
   brandingOverride?: BrandingSettingsValue | null;
   themeOverride?: ThemeSettingsValue | null;
 }
@@ -35,35 +37,43 @@ interface ThemeManagerProps {
 export const ThemeManager = ({
   orgId,
   org,
+  pathname,
+  search,
   brandingOverride,
   themeOverride,
 }: ThemeManagerProps) => {
-  const portalMode = detectPortalHostMode();
+  const portalMode = detectPortalHostMode({ pathname, search });
+  const isPlatformConsoleRoute =
+    portalMode.mode === "platform" &&
+    Boolean(pathname?.startsWith("/store-owners") || pathname?.startsWith("/request-access"));
   const isUnresolvedStoreUrl = !orgId && !brandingOverride && portalMode.mode === "store";
+  const defaultScheme = org && isHimgiriOrganization(org) ? "himgiri" : "cobalt";
   const fallbackForOrg = org
     ? createStoreDefaultBrandingPreset(org)
     : portalMode.mode === "platform"
       ? createPlatformDefaultBrandingPreset()
       : undefined;
-  const { data: querySettings } = useThemeSettings(orgId);
+  const { data: querySettings } = useThemeSettings(orgId, defaultScheme);
   const { data: queryBranding } = useBrandingSettings(orgId, fallbackForOrg);
 
-  const settings: ThemeSettingsValue | undefined =
-    themeOverride ||
-    (orgId
-      ? querySettings
-      : isUnresolvedStoreUrl
-        ? { color_scheme: "cobalt", radius: 0.5, font_family: "inter" }
-        : portalMode.mode === "platform"
+  const settings: ThemeSettingsValue | undefined = isPlatformConsoleRoute
+    ? { color_scheme: "cobalt", radius: 0.5, font_family: "inter" }
+    : themeOverride ||
+      (orgId
+        ? querySettings
+        : isUnresolvedStoreUrl
           ? { color_scheme: "cobalt", radius: 0.5, font_family: "inter" }
-          : querySettings);
-  const branding: BrandingSettingsValue | undefined =
-    brandingOverride ||
-    (orgId
-      ? queryBranding
-      : portalMode.mode === "platform"
-        ? createPlatformDefaultBrandingPreset()
-        : undefined);
+          : portalMode.mode === "platform"
+            ? { color_scheme: "cobalt", radius: 0.5, font_family: "inter" }
+            : querySettings);
+  const branding: BrandingSettingsValue | undefined = isPlatformConsoleRoute
+    ? createPlatformDefaultBrandingPreset()
+    : brandingOverride ||
+      (orgId
+        ? queryBranding
+        : portalMode.mode === "platform"
+          ? createPlatformDefaultBrandingPreset()
+          : undefined);
 
   useEffect(() => {
     const defaultScheme =
@@ -108,7 +118,11 @@ export const ThemeManager = ({
     }
 
     if (typeof document !== "undefined") {
-      if (isUnresolvedStoreUrl) {
+      if (isPlatformConsoleRoute) {
+        document.title = `${PLATFORM_METADATA.appName} — ${
+          pathname?.startsWith("/store-owners") ? "Store Owners Admin" : "Store Access Request"
+        }`;
+      } else if (isUnresolvedStoreUrl) {
         document.title = portalMode.domain
           ? `${portalMode.domain} — Store Portal`
           : "Loading Store Portal...";
@@ -124,22 +138,24 @@ export const ThemeManager = ({
 
       const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (iconLink) {
-        const customIcon = branding?.favicon_url?.trim() || branding?.logo_url?.trim();
+        const customIcon = isPlatformConsoleRoute
+          ? ""
+          : branding?.favicon_url?.trim() || branding?.logo_url?.trim();
         if (customIcon) {
           iconLink.href = customIcon;
-        } else if (branding?.use_monogram_when_no_logo || branding?.is_custom_scratch) {
+        } else if (!isPlatformConsoleRoute && (branding?.use_monogram_when_no_logo || branding?.is_custom_scratch)) {
           iconLink.href = buildMonogramFaviconUri(
             branding.monogram || getBrandInitials(branding.store_name),
             schemeHex
           );
-        } else if (org && isHimgiriOrganization(org)) {
+        } else if (!isPlatformConsoleRoute && org && isHimgiriOrganization(org)) {
           iconLink.href = "/favicon.svg";
         } else {
           iconLink.href = buildMonogramFaviconUri(PLATFORM_METADATA.monogram, schemeHex);
         }
       }
     }
-  }, [settings, branding, org, isUnresolvedStoreUrl, portalMode.domain]);
+  }, [settings, branding, org, isUnresolvedStoreUrl, isPlatformConsoleRoute, pathname, portalMode.domain]);
 
   return null;
 };

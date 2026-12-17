@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
-import { STORE_METADATA } from "@/config/brand";
+import { isHimgiriOrganization, STORE_METADATA } from "@/config/brand";
 import {
   encodeUtf8Base64,
   extractPdfStructuredInput,
@@ -16,7 +16,7 @@ import {
   isInterStateSupply,
 } from "@/utils/invoiceCalculations";
 import { reconcilePartyLedger } from "@/utils/ledgerReconciliation";
-import { resolveStepsCount } from "@/utils/stepPricing";
+import { resolveStepsCount, resolveTankLitres } from "@/utils/stepPricing";
 import {
   PRODUCT_ITEM_KIND_LABELS,
   resolveProductItemKind,
@@ -196,6 +196,7 @@ export interface BulkExportOptions {
   productKindFilter?: "all" | ProductItemKind;
   docTypes?: DocumentType[];
   filename?: string;
+  isHimgiri?: boolean;
 }
 
 export interface BulkExportSheet {
@@ -244,6 +245,7 @@ export interface ParsedBulkBalanceRow {
   balanceType: "receivable" | "payable";
   creditLimit?: number;
   stepRate?: number;
+  litreRate?: number;
   issues: BulkRowIssue[];
 }
 
@@ -290,6 +292,7 @@ export interface BulkParseOptions {
   defaultDocType?: DocumentType;
   sellerGstin?: string;
   sellerStateCode?: string;
+  isHimgiri?: boolean;
 }
 
 const DEFAULT_TEXT_COLUMNS = new Set([
@@ -325,6 +328,7 @@ const DEFAULT_TEXT_COLUMNS = new Set([
 const VALID_ITEM_KINDS = new Set<ProductItemKind>([
   "finished",
   "assembly",
+  "tank",
   "component",
   "raw_material",
   "general",
@@ -483,16 +487,22 @@ export function normalizePhoneDigits(phone?: string | null): string {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
-function parseItemKind(raw: unknown, category?: string, steps?: number | null): ProductItemKind {
+function parseItemKind(
+  raw: unknown,
+  category?: string,
+  steps?: number | null,
+  litres?: number | null
+): ProductItemKind {
   const s = cleanStr(raw).toLowerCase().replace(/[\s/-]+/g, "_");
   if (VALID_ITEM_KINDS.has(s as ProductItemKind)) return s as ProductItemKind;
+  if (s.includes("tank")) return "tank";
   if (s.includes("finished") || s === "ladder" || s === "ladders") return "finished";
   if (s.includes("assembly")) return "assembly";
   if (s.includes("component") || s.includes("spare") || s.includes("fitting")) return "component";
   if (s.includes("raw")) return "raw_material";
   if (s.includes("service")) return "service";
   if (s.includes("non_ladder") || s.includes("general")) return "general";
-  return resolveProductItemKind({ category, steps });
+  return resolveProductItemKind({ category, steps, litres });
 }
 
 function parsePartyType(raw: unknown, fallback: PartyType = "customer"): PartyType {
@@ -586,7 +596,10 @@ function filterByDateRange<T>(
 // EXPORT ROW BUILDERS
 // =============================================================================
 
-export function buildProductsExportRows(products: ProductRecord[]): Record<string, string | number>[] {
+export function buildProductsExportRows(
+  products: ProductRecord[],
+  includeTankLitres = false
+): Record<string, string | number>[] {
   return products.map((p) => {
     const kind = resolveProductItemKind(p);
     return {
@@ -599,6 +612,7 @@ export function buildProductsExportRows(products: ProductRecord[]): Record<strin
       Kind_Label: PRODUCT_ITEM_KIND_LABELS[kind] || kind,
       Material: p.material || "",
       Steps: p.steps ?? "",
+      ...(includeTankLitres ? { Litres: p.litres ?? "" } : {}),
       Unit: p.unit || "PCS",
       Alt_Unit: p.alt_unit || "",
       Alt_Unit_Conversion: p.alt_unit_conversion ?? "",
@@ -616,7 +630,8 @@ export function buildProductsExportRows(products: ProductRecord[]): Record<strin
 export function buildPartiesExportRows(
   customers: PartyRecord[],
   suppliers: PartyRecord[],
-  filterType: "all" | PartyType = "all"
+  filterType: "all" | PartyType = "all",
+  includeTankLitreRate = false
 ): Record<string, string | number>[] {
   const list = [
     ...(filterType === "all" || filterType === "customer" ? customers : []),
@@ -639,6 +654,7 @@ export function buildPartiesExportRows(
     Balance_Type: p.balance_type || (p.party_type === "supplier" ? "payable" : "receivable"),
     Credit_Limit: round2(p.credit_limit || 0),
     Step_Rate: round2(p.step_rate || 0),
+    ...(includeTankLitreRate ? { Litre_Rate: round2(p.litre_rate || 0) } : {}),
     Volume_Tier_Discount: p.apply_volume_tier_discount === false ? "No" : "Yes",
   }));
 }
@@ -647,7 +663,8 @@ export function buildPartyBalancesExportRows(
   customers: PartyRecord[],
   suppliers: PartyRecord[],
   transactions: CreditTransactionRecord[],
-  filterType: "all" | PartyType = "all"
+  filterType: "all" | PartyType = "all",
+  includeTankLitreRate = false
 ): Record<string, string | number>[] {
   const parties = [
     ...(filterType === "all" || filterType === "customer" ? customers : []),
@@ -707,6 +724,7 @@ export function buildPartyBalancesExportRows(
       Net_Status: netStatus,
       Credit_Limit: round2(p.credit_limit || 0),
       Step_Rate: round2(p.step_rate || 0),
+      ...(includeTankLitreRate ? { Litre_Rate: round2(p.litre_rate || 0) } : {}),
       Last_Transaction_Date: latestTxn ? normalizeDateInput(latestTxn.created_at) : "",
     };
   });
@@ -799,7 +817,8 @@ export function buildDocumentSummaryExportRows(
 }
 
 export function buildDocumentLineItemExportRows(
-  docs: BusinessDocument[]
+  docs: BusinessDocument[],
+  includeTankLitres = false
 ): Record<string, string | number>[] {
   const rows: Record<string, string | number>[] = [];
 
@@ -841,6 +860,7 @@ export function buildDocumentLineItemExportRows(
         Unit: "",
         Steps: "",
         Step_Rate: "",
+        ...(includeTankLitres ? { Litres: "", Litre_Rate: "" } : {}),
         Rate: 0,
         Discount_Percent: 0,
         Discount_Amount: 0,
@@ -868,6 +888,7 @@ export function buildDocumentLineItemExportRows(
         Unit: it.unit || "PCS",
         Steps: it.steps ?? "",
         Step_Rate: it.stepRate ?? "",
+        ...(includeTankLitres ? { Litres: it.litres ?? "", Litre_Rate: it.litreRate ?? "" } : {}),
         Rate: round2(it.rate),
         Discount_Percent: round2(it.discountPercent),
         Discount_Amount: round2(it.discountAmount),
@@ -982,6 +1003,15 @@ export function buildBulkExportData(
   const documents = dataset.documents || [];
   const inwardRequests = dataset.inwardRequests || [];
   const ewayBills = dataset.ewayBills || [];
+  const isHimgiriStore =
+    options?.isHimgiri ??
+    Boolean(
+      (dataset.orgName || dataset.sellerGstin) &&
+        isHimgiriOrganization({
+          name: dataset.orgName,
+          gstin: dataset.sellerGstin,
+        })
+    );
 
   const filteredDocs = filterByDateRange(
     documents,
@@ -1002,7 +1032,7 @@ export function buildBulkExportData(
         options?.productKindFilter && options.productKindFilter !== "all"
           ? products.filter((p) => resolveProductItemKind(p) === options.productKindFilter)
           : products;
-      const rows = buildProductsExportRows(filteredProducts);
+      const rows = buildProductsExportRows(filteredProducts, isHimgiriStore);
       return {
         entityType,
         title: "Products & Inventory Catalog",
@@ -1015,7 +1045,7 @@ export function buildBulkExportData(
 
     case "parties": {
       const filterType = options?.partyTypeFilter || "all";
-      const rows = buildPartiesExportRows(customers, suppliers, filterType);
+      const rows = buildPartiesExportRows(customers, suppliers, filterType, isHimgiriStore);
       const filteredParties = [
         ...(filterType === "all" || filterType === "customer" ? customers : []),
         ...(filterType === "all" || filterType === "supplier" ? suppliers : []),
@@ -1032,7 +1062,13 @@ export function buildBulkExportData(
 
     case "party_balances": {
       const filterType = options?.partyTypeFilter || "all";
-      const rows = buildPartyBalancesExportRows(customers, suppliers, transactions, filterType);
+      const rows = buildPartyBalancesExportRows(
+        customers,
+        suppliers,
+        transactions,
+        filterType,
+        isHimgiriStore
+      );
       return {
         entityType,
         title: "Party Opening & Closing Balances",
@@ -1063,7 +1099,10 @@ export function buildBulkExportData(
         title: "Sales Invoices",
         filenameBase: "Himgiri_Sales_Invoices",
         sheets: [
-          { name: "Sales_Line_Items", rows: buildDocumentLineItemExportRows(salesDocs) },
+          {
+            name: "Sales_Line_Items",
+            rows: buildDocumentLineItemExportRows(salesDocs, isHimgiriStore),
+          },
           { name: "Sales_Summary", rows: buildDocumentSummaryExportRows(salesDocs) },
         ],
         jsonPayload: salesDocs,
@@ -1107,7 +1146,10 @@ export function buildBulkExportData(
         title: "Quotations, Challans, Returns & Notes",
         filenameBase: "Himgiri_Other_Vouchers",
         sheets: [
-          { name: "Voucher_Line_Items", rows: buildDocumentLineItemExportRows(otherDocs) },
+          {
+            name: "Voucher_Line_Items",
+            rows: buildDocumentLineItemExportRows(otherDocs, isHimgiriStore),
+          },
           { name: "Voucher_Summary", rows: buildDocumentSummaryExportRows(otherDocs) },
         ],
         jsonPayload: otherDocs,
@@ -1160,18 +1202,30 @@ export function buildBulkExportData(
       );
 
       const sheets: BulkExportSheet[] = [
-        { name: "Products", rows: buildProductsExportRows(products) },
-        { name: "Customers", rows: buildPartiesExportRows(customers, [], "customer") },
+        { name: "Products", rows: buildProductsExportRows(products, isHimgiriStore) },
+        {
+          name: "Customers",
+          rows: buildPartiesExportRows(customers, [], "customer", isHimgiriStore),
+        },
         { name: "Suppliers", rows: buildPartiesExportRows([], suppliers, "supplier") },
         {
           name: "Party_Balances",
-          rows: buildPartyBalancesExportRows(customers, suppliers, transactions, "all"),
+          rows: buildPartyBalancesExportRows(
+            customers,
+            suppliers,
+            transactions,
+            "all",
+            isHimgiriStore
+          ),
         },
         {
           name: "Khata_Transactions",
           rows: buildKhataTransactionsExportRows(filteredTxns, customers, suppliers, "all"),
         },
-        { name: "Sales_Invoices", rows: buildDocumentLineItemExportRows(salesDocs) },
+        {
+          name: "Sales_Invoices",
+          rows: buildDocumentLineItemExportRows(salesDocs, isHimgiriStore),
+        },
         { name: "Sales_Summary", rows: buildDocumentSummaryExportRows(salesDocs) },
         { name: "Purchase_Invoices", rows: buildDocumentLineItemExportRows(purchaseDocs) },
         { name: "Purchase_Summary", rows: buildDocumentSummaryExportRows(purchaseDocs) },
@@ -2083,11 +2137,21 @@ function parseProductRows(rawRows: Record<string, unknown>[]): ParsedBulkProduct
         ? explicitSteps
         : resolveStepsCount(name, null, material) ?? null;
 
+    const litresRaw = pickField(r, ["litres", "liters", "litre", "capacity", "tank_litres", "tank_capacity"]);
+    const explicitLitres = litresRaw !== undefined ? round2(parseNum(litresRaw, 0)) : undefined;
+    const rawKindField = pickField(r, ["item_kind", "kind", "type", "item_type", "kind_label"]);
+    const preLitres = explicitLitres && explicitLitres > 0 ? explicitLitres : null;
+
     const itemKind = parseItemKind(
-      pickField(r, ["item_kind", "kind", "type", "item_type", "kind_label"]),
+      rawKindField,
       category,
-      steps
+      steps,
+      preLitres
     );
+    const litres =
+      explicitLitres && explicitLitres > 0
+        ? explicitLitres
+        : resolveTankLitres(name, null, material, category, itemKind) ?? null;
     const hsn =
       cleanStr(pickField(r, ["hsn_code", "hsn", "sac", "hsn_sac"])) ||
       (itemKind === "service" ? "9987" : inferLadderHsn(name, material));
@@ -2174,6 +2238,8 @@ function parseProductRows(rawRows: Record<string, unknown>[]): ParsedBulkProduct
           category ||
           (itemKind === "service"
             ? "Services"
+            : itemKind === "tank"
+            ? "Water Tanks"
             : itemKind === "finished" || itemKind === "assembly"
             ? "Ladders"
             : "General"),
@@ -2181,6 +2247,7 @@ function parseProductRows(rawRows: Record<string, unknown>[]): ParsedBulkProduct
         track_in_stockflow: itemKind === "service" ? false : trackInStockflow,
         material,
         steps: itemKind === "finished" || itemKind === "assembly" ? steps : explicitSteps ?? null,
+        ...(litres != null && litres > 0 ? { litres } : {}),
         unit,
         alt_unit: altUnit ? altUnit.toUpperCase() : null,
         alt_unit_conversion: altConv ?? null,
@@ -2201,7 +2268,8 @@ function parseProductRows(rawRows: Record<string, unknown>[]): ParsedBulkProduct
 
 function parsePartyRows(
   rawRows: Record<string, unknown>[],
-  defaultPartyType: PartyType = "customer"
+  defaultPartyType: PartyType = "customer",
+  allowLitreRate = true
 ): ParsedBulkPartyRow[] {
   const results: ParsedBulkPartyRow[] = [];
 
@@ -2273,6 +2341,15 @@ function parsePartyRows(
       0,
       parseNum(pickField(r, ["step_rate", "per_step_rate", "rate_per_step"]), 0)
     );
+    const litreRate = allowLitreRate
+      ? Math.max(
+          0,
+          parseNum(
+            pickField(r, ["litre_rate", "per_litre_rate", "rate_per_litre", "liter_rate", "tank_litre_rate"]),
+            0
+          )
+        )
+      : 0;
     const applyVolumeTier = parseBool(
       pickField(r, ["volume_tier_discount", "apply_volume_tier_discount", "volume_discount"]),
       true
@@ -2316,6 +2393,7 @@ function parsePartyRows(
         balance_type: balanceType,
         credit_limit: round2(creditLimit),
         step_rate: round2(stepRate),
+        ...(litreRate > 0 ? { litre_rate: round2(litreRate) } : {}),
         apply_volume_tier_discount: applyVolumeTier,
         is_active: true,
       },
@@ -2328,7 +2406,8 @@ function parsePartyRows(
 
 function parseBalanceRows(
   rawRows: Record<string, unknown>[],
-  defaultPartyType: PartyType = "customer"
+  defaultPartyType: PartyType = "customer",
+  allowLitreRate = true
 ): ParsedBulkBalanceRow[] {
   const results: ParsedBulkBalanceRow[] = [];
 
@@ -2370,6 +2449,11 @@ function parseBalanceRows(
 
     const creditLimit = parseOptionalNum(pickField(r, ["credit_limit"]));
     const stepRate = parseOptionalNum(pickField(r, ["step_rate", "per_step_rate"]));
+    const litreRate = allowLitreRate
+      ? parseOptionalNum(
+          pickField(r, ["litre_rate", "per_litre_rate", "rate_per_litre", "liter_rate", "tank_litre_rate"])
+        )
+      : undefined;
 
     if (!partyName && !phone && !gstin) {
       issues.push({
@@ -2399,6 +2483,7 @@ function parseBalanceRows(
       balanceType,
       creditLimit: creditLimit !== undefined ? round2(Math.max(0, creditLimit)) : undefined,
       stepRate: stepRate !== undefined ? round2(Math.max(0, stepRate)) : undefined,
+      litreRate: litreRate !== undefined ? round2(Math.max(0, litreRate)) : undefined,
       issues,
     });
   });
@@ -2712,6 +2797,8 @@ function parseDocumentRowsOrSheets(
       itemKind?: ProductItemKind;
       steps?: number | null;
       stepRate?: number | null;
+      litres?: number | null;
+      litreRate?: number | null;
       quantity: number;
       unit: string;
       rate: number;
@@ -2805,6 +2892,8 @@ function parseDocumentRowsOrSheets(
           : defaultTaxType;
       const stepsVal = parseOptionalNum(pickField(l, ["steps"]));
       const stepRateVal = parseOptionalNum(pickField(l, ["step_rate"]));
+      const litresVal = parseOptionalNum(pickField(l, ["litres", "liters", "capacity"]));
+      const litreRateVal = parseOptionalNum(pickField(l, ["litre_rate", "per_litre_rate"]));
 
       rawParsedLines.push({
         productName,
@@ -2814,6 +2903,8 @@ function parseDocumentRowsOrSheets(
         itemKind,
         steps: stepsVal ?? null,
         stepRate: stepRateVal ?? null,
+        litres: litresVal ?? null,
+        litreRate: litreRateVal ?? null,
         quantity: quantity > 0 ? quantity : 1,
         unit,
         rate: Math.max(0, rate),
@@ -2879,7 +2970,14 @@ function parseDocumentRowsOrSheets(
           itemKind: l.itemKind,
           steps: l.steps,
           stepRate: l.stepRate,
-          pricingMode: l.stepRate && l.stepRate > 0 ? "step_rate" : "manual",
+          litres: l.litres,
+          litreRate: l.litreRate,
+          pricingMode:
+            l.litreRate && l.litreRate > 0
+              ? "litre_rate"
+              : l.stepRate && l.stepRate > 0
+              ? "step_rate"
+              : "manual",
           quantity: c.quantity,
           unit: l.unit,
           rate: l.rate,
@@ -3143,6 +3241,7 @@ export function parseBulkImportFile(
   input: BulkRawFileInput,
   options: BulkParseOptions = {}
 ): BulkImportParseResult {
+  const allowLitreRate = options.isHimgiri !== false;
   const parsedRaw = readSheetsFromRawInput(input);
 
   if (parsedRaw.format === "json" || (parsedRaw.format === "pdf" && parsedRaw.json !== undefined)) {
@@ -3177,8 +3276,8 @@ export function parseBulkImportFile(
       return summarizeParseResult("full_backup", outFormat, {
         products: parseProductRows(prodArr),
         parties: [
-          ...parsePartyRows(custArr, "customer"),
-          ...parsePartyRows(supArr, "supplier"),
+          ...parsePartyRows(custArr, "customer", allowLitreRate),
+          ...parsePartyRows(supArr, "supplier", false),
         ],
         khataTransactions: parseKhataRows(txnArr),
         documents: parseJsonDocuments(docArr, "sales_invoice"),
@@ -3200,12 +3299,12 @@ export function parseBulkImportFile(
     }
     if (entityType === "parties") {
       return summarizeParseResult(entityType, outFormat, {
-        parties: parsePartyRows(rows, options.defaultPartyType || "customer"),
+        parties: parsePartyRows(rows, options.defaultPartyType || "customer", allowLitreRate),
       });
     }
     if (entityType === "party_balances") {
       return summarizeParseResult(entityType, outFormat, {
-        balances: parseBalanceRows(rows, options.defaultPartyType || "customer"),
+        balances: parseBalanceRows(rows, options.defaultPartyType || "customer", allowLitreRate),
       });
     }
     if (entityType === "khata_transactions") {
@@ -3256,11 +3355,11 @@ export function parseBulkImportFile(
     return summarizeParseResult("full_backup", parsedRaw.format, {
       products: parseProductRows(prodRows),
       parties: [
-        ...parsePartyRows(custRows, "customer"),
-        ...parsePartyRows(supRows, "supplier"),
-        ...parsePartyRows(genericParties, "customer"),
+        ...parsePartyRows(custRows, "customer", allowLitreRate),
+        ...parsePartyRows(supRows, "supplier", false),
+        ...parsePartyRows(genericParties, "customer", allowLitreRate),
       ],
-      balances: parseBalanceRows(balRows, "customer"),
+      balances: parseBalanceRows(balRows, "customer", allowLitreRate),
       khataTransactions: parseKhataRows(khataRows),
       documents: docs,
     });
@@ -3276,7 +3375,8 @@ export function parseBulkImportFile(
     return summarizeParseResult(entityType, parsedRaw.format, {
       parties: parsePartyRows(
         getPrimarySheetRows(sheets),
-        options.defaultPartyType || "customer"
+        options.defaultPartyType || "customer",
+        allowLitreRate
       ),
     });
   }
@@ -3285,7 +3385,8 @@ export function parseBulkImportFile(
     return summarizeParseResult(entityType, parsedRaw.format, {
       balances: parseBalanceRows(
         getPrimarySheetRows(sheets),
-        options.defaultPartyType || "customer"
+        options.defaultPartyType || "customer",
+        allowLitreRate
       ),
     });
   }

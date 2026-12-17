@@ -8,7 +8,9 @@ import {
   domainVerificationService,
   extractSubdomainHostLabel,
   isApexDomain,
+  isCloudflareProxyIp,
   isValidCustomDomain,
+  isVercelIp,
 } from "@/services/domainVerificationService";
 import { CustomDomainManager } from "@/components/settings/CustomDomainManager";
 import { StoreOwnerManagementSection } from "@/components/users/StoreOwnerManagementSection";
@@ -91,6 +93,11 @@ describe("Custom Domain Assignment, DNS Records & Live Verification", () => {
     expect(isValidCustomDomain("acmemetals.co.in")).toBe(true);
     expect(isValidCustomDomain("localhost")).toBe(false);
     expect(isValidCustomDomain("192.168.1.1")).toBe(false);
+    expect(isCloudflareProxyIp("104.21.32.111")).toBe(true);
+    expect(isCloudflareProxyIp("172.67.151.19")).toBe(true);
+    expect(isVercelIp("76.76.21.21")).toBe(true);
+    expect(isVercelIp("216.198.79.3")).toBe(true);
+    expect(isVercelIp("104.21.32.111")).toBe(false);
 
     expect(isApexDomain("acmemetals.com")).toBe(true);
     expect(isApexDomain("acmemetals.co.in")).toBe(true);

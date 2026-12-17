@@ -33,6 +33,7 @@ export interface BulkImportExecutionOptions {
   recordKhataOnDocuments: boolean;
   skipInvalidRows: boolean;
   skipDuplicateKhataEntries: boolean;
+  isHimgiriStore?: boolean;
   userId?: string;
   onProgress?: (progress: BulkImportProgress) => void;
 }
@@ -493,6 +494,10 @@ export const bulkOperationsService = {
         continue;
       }
       try {
+        const allowLitreRate = options.isHimgiriStore !== false;
+        const partyPayload = allowLitreRate
+          ? row.data
+          : { ...row.data, litre_rate: undefined, litre_rate_source: undefined };
         const existing = findMatchingParty(customers, suppliers, {
           partyType: row.partyType,
           gstin: row.data.gstin,
@@ -505,8 +510,8 @@ export const bulkOperationsService = {
           } else if (options.duplicateMode === "upsert") {
             const saved =
               row.partyType === "supplier"
-                ? await partiesService.updateSupplier(orgId, existing.id, row.data)
-                : await partiesService.updateCustomer(orgId, existing.id, row.data);
+                ? await partiesService.updateSupplier(orgId, existing.id, partyPayload)
+                : await partiesService.updateCustomer(orgId, existing.id, partyPayload);
             const list = row.partyType === "supplier" ? suppliers : customers;
             const pos = list.findIndex((p) => p.id === existing.id);
             if (pos >= 0) list[pos] = saved;
@@ -514,16 +519,16 @@ export const bulkOperationsService = {
           } else {
             const saved =
               row.partyType === "supplier"
-                ? await partiesService.createSupplier(orgId, row.data)
-                : await partiesService.createCustomer(orgId, row.data);
+                ? await partiesService.createSupplier(orgId, partyPayload)
+                : await partiesService.createCustomer(orgId, partyPayload);
             (row.partyType === "supplier" ? suppliers : customers).push(saved);
             created++;
           }
         } else {
           const saved =
             row.partyType === "supplier"
-              ? await partiesService.createSupplier(orgId, row.data)
-              : await partiesService.createCustomer(orgId, row.data);
+              ? await partiesService.createSupplier(orgId, partyPayload)
+              : await partiesService.createCustomer(orgId, partyPayload);
           (row.partyType === "supplier" ? suppliers : customers).push(saved);
           created++;
         }
@@ -565,6 +570,9 @@ export const bulkOperationsService = {
           ...(row.creditLimit !== undefined ? { credit_limit: row.creditLimit } : {}),
           ...(row.stepRate !== undefined
             ? { step_rate: row.stepRate, step_rate_source: "manual" }
+            : {}),
+          ...(options.isHimgiriStore !== false && row.litreRate !== undefined
+            ? { litre_rate: row.litreRate, litre_rate_source: "manual" }
             : {}),
         };
 
@@ -679,6 +687,7 @@ export const bulkOperationsService = {
               item_kind: item.itemKind,
               unit: item.unit || "PCS",
               steps: item.steps ?? null,
+              ...(item.litres != null ? { litres: item.litres } : {}),
               purchase_price: isPurchaseDoc ? item.rate : 0,
               selling_price: isPurchaseDoc ? 0 : item.rate,
               gst_rate: item.taxRate,

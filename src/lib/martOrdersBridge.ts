@@ -2,8 +2,12 @@ import type { DocumentLineItem } from "@/types/documents";
 import { inferLadderHsn } from "@/utils/bundlePricing";
 import { calculateInvoiceBreakdown, isInterStateSupply } from "@/utils/invoiceCalculations";
 import { normalizeMatchLabel } from "@/lib/stockflowInventorySync";
-import { resolveStepsCount } from "@/utils/stepPricing";
-import type { ProductRecord } from "@/services/productsService";
+import {
+  isTankProductOrLine,
+  resolveStepsCount,
+  resolveTankLitres,
+} from "@/utils/stepPricing";
+import { resolveProductItemKind, type ProductRecord } from "@/services/productsService";
 import { STORE_METADATA } from "@/config/brand";
 
 export type MartOrderStatus =
@@ -37,6 +41,7 @@ export interface MartCustomBundleSubItem {
   sku?: string;
   hsnCode?: string;
   steps?: number;
+  litres?: number;
   quantity: number;
   price?: number;
   unitPrice?: number;
@@ -44,6 +49,7 @@ export interface MartCustomBundleSubItem {
   effectivePricePerStep?: number;
   discountPercent?: number;
   stepRateApplied?: number;
+  litreRateApplied?: number;
 }
 
 export interface MartOrderItem {
@@ -53,6 +59,7 @@ export interface MartOrderItem {
   quantity: number;
   price?: number;
   steps?: number;
+  litres?: number;
   bundle_units?: number;
   bundleUnits?: number;
   totalLadderUnits?: number;
@@ -60,6 +67,7 @@ export interface MartOrderItem {
   discountedUnitPrice?: number;
   discountPercent?: number;
   stepRateApplied?: number;
+  litreRateApplied?: number;
   taxMode?: "exclusive" | "inclusive";
   gstRate?: number;
   sku?: string;
@@ -90,9 +98,12 @@ export interface MartLiveOrder {
   delivery_type: string;
   status: string;
   customer_step_rate?: number;
+  customer_litre_rate?: number;
   pricing_snapshot?: {
     step_rate?: number;
     profile_step_rate?: number;
+    litre_rate?: number;
+    profile_litre_rate?: number;
     approval_status?: string | null;
   } | null;
   queue_position: number | null;
@@ -270,7 +281,9 @@ interface ExpandedOrderLine {
   hsn: string;
   steps: number | null;
   stepRate: number | null;
-  pricingMode: "manual" | "step_rate";
+  litres: number | null;
+  litreRate: number | null;
+  pricingMode: "manual" | "step_rate" | "litre_rate";
   quantity: number;
   rate: number;
   discountPercent: number;
@@ -283,6 +296,7 @@ export function buildInvoiceDraftFromMartOrder(
   options?: {
     products?: ProductRecord[];
     fallbackStepRate?: number;
+    fallbackLitreRate?: number;
   }
 ) {
   const isInterState = isInterStateSupply(sellerStateCode, order.gstin || order.state);
@@ -297,11 +311,16 @@ export function buildInvoiceDraftFromMartOrder(
     Number(order.customer_step_rate || 0) ||
     Number(order.pricing_snapshot?.step_rate || 0) ||
     Number(options?.fallbackStepRate || 0);
+  const orderLitreRate =
+    Number(order.customer_litre_rate || 0) ||
+    Number(order.pricing_snapshot?.litre_rate || 0) ||
+    Number(options?.fallbackLitreRate || 0);
 
   const expandedLines: ExpandedOrderLine[] = [];
 
   for (const it of rawItems) {
     const itemStepRate = Number(it.stepRateApplied || orderStepRate || 0);
+    const itemLitreRate = Number(it.litreRateApplied || orderLitreRate || 0);
     const gstRate = Number(it.gstRate || 18);
 
     // 1. Expand custom multi-SKU Mart bundle into individual SKU invoice lines
@@ -316,8 +335,27 @@ export function buildInvoiceDraftFromMartOrder(
           products
         );
         const qty = Math.max(1, Number(sub.quantity || 1)) * bundleCount;
-        const steps = resolveStepsCount(subName || matchedProd?.name, sub.steps ?? matchedProd?.steps);
+        const matchedKind = matchedProd ? resolveProductItemKind(matchedProd) : undefined;
+        const isTank = isTankProductOrLine({
+          productName: subName || matchedProd?.name,
+          category: matchedProd?.category,
+          itemKind: matchedKind,
+          litres: sub.litres ?? matchedProd?.litres,
+        });
+        const litres = isTank
+          ? resolveTankLitres(
+              subName || matchedProd?.name,
+              sub.litres ?? matchedProd?.litres,
+              undefined,
+              matchedProd?.category,
+              matchedKind
+            )
+          : null;
+        const steps = isTank
+          ? null
+          : resolveStepsCount(subName || matchedProd?.name, sub.steps ?? matchedProd?.steps);
         const subStepRate = Number(sub.stepRateApplied || itemStepRate || 0);
+        const subLitreRate = Number(sub.litreRateApplied || itemLitreRate || 0);
         const hasUnitPrice = Number(sub.unitPrice || 0) > 0;
         const hasEffectiveUnit = Number(sub.effectiveUnitPrice || 0) > 0;
 
@@ -326,6 +364,8 @@ export function buildInvoiceDraftFromMartOrder(
 
         if (hasUnitPrice) {
           unitRate = Number(sub.unitPrice);
+        } else if (isTank && litres && subLitreRate > 0) {
+          unitRate = Math.round(litres * subLitreRate * 100) / 100;
         } else if (steps && subStepRate > 0) {
           unitRate = Math.round(steps * subStepRate * 100) / 100;
         } else if (hasEffectiveUnit) {
@@ -344,8 +384,15 @@ export function buildInvoiceDraftFromMartOrder(
           sku: sub.sku || matchedProd?.sku || undefined,
           hsn: sub.hsnCode || matchedProd?.hsn_code || inferLadderHsn(subName, matchedProd?.material),
           steps,
-          stepRate: subStepRate > 0 ? subStepRate : null,
-          pricingMode: steps && subStepRate > 0 ? "step_rate" : "manual",
+          stepRate: !isTank && subStepRate > 0 ? subStepRate : null,
+          litres,
+          litreRate: isTank && subLitreRate > 0 ? subLitreRate : null,
+          pricingMode:
+            isTank && litres && subLitreRate > 0
+              ? "litre_rate"
+              : steps && subStepRate > 0
+              ? "step_rate"
+              : "manual",
           quantity: qty,
           rate: unitRate,
           discountPercent,
@@ -389,6 +436,8 @@ export function buildInvoiceDraftFromMartOrder(
         hsn: it.hsnCode || matchedProd?.hsn_code || inferLadderHsn(it.name, matchedProd?.material),
         steps,
         stepRate: itemStepRate > 0 ? itemStepRate : null,
+        litres: null,
+        litreRate: null,
         pricingMode: steps && itemStepRate > 0 ? "step_rate" : "manual",
         quantity: actualQty,
         rate: unitRate,
@@ -404,10 +453,30 @@ export function buildInvoiceDraftFromMartOrder(
       products
     );
     const qty = Math.max(1, Number(it.quantity || 1));
-    const steps = resolveStepsCount(it.name || matchedProd?.name, it.steps ?? matchedProd?.steps);
+    const matchedKind = matchedProd ? resolveProductItemKind(matchedProd) : undefined;
+    const isTank = isTankProductOrLine({
+      productName: it.name || matchedProd?.name,
+      category: matchedProd?.category,
+      itemKind: matchedKind,
+      litres: it.litres ?? matchedProd?.litres,
+    });
+    const litres = isTank
+      ? resolveTankLitres(
+          it.name || matchedProd?.name,
+          it.litres ?? matchedProd?.litres,
+          undefined,
+          matchedProd?.category,
+          matchedKind
+        )
+      : null;
+    const steps = isTank
+      ? null
+      : resolveStepsCount(it.name || matchedProd?.name, it.steps ?? matchedProd?.steps);
     const unitRate =
       Number(it.price || 0) > 0
         ? Number(it.price)
+        : isTank && litres && itemLitreRate > 0
+        ? Math.round(litres * itemLitreRate * 100) / 100
         : steps && itemStepRate > 0
         ? Math.round(steps * itemStepRate * 100) / 100
         : Number(matchedProd?.selling_price || 0);
@@ -418,8 +487,15 @@ export function buildInvoiceDraftFromMartOrder(
       sku: it.sku || matchedProd?.sku || undefined,
       hsn: it.hsnCode || matchedProd?.hsn_code || inferLadderHsn(it.name, matchedProd?.material),
       steps,
-      stepRate: itemStepRate > 0 && Number(it.price || 0) <= 0 ? itemStepRate : itemStepRate > 0 ? itemStepRate : null,
-      pricingMode: steps && itemStepRate > 0 ? "step_rate" : "manual",
+      stepRate: !isTank && itemStepRate > 0 ? itemStepRate : null,
+      litres,
+      litreRate: isTank && itemLitreRate > 0 ? itemLitreRate : null,
+      pricingMode:
+        isTank && litres && itemLitreRate > 0
+          ? "litre_rate"
+          : steps && itemStepRate > 0
+          ? "step_rate"
+          : "manual",
       quantity: qty,
       rate: unitRate,
       discountPercent: Number(it.discountPercent || 0),
@@ -469,6 +545,8 @@ export function buildInvoiceDraftFromMartOrder(
       hsn: l.hsn,
       steps: l.steps,
       stepRate: l.stepRate,
+      litres: l.litres,
+      litreRate: l.litreRate,
       pricingMode: l.pricingMode,
       quantity: l.quantity,
       unit: "PCS",
@@ -491,5 +569,6 @@ export function buildInvoiceDraftFromMartOrder(
     isInterState,
     defaultTaxType,
     effectiveStepRate: orderStepRate,
+    effectiveLitreRate: orderLitreRate,
   };
 }

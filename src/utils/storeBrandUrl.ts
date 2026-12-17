@@ -44,6 +44,7 @@ export function normalizeCustomDomain(raw?: string | null): string {
     .replace(/^https?:\/\//i, "")
     .split("/")[0]
     .split(":")[0]
+    .replace(/\.$/, "")
     .trim();
   return cleaned;
 }
@@ -131,6 +132,11 @@ export function extractStoreTargetFromLocation(loc?: {
   const search = loc?.search ?? (typeof window !== "undefined" ? window.location.search : "");
   const hostname = loc?.hostname ?? (typeof window !== "undefined" ? window.location.hostname : "");
 
+  // Custom store domains are strictly pinned to their own store; ignore /s/ or ?store= overrides on them
+  if (hostname && !isPlatformHost(hostname)) {
+    return { domain: normalizeCustomDomain(hostname).replace(/^www\./, "") };
+  }
+
   const pathMatch = pathname.match(/^\/(?:s|store)\/([^/]+)(?:\/|$)/i);
   if (pathMatch?.[1]) {
     const clean = slugifyBrandSlug(decodeURIComponent(pathMatch[1]));
@@ -145,10 +151,6 @@ export function extractStoreTargetFromLocation(loc?: {
     } catch {
       // ignore invalid query strings
     }
-  }
-
-  if (hostname && !isLocalOrDefaultHost(hostname)) {
-    return { domain: normalizeCustomDomain(hostname).replace(/^www\./, "") };
   }
 
   return {};

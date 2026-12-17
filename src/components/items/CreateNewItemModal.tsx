@@ -22,9 +22,12 @@ import {
   PRODUCT_ITEM_KIND_LABELS,
   resolveProductItemKind,
   isLadderItemKind,
+  isTankItemKind,
   type ProductItemKind,
   type ProductRecord,
 } from "@/services/productsService";
+import { useOrganization } from "@/hooks/useOrganization";
+import { inferTankLitres } from "@/utils/stepPricing";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
 import { searchHSNCodes, searchSACCodes } from "@/utils/hsnLookup";
@@ -185,6 +188,7 @@ export function CreateNewItemModal({
   onOpenItemSettings,
   onCreated,
 }: CreateNewItemModalProps) {
+  const { isPrimarySeller } = useOrganization();
   const [activeTab, setActiveTab] = useState<ItemSectionTab>("basic");
   const [saving, setSaving] = useState(false);
 
@@ -196,8 +200,9 @@ export function CreateNewItemModal({
     defaultItemKind && defaultItemKind !== "service" ? defaultItemKind : "general"
   );
   const [trackInStockflow, setTrackInStockflow] = useState<boolean>(
-    defaultItemKind ? defaultItemKind !== "general" && defaultItemKind !== "service" : false
+    defaultItemKind ? defaultItemKind !== "general" && defaultItemKind !== "service" && defaultItemKind !== "tank" : false
   );
+  const [tankLitres, setTankLitres] = useState("");
   const [categories, setCategories] = useState<string[]>(() =>
     loadSavedItemCategories(existingCategories)
   );
@@ -266,7 +271,8 @@ export function CreateNewItemModal({
     const initKind = defaultItemKind || "general";
     setItemType(initKind === "service" ? "service" : "product");
     setProductKind(initKind !== "service" ? initKind : "general");
-    setTrackInStockflow(initKind !== "general" && initKind !== "service");
+    setTrackInStockflow(initKind !== "general" && initKind !== "service" && initKind !== "tank");
+    setTankLitres("");
     setCategories(loadSavedItemCategories(existingCategories));
     setCategory("");
     setCategorySearch("");
@@ -329,6 +335,9 @@ export function CreateNewItemModal({
         }
         setTrackInStockflow(
           Boolean(itemToEdit.track_in_stockflow || itemToEdit.stockflow_item_id)
+        );
+        setTankLitres(
+          itemToEdit.litres && itemToEdit.litres > 0 ? String(itemToEdit.litres) : ""
         );
         setCategory(itemToEdit.category || "");
         setItemName(itemToEdit.name || "");
@@ -441,6 +450,8 @@ export function CreateNewItemModal({
       const initialStock =
         itemToEdit.stock_quantity !== undefined ? String(itemToEdit.stock_quantity) : "";
       const initialCode = itemToEdit.sku || itemToEdit.barcode || "";
+      const initialLitres =
+        itemToEdit.litres && itemToEdit.litres > 0 ? String(itemToEdit.litres) : "";
       return Boolean(
         category !== (itemToEdit.category || "") ||
           itemName.trim() !== (itemToEdit.name || "").trim() ||
@@ -451,6 +462,7 @@ export function CreateNewItemModal({
           itemCode.trim() !== initialCode ||
           hsnCode.trim() !== (itemToEdit.hsn_code || "") ||
           purchasePrice.trim() !== initialPurchase ||
+          tankLitres.trim() !== initialLitres ||
           description.trim() ||
           uploadedFiles.length > 0 ||
           salesDiscountPercent.trim() ||
@@ -469,6 +481,7 @@ export function CreateNewItemModal({
         sacCode.trim() ||
         itemCode.trim() ||
         hsnCode.trim() ||
+        tankLitres.trim() ||
         showAltUnit ||
         showLowStockWarning ||
         description.trim() ||
@@ -495,6 +508,7 @@ export function CreateNewItemModal({
     description,
     uploadedFiles.length,
     purchasePrice,
+    tankLitres,
     salesDiscountPercent,
     customValues,
   ]);
@@ -611,6 +625,8 @@ export function CreateNewItemModal({
       const defaultCat =
         itemType === "service"
           ? "Services"
+          : isTankItemKind(productKind)
+          ? "Water Tanks"
           : productKind === "component"
           ? "Components & Parts"
           : productKind === "raw_material"
@@ -618,6 +634,19 @@ export function CreateNewItemModal({
           : isLadderItemKind(productKind)
           ? "Step Ladders"
           : "General";
+      const explicitLitresNum = Number(tankLitres || 0);
+      const isTankCandidate =
+        itemType === "product" &&
+        isPrimarySeller &&
+        (isTankItemKind(productKind) || /\btanks?\b/i.test(`${itemName} ${category}`));
+      const resolvedLitres =
+        itemType === "product" && isPrimarySeller
+          ? explicitLitresNum > 0
+            ? Math.round(explicitLitresNum * 100) / 100
+            : isTankCandidate
+            ? inferTankLitres(itemName, undefined, category || defaultCat, resolvedItemKind, true)
+            : null
+          : itemToEdit?.litres ?? null;
 
       let created: ProductRecord;
       if (itemToEdit) {
@@ -628,10 +657,11 @@ export function CreateNewItemModal({
             itemType === "product" && barcodeGenerated
               ? itemCode.trim()
               : itemToEdit.barcode,
-          hsn_code: resolvedHsn || itemToEdit.hsn_code,
+          hsn_code: resolvedHsn || (isTankItemKind(productKind) ? "39251000" : itemToEdit.hsn_code),
           category: category.trim() || itemToEdit.category || defaultCat,
           item_kind: resolvedItemKind,
           track_in_stockflow: itemType === "service" ? false : trackInStockflow,
+          ...(isPrimarySeller ? { litres: resolvedLitres ?? null } : {}),
           unit: selectedUnit.code,
           alt_unit:
             itemType === "product" && showAltUnit && secondaryUnitCode
@@ -662,10 +692,11 @@ export function CreateNewItemModal({
           name: itemName.trim(),
           sku: resolvedSku || undefined,
           barcode: itemType === "product" && barcodeGenerated ? itemCode.trim() : "",
-          hsn_code: resolvedHsn || undefined,
+          hsn_code: resolvedHsn || (isTankItemKind(productKind) ? "39251000" : undefined),
           category: category.trim() || defaultCat,
           item_kind: resolvedItemKind,
           track_in_stockflow: itemType === "service" ? false : trackInStockflow,
+          ...(resolvedLitres != null ? { litres: resolvedLitres } : {}),
           unit: selectedUnit.code,
           alt_unit:
             itemType === "product" && showAltUnit && secondaryUnitCode
@@ -688,11 +719,12 @@ export function CreateNewItemModal({
           name: itemName.trim(),
           sku: resolvedSku || `ITM-${Date.now().toString(36).toUpperCase()}`,
           barcode: itemType === "product" && barcodeGenerated ? itemCode.trim() : "",
-          hsn_code: resolvedHsn || (itemType === "service" ? "9987" : "7616"),
+          hsn_code: resolvedHsn || (itemType === "service" ? "9987" : isTankItemKind(productKind) ? "39251000" : "7616"),
           category: category.trim() || defaultCat,
           item_kind: resolvedItemKind,
           track_in_stockflow: itemType === "service" ? false : trackInStockflow,
           material: "",
+          ...(resolvedLitres != null ? { litres: resolvedLitres } : {}),
           unit: selectedUnit.code,
           alt_unit:
             itemType === "product" && showAltUnit && secondaryUnitCode
@@ -960,8 +992,10 @@ export function CreateNewItemModal({
                           onValueChange={(v) => {
                             const next = v as Exclude<ProductItemKind, "service">;
                             setProductKind(next);
-                            if (next !== "general") {
+                            if (next !== "general" && next !== "tank") {
                               setTrackInStockflow(true);
+                            } else if (next === "tank") {
+                              setTrackInStockflow(false);
                             }
                           }}
                         >
@@ -970,7 +1004,9 @@ export function CreateNewItemModal({
                           </SelectTrigger>
                           <SelectContent>
                             {(
-                              ["finished", "assembly", "component", "raw_material", "general"] as const
+                              isPrimarySeller || productKind === "tank"
+                                ? (["finished", "assembly", "tank", "component", "raw_material", "general"] as const)
+                                : (["finished", "assembly", "component", "raw_material", "general"] as const)
                             ).map((k) => (
                               <SelectItem key={k} value={k}>
                                 {PRODUCT_ITEM_KIND_LABELS[k]}
@@ -988,6 +1024,39 @@ export function CreateNewItemModal({
                         />
                         <span>Sync stock changes with StockFlow warehouse</span>
                       </label>
+                      {isPrimarySeller &&
+                        (productKind === "tank" ||
+                          /\btanks?\b/i.test(`${itemName} ${category}`)) && (
+                          <div className="sm:col-span-2 space-y-1 pt-2 border-t border-border/60">
+                            <Label className="text-[11px] font-medium">
+                              Tank Capacity (Litres) — for Per-Litre Pricing
+                            </Label>
+                            <div className="flex items-center max-w-xs">
+                              <Input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={tankLitres}
+                                onChange={(e) => setTankLitres(e.target.value)}
+                                placeholder={
+                                  inferTankLitres(itemName, undefined, category, productKind, true)
+                                    ? `Auto-detected: ${inferTankLitres(
+                                        itemName,
+                                        undefined,
+                                        category,
+                                        productKind,
+                                        true
+                                      )}`
+                                    : "ex: 1000"
+                                }
+                                className="h-8 rounded-r-none text-xs font-mono bg-background"
+                              />
+                              <span className="h-8 px-2.5 rounded-r-md border border-l-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground font-mono">
+                                LTR
+                              </span>
+                            </div>
+                          </div>
+                        )}
                     </div>
                   )}
 
