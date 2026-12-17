@@ -377,6 +377,32 @@ export function CustomerRateDialogs({
                   onChange={(e) => setEditLitreRate(e.target.value)}
                   placeholder="e.g. 4.50"
                 />
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[10px] text-muted-foreground">Quick ₹/L:</span>
+                  {[3.5, 4, 4.5, 5, 5.5, 6].map((presetRate) => (
+                    <button
+                      key={presetRate}
+                      type="button"
+                      onClick={() => setEditLitreRate(String(presetRate))}
+                      className={`px-2 py-0.5 rounded border text-[11px] font-mono transition-colors ${
+                        Number(editLitreRate) === presetRate
+                          ? "border-primary bg-primary/10 text-primary font-bold"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      ₹{presetRate}
+                    </button>
+                  ))}
+                  {Number(editLitreRate || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditLitreRate("")}
+                      className="px-2 py-0.5 rounded border border-border text-[10px] text-muted-foreground hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
                 <p className="text-[11px] text-muted-foreground">
                   Used automatically on Himgiri Sales Invoices &amp; Quotations (Tank Litres × ₹/Litre).
                 </p>

@@ -10,6 +10,7 @@ import {
   isLadderItemKind,
   isTankItemKind,
   isComponentOrRawKind,
+  type ProductItemKind,
   type ProductRecord,
 } from "@/services/productsService";
 import { isTankProductOrLine, resolveTankLitres } from "@/utils/stepPricing";
@@ -30,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatINR } from "@/lib/utils";
 import { toast } from "sonner";
-import { ArrowUpDown, ClipboardPlus, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpDown, ClipboardPlus, Droplets, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 export default function Items() {
   const { orgId, isPrimarySeller } = useOrganization();
@@ -51,6 +52,8 @@ export default function Items() {
   const [kindTab, setKindTab] = useState<"all" | "ladders" | "tanks" | "components" | "general" | "services">("all");
   const [inwardModalOpen, setInwardModalOpen] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [createItemKind, setCreateItemKind] = useState<ProductItemKind>("general");
+  const [seedingTanks, setSeedingTanks] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
   const [itemSettingsOpen, setItemSettingsOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<ProductRecord | null>(null);
@@ -105,9 +108,73 @@ export default function Items() {
     });
   }, [products, kindTab]);
 
-  const openCreateModal = () => {
+  const openCreateModal = (explicitKind?: ProductItemKind) => {
+    const inferredKind: ProductItemKind =
+      explicitKind ||
+      (kindTab === "tanks" && isPrimarySeller
+        ? "tank"
+        : kindTab === "ladders"
+        ? "finished"
+        : kindTab === "components"
+        ? "component"
+        : kindTab === "services"
+        ? "service"
+        : "general");
+    setCreateItemKind(inferredKind);
     setEditingProduct(null);
     setItemModalOpen(true);
+  };
+
+  const handleSeedStarterTanks = async () => {
+    if (!orgId || !isPrimarySeller) return;
+    setSeedingTanks(true);
+    try {
+      const existingLitres = new Set(
+        products
+          .filter((p) =>
+            isTankProductOrLine({
+              productName: p.name,
+              category: p.category,
+              itemKind: resolveProductItemKind(p),
+              litres: p.litres,
+            })
+          )
+          .map((p) =>
+            resolveTankLitres(p.name, p.litres, undefined, p.category, resolveProductItemKind(p))
+          )
+          .filter((v): v is number => Boolean(v && v > 0))
+      );
+      const standardSizes = [500, 750, 1000, 1500, 2000];
+      let createdCount = 0;
+      for (const litres of standardSizes) {
+        if (existingLitres.has(litres)) continue;
+        await productsService.create(orgId, {
+          name: `Himgiri ${litres}L Water Tank`,
+          sku: `HT-${litres}L`,
+          hsn_code: "39251000",
+          category: "Water Tanks",
+          item_kind: "tank",
+          track_in_stockflow: false,
+          litres,
+          unit: "PCS",
+          selling_price: 0,
+          gst_rate: 18,
+          stock_quantity: 0,
+        });
+        createdCount += 1;
+      }
+      if (createdCount === 0) {
+        toast.info("All standard tank sizes (500L–2000L) are already in your catalog.");
+      } else {
+        toast.success(`Added ${createdCount} standard Water Tank SKU${createdCount === 1 ? "" : "s"}`);
+        setKindTab("tanks");
+        load();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add standard tanks");
+    } finally {
+      setSeedingTanks(false);
+    }
   };
 
   const openEditModal = (product: ProductRecord) => {
@@ -196,7 +263,18 @@ export default function Items() {
               Load Himgiri Starters
             </Button>
           )}
-          <Button size="sm" onClick={openCreateModal}>
+          {isPrimarySeller && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-sky-500/40 hover:bg-sky-500/10"
+              onClick={() => openCreateModal("tank")}
+            >
+              <Droplets className="w-3.5 h-3.5 text-primary" />
+              Add Water Tank
+            </Button>
+          )}
+          <Button size="sm" onClick={() => openCreateModal()}>
             <PackagePlus className="w-3.5 h-3.5" />
             Add Item
           </Button>
@@ -242,6 +320,38 @@ export default function Items() {
           <CardTitle className="text-sm">Catalog ({visibleProducts.length} Items)</CardTitle>
         </CardHeader>
         <CardContent>
+          {isPrimarySeller && kindTab === "tanks" && visibleProducts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-sky-500/40 bg-sky-500/5 p-6 text-center space-y-3 my-2">
+              <div className="w-10 h-10 mx-auto rounded-xl bg-background border border-border flex items-center justify-center text-primary">
+                <Droplets className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 max-w-md mx-auto">
+                <p className="text-sm font-bold text-foreground">No Water Tanks Added Yet</p>
+                <p className="text-xs text-muted-foreground">
+                  Add standard tank capacities (500L, 750L, 1000L, 1500L, 2000L) in one click or create a custom tank size.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={seedingTanks}
+                  onClick={handleSeedStarterTanks}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {seedingTanks ? "Adding Tanks..." : "Load Standard Tank Sizes"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openCreateModal("tank")}
+                >
+                  <Droplets className="w-3.5 h-3.5 text-primary" />
+                  Add Water Tank
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           {/* Mobile Card List */}
           <div className="space-y-2.5 sm:hidden">
             {visibleProducts.map((p) => (
@@ -449,6 +559,7 @@ export default function Items() {
         }}
         orgId={orgId}
         itemToEdit={editingProduct}
+        defaultItemKind={createItemKind}
         existingCategories={existingCategories}
         customFieldDefs={quickSettings.itemTableDetails.itemCustomFields || []}
         onOpenItemSettings={() => setItemSettingsOpen(true)}

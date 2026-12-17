@@ -266,6 +266,10 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     expect(within(dialog).getByText(/Per-Litre Rate \(Tanks\)/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/1000L Tank:/i)).toBeInTheDocument();
 
+    // Quick-pick preset sets rate in one click
+    fireEvent.click(within(dialog).getByRole("button", { name: /^₹5$/i }));
+    expect(within(dialog).getByText(/1000L Tank: ₹5,000/)).toBeInTheDocument();
+
     const rateInput = within(dialog).getByPlaceholderText("e.g. 4.50");
     fireEvent.change(rateInput, { target: { value: "5.25" } });
     expect(within(dialog).getByText(/1000L Tank: ₹5,250/)).toBeInTheDocument();
@@ -315,10 +319,17 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     ledgerView.unmount();
   }, 15000);
 
-  it("exposes Tanks catalog tab only for Himgiri Store in Items", async () => {
+  it("exposes Tanks catalog tab and quick tank setup presets only for Himgiri Store in Items", async () => {
     const view = renderWithProviders(<Items />);
     expect(await screen.findByRole("tab", { name: /Tanks \(1\)/i })).toBeInTheDocument();
     expect(screen.getAllByText("1000 L").length).toBeGreaterThanOrEqual(1);
+
+    // Quick Add Water Tank button opens item modal pre-set to Water Tank with 1-click capacity chips
+    fireEvent.click(screen.getByRole("button", { name: /add water tank/i }));
+    const tankModal = await screen.findByRole("dialog");
+    fireEvent.click(within(tankModal).getByRole("button", { name: /^1500L$/i }));
+    expect(within(tankModal).getByDisplayValue("Himgiri 1500L Water Tank")).toBeInTheDocument();
+    expect(within(tankModal).getByDisplayValue("1500")).toBeInTheDocument();
     view.unmount();
 
     orgState.isPrimarySeller = false;
@@ -326,6 +337,7 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     renderWithProviders(<Items />);
     expect((await screen.findAllByText("Himgiri 1000L 3-Layer Water Tank")).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByRole("tab", { name: /Tanks/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /add water tank/i })).not.toBeInTheDocument();
   });
 
   it("auto-computes tank per-litre price on CreateSalesInvoice for Himgiri Store and blocks it for other stores", async () => {

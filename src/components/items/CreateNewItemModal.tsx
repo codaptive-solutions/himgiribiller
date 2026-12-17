@@ -40,6 +40,7 @@ import { toast } from "sonner";
 import {
   Barcode,
   ChevronDown,
+  Droplets,
   ExternalLink,
   FileText,
   IndianRupee,
@@ -385,7 +386,7 @@ export function CreateNewItemModal({
         );
       }
     }
-  }, [open, itemToEdit]);
+  }, [open, itemToEdit, defaultItemKind]);
 
   useEffect(() => {
     if (!open || !orgId) return;
@@ -1061,9 +1062,51 @@ export function CreateNewItemModal({
                     </div>
                   </div>
 
-                  {/* Product Classification (Ladder vs Component vs Non-Ladder General) */}
+                  {/* Product Classification (Ladder vs Water Tank vs Component vs Non-Ladder General) */}
                   {itemType === "product" && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-muted/30 border border-border/80">
+                      {isPrimarySeller && (
+                        <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5 pb-1">
+                          <span className="text-[11px] font-medium text-muted-foreground mr-1">
+                            Quick Type:
+                          </span>
+                          {(
+                            [
+                              { kind: "finished", label: "Ladder" },
+                              { kind: "tank", label: "Water Tank", icon: true },
+                              { kind: "component", label: "Component" },
+                              { kind: "general", label: "General" },
+                            ] as const
+                          ).map((preset) => {
+                            const active = productKind === preset.kind;
+                            return (
+                              <button
+                                key={preset.kind}
+                                type="button"
+                                onClick={() => {
+                                  setProductKind(preset.kind);
+                                  if (preset.kind === "tank") {
+                                    setTrackInStockflow(false);
+                                  } else if (preset.kind !== "general") {
+                                    setTrackInStockflow(true);
+                                  }
+                                }}
+                                className={cn(
+                                  "px-2.5 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors",
+                                  active
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {"icon" in preset && preset.icon && (
+                                  <Droplets className="w-3 h-3" />
+                                )}
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                       <div className="space-y-1">
                         <Label className="text-[11px] font-medium">
                           Inventory Classification
@@ -1136,6 +1179,37 @@ export function CreateNewItemModal({
                                 LTR
                               </span>
                             </div>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                              <span className="text-[10px] text-muted-foreground mr-0.5">
+                                Quick Size:
+                              </span>
+                              {[300, 500, 750, 1000, 1500, 2000, 3000, 5000].map((size) => {
+                                const selectedSize = Number(tankLitres) === size;
+                                return (
+                                  <button
+                                    key={size}
+                                    type="button"
+                                    onClick={() => {
+                                      setTankLitres(String(size));
+                                      if (
+                                        !itemName.trim() ||
+                                        /^Himgiri \d+(?:\.\d+)?L Water Tank$/i.test(itemName.trim())
+                                      ) {
+                                        setItemName(`Himgiri ${size}L Water Tank`);
+                                      }
+                                    }}
+                                    className={cn(
+                                      "px-2 py-0.5 rounded border text-[11px] font-mono transition-colors",
+                                      selectedSize
+                                        ? "border-primary bg-primary/10 text-primary font-bold"
+                                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                                    )}
+                                  >
+                                    {size}L
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
                     </div>
@@ -1153,7 +1227,11 @@ export function CreateNewItemModal({
                       onBlur={() => setNameTouched(true)}
                       onChange={(e) => setItemName(e.target.value)}
                       placeholder={
-                        itemType === "service" ? "ex: Mobile service" : "ex: Maggie 20gm"
+                        itemType === "service"
+                          ? "ex: Mobile service"
+                          : productKind === "tank"
+                          ? "ex: Himgiri 1000L Water Tank"
+                          : "ex: Maggie 20gm"
                       }
                       className={cn(
                         "h-9 text-xs",
