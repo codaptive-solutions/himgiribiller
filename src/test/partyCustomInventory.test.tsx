@@ -352,7 +352,7 @@ describe("Party Custom Inventory Toggle & Party-Wise Product Pricing", () => {
     });
 
     // Manage Product Prices button appears for enabled parties
-    expect(screen.getByRole("button", { name: /product prices/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /product prices/i })).toHaveLength(2);
   });
 
   it("allows toggling Custom Inventory and saving per-product prices inside Edit Party modal", async () => {
@@ -428,7 +428,7 @@ describe("Party Custom Inventory Toggle & Party-Wise Product Pricing", () => {
 
   it("applies saved party-wise custom price when creating an invoice for a Custom Inventory party", async () => {
     await partyPricesService.savePricesForParty("org-ci-1", custEnabled.id, [
-      { party_id: generalProd.id, custom_price: 26 },
+      { product_id: generalProd.id, custom_price: 26 },
     ]);
 
     renderWithProviders(<CreateSalesInvoice mode="sales" />);
