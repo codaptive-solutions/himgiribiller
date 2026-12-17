@@ -48,6 +48,8 @@ export interface StoreOwnerRecord {
   customDomainDnsTarget?: string | null;
   customDomainLastError?: string | null;
   storeIsPrimarySeller?: boolean;
+  storeEnableStepRate?: boolean;
+  storeEnableLitreRate?: boolean;
   fullName: string;
   email: string;
   phone: string;
@@ -74,6 +76,8 @@ export interface CreateStoreOwnerInput {
   storeStateCode?: string;
   businessType?: string;
   isPrimarySeller?: boolean;
+  enableStepRate?: boolean;
+  enableLitreRate?: boolean;
   ownerName: string;
   ownerEmail: string;
   ownerPhone?: string;
@@ -89,6 +93,8 @@ export interface UpdateStoreOwnerInput {
   storeGstin?: string;
   brandSlug?: string;
   customDomain?: string;
+  enableStepRate?: boolean;
+  enableLitreRate?: boolean;
 }
 
 export interface OrgRoleMeta {

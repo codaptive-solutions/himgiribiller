@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/hooks/useOrganization";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { documentsService } from "@/services/documentsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
 import { partyPricesService } from "@/services/partyPricesService";
@@ -304,7 +305,14 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   const editDocumentId = routeDocumentId || searchParams.get("edit") || undefined;
   const isEditingDocument = Boolean(editDocumentId);
   const { user } = useAuth();
-  const { org, orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isStepRateEnabled: stepRateEnabled, isLitreRateEnabled: litreRateEnabled } =
+    resolveStorePricingFeatures({
+      org,
+      isPrimarySeller,
+      isStepRateEnabled,
+      isLitreRateEnabled,
+    });
   const [savingAction, setSavingAction] = useState<null | "save" | "save_and_new">(null);
   const [editingDocument, setEditingDocument] = useState<BusinessDocument | null>(null);
   const [loadingEditingDocument, setLoadingEditingDocument] = useState(Boolean(editDocumentId));
@@ -1028,11 +1036,11 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     Number((invoiceCalc.totals.grandTotal - effectivePaidAmount).toFixed(2))
   );
 
-  const effectiveCustomerStepRate = isPurchase
+  const effectiveCustomerStepRate = isPurchase || !stepRateEnabled
     ? 0
     : Math.max(0, Number(customerStepRateOverride ?? selectedParty?.step_rate ?? 0));
   const effectiveCustomerLitreRate =
-    isPurchase || !isPrimarySeller
+    isPurchase || !litreRateEnabled
       ? 0
       : Math.max(0, Number(customerLitreRateOverride ?? selectedParty?.litre_rate ?? 0));
   const useSelectedPartyCustomInventory = Boolean(
@@ -1056,7 +1064,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         litres: line.litres ?? matched?.litres,
       });
       const resolvedLitres =
-        isPrimarySeller && isTank
+        litreRateEnabled && isTank
           ? line.litres ??
             resolveTankLitres(
               line.productName || matched?.name,
@@ -1086,12 +1094,12 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         igstAmount: calc?.igstAmount,
         steps: resolvedSteps,
         stepRate:
-          !isTank && (line.stepRate || effectiveCustomerStepRate > 0)
+          stepRateEnabled && !isTank && (line.stepRate || effectiveCustomerStepRate > 0)
             ? Number(line.stepRate || effectiveCustomerStepRate)
             : null,
         litres: resolvedLitres,
         litreRate:
-          isPrimarySeller && isTank && (line.litreRate || effectiveCustomerLitreRate > 0)
+          litreRateEnabled && isTank && (line.litreRate || effectiveCustomerLitreRate > 0)
             ? Number(line.litreRate || effectiveCustomerLitreRate)
             : null,
       };
@@ -1102,7 +1110,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     products,
     effectiveCustomerStepRate,
     effectiveCustomerLitreRate,
-    isPrimarySeller,
+    stepRateEnabled,
+    litreRateEnabled,
   ]);
 
   const previewPlaceOfSupply = useMemo(() => {
@@ -1150,9 +1159,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
     setCustomerLitreRateOverride(null);
     setPartyDropdownOpen(false);
     if (!isPurchase) {
-      const nextStepRate = Math.max(0, Number(party.step_rate || 0));
-      const nextLitreRate = isPrimarySeller ? Math.max(0, Number(party.litre_rate || 0)) : 0;
-      const nextTiers = party.apply_volume_tier_discount !== false;
+      const nextStepRate = stepRateEnabled ? Math.max(0, Number(party.step_rate || 0)) : 0;
+      const nextLitreRate = litreRateEnabled ? Math.max(0, Number(party.litre_rate || 0)) : 0;
+      const nextTiers = stepRateEnabled && party.apply_volume_tier_discount !== false;
       const nextCustomInv = Boolean(party.custom_inventory_enabled);
       const sourceMatrix = matrixOverride || partyPricesMatrix;
       const nextPartyPrices = nextCustomInv ? sourceMatrix[party.id] || {} : {};
@@ -1165,7 +1174,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               customerLitreRate: nextLitreRate,
               applyVolumeTiers: nextTiers,
               isPurchase: false,
-              isHimgiriStore: isPrimarySeller,
+              isHimgiriStore: litreRateEnabled,
+              isStepRateEnabled: stepRateEnabled,
+              isLitreRateEnabled: litreRateEnabled,
               usePartyCustomPrices: nextCustomInv,
               partyProductPrices: nextPartyPrices,
             }).lines
@@ -1175,6 +1186,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   };
 
   const handleInvoiceStepRateOverride = (nextRateVal: number) => {
+    if (!stepRateEnabled) return;
     const safeRate = Math.max(0, Number.isFinite(nextRateVal) ? nextRateVal : 0);
     setCustomerStepRateOverride(safeRate);
     if (!isPurchase) {
@@ -1187,7 +1199,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               customerLitreRate: effectiveCustomerLitreRate,
               applyVolumeTiers: selectedParty?.apply_volume_tier_discount !== false,
               isPurchase: false,
-              isHimgiriStore: isPrimarySeller,
+              isHimgiriStore: litreRateEnabled,
+              isStepRateEnabled: stepRateEnabled,
+              isLitreRateEnabled: litreRateEnabled,
               usePartyCustomPrices: useSelectedPartyCustomInventory,
               partyProductPrices: selectedPartyCustomPrices,
             }).lines
@@ -1197,7 +1211,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
   };
 
   const handleInvoiceLitreRateOverride = (nextRateVal: number) => {
-    if (!isPrimarySeller) return;
+    if (!litreRateEnabled) return;
     const safeRate = Math.max(0, Number.isFinite(nextRateVal) ? nextRateVal : 0);
     setCustomerLitreRateOverride(safeRate);
     if (!isPurchase) {
@@ -1210,7 +1224,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               customerLitreRate: safeRate,
               applyVolumeTiers: selectedParty?.apply_volume_tier_discount !== false,
               isPurchase: false,
-              isHimgiriStore: isPrimarySeller,
+              isHimgiriStore: litreRateEnabled,
+              isStepRateEnabled: stepRateEnabled,
+              isLitreRateEnabled: litreRateEnabled,
               usePartyCustomPrices: useSelectedPartyCustomInventory,
               partyProductPrices: selectedPartyCustomPrices,
             }).lines
@@ -1386,7 +1402,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         litres: line.litres ?? matchedProduct?.litres,
       });
       const resolvedLitres =
-        isPrimarySeller && isTank
+        litreRateEnabled && isTank
           ? line.litres ??
             resolveTankLitres(
               line.productName || matchedProduct?.name,
@@ -1413,12 +1429,12 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
           Boolean(matchedProduct?.track_in_stockflow || matchedProduct?.stockflow_item_id),
         steps: resolvedSteps,
         stepRate:
-          line.pricingMode === "step_rate"
+          stepRateEnabled && line.pricingMode === "step_rate"
             ? line.stepRate ?? (effectiveCustomerStepRate > 0 ? effectiveCustomerStepRate : null)
             : null,
         litres: resolvedLitres,
         litreRate:
-          isPrimarySeller && line.pricingMode === "litre_rate"
+          litreRateEnabled && line.pricingMode === "litre_rate"
             ? line.litreRate ?? (effectiveCustomerLitreRate > 0 ? effectiveCustomerLitreRate : null)
             : null,
         pricingMode: line.pricingMode || "manual",
@@ -1939,17 +1955,17 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           )}
 
                           {!isPurchase &&
-                            (effectiveCustomerStepRate > 0 ||
-                              (isPrimarySeller && effectiveCustomerLitreRate > 0) ||
+                            ((stepRateEnabled && effectiveCustomerStepRate > 0) ||
+                              (litreRateEnabled && effectiveCustomerLitreRate > 0) ||
                               useSelectedPartyCustomInventory) && (
                               <div className="flex flex-wrap gap-1.5 pt-1">
-                                {effectiveCustomerStepRate > 0 && (
+                                {stepRateEnabled && effectiveCustomerStepRate > 0 && (
                                   <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-mono">
                                     <Layers className="w-3 h-3 text-primary" />
                                     {formatINR(effectiveCustomerStepRate)}/step
                                   </span>
                                 )}
-                                {isPrimarySeller && effectiveCustomerLitreRate > 0 && (
+                                {litreRateEnabled && effectiveCustomerLitreRate > 0 && (
                                   <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-mono text-primary">
                                     <Droplets className="w-3 h-3" />
                                     {formatINR(effectiveCustomerLitreRate)}/L
@@ -2439,8 +2455,8 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
               </div>
 
               {!isPurchase &&
-                (effectiveCustomerStepRate > 0 ||
-                  (isPrimarySeller &&
+                ((stepRateEnabled && effectiveCustomerStepRate > 0) ||
+                  (litreRateEnabled &&
                     (effectiveCustomerLitreRate > 0 ||
                       (selectedParty && selectedParty.id !== "cash-sale-demo") ||
                       invoiceLines.some(
@@ -2454,7 +2470,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                       )))) && (
                   <div className="px-4 py-2.5 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex flex-wrap items-center gap-4">
-                      {effectiveCustomerStepRate > 0 && (
+                      {stepRateEnabled && effectiveCustomerStepRate > 0 && (
                         <div className="flex items-center gap-1.5">
                           <Layers className="w-3.5 h-3.5 text-primary shrink-0" />
                           <span className="text-[11px] font-medium text-muted-foreground">
@@ -2473,7 +2489,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                           />
                         </div>
                       )}
-                      {isPrimarySeller && (
+                      {litreRateEnabled && (
                         <div className="flex items-center gap-1.5">
                           <Droplets className="w-3.5 h-3.5 text-primary shrink-0" />
                           <span className="text-[11px] font-medium text-muted-foreground">
@@ -2493,7 +2509,7 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
                         </div>
                       )}
                     </div>
-                    {isPrimarySeller && effectiveCustomerLitreRate > 0 && (
+                    {litreRateEnabled && effectiveCustomerLitreRate > 0 && (
                       <div className="flex flex-wrap gap-3 text-[11px] font-mono text-muted-foreground">
                         <span>500L: {formatINR(500 * effectiveCustomerLitreRate)}</span>
                         <span>1000L: {formatINR(1000 * effectiveCustomerLitreRate)}</span>
@@ -3591,7 +3607,9 @@ export default function CreateSalesInvoice({ mode = "sales" }: CreateSalesInvoic
         restrictOutOfStock={!isPurchase && itemTableDetails.restrictOutOfStock}
         customerStepRate={effectiveCustomerStepRate}
         customerLitreRate={effectiveCustomerLitreRate}
-        isHimgiriStore={isPrimarySeller}
+        isHimgiriStore={litreRateEnabled}
+        isStepRateEnabled={stepRateEnabled}
+        isLitreRateEnabled={litreRateEnabled}
         usePartyCustomInventory={useSelectedPartyCustomInventory}
         partyProductPrices={selectedPartyCustomPrices}
         itemCustomFields={itemTableDetails.itemCustomFields || []}

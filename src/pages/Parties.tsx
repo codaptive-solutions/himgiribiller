@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { useOrganization } from "@/hooks/useOrganization";
 import { partiesService, type PartyRecord, type PartyType } from "@/services/partiesService";
 import {
@@ -25,7 +26,14 @@ import { toast } from "sonner";
 import { ArrowUpDown, BookOpen, Pencil, RefreshCw, Trash2, UserPlus } from "lucide-react";
 
 export default function Parties() {
-  const { org, orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isStepRateEnabled: stepRateEnabled, isLitreRateEnabled: litreRateEnabled } =
+    resolveStorePricingFeatures({
+      org,
+      isPrimarySeller,
+      isStepRateEnabled,
+      isLitreRateEnabled,
+    });
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: quickSettingsData } = useInvoiceQuickSettings(orgId);
   const updateQuickSettings = useUpdateInvoiceQuickSettings(orgId);
@@ -128,14 +136,22 @@ export default function Parties() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black">
-            {isPrimarySeller
+            {stepRateEnabled && litreRateEnabled
               ? "Parties, Partner Step & Litre Rates & Udhar Khata"
-              : "Parties, Partner Step Rates & Udhar Khata"}
+              : stepRateEnabled
+              ? "Parties, Partner Step Rates & Udhar Khata"
+              : litreRateEnabled
+              ? "Parties, Partner Litre Rates & Udhar Khata"
+              : "Parties & Udhar Khata"}
           </h1>
           <p className="text-xs text-muted-foreground">
-            {isPrimarySeller
+            {stepRateEnabled && litreRateEnabled
               ? "Manage B2B buyers, per-user ₹/step & tank ₹/litre pricing, suppliers, GSTINs, and Khata statements."
-              : "Manage B2B buyers, per-user ₹/step pricing, suppliers, GSTINs, and Khata statements."}
+              : stepRateEnabled
+              ? "Manage B2B buyers, per-user ₹/step pricing, suppliers, GSTINs, and Khata statements."
+              : litreRateEnabled
+              ? "Manage B2B buyers, tank ₹/litre pricing, suppliers, GSTINs, and Khata statements."
+              : "Manage B2B buyers, party-wise custom inventory pricing, suppliers, GSTINs, and Khata statements."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -194,7 +210,12 @@ export default function Parties() {
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-bold text-sm truncate">{p.name}</p>
-                    <CustomerRateBadges party={p} isPrimarySeller={isPrimarySeller} />
+                    <CustomerRateBadges
+                      party={p}
+                      isPrimarySeller={isPrimarySeller}
+                      isStepRateEnabled={stepRateEnabled}
+                      isLitreRateEnabled={litreRateEnabled}
+                    />
                   </div>
                   <p className="text-muted-foreground truncate">
                     {p.phone || "No phone"} • GSTIN: {p.gstin || "Unregistered"}
@@ -216,6 +237,8 @@ export default function Parties() {
                   <CustomerRateActionButtons
                     party={p}
                     isPrimarySeller={isPrimarySeller}
+                    isStepRateEnabled={stepRateEnabled}
+                    isLitreRateEnabled={litreRateEnabled}
                     togglingCustomInventory={togglingPartyId === p.id}
                     onEditStepRate={setRateEditParty}
                     onEditLitreRate={setLitreRateEditParty}
@@ -283,6 +306,8 @@ export default function Parties() {
       <CustomerRateDialogs
         orgId={orgId}
         isPrimarySeller={isPrimarySeller}
+        isStepRateEnabled={stepRateEnabled}
+        isLitreRateEnabled={litreRateEnabled}
         stepParty={rateEditParty}
         litreParty={litreRateEditParty}
         customInventoryParty={customInvParty}

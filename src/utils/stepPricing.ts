@@ -131,13 +131,15 @@ export function resolveLadderUnitRate(params: {
   steps?: number | null;
   customerStepRate?: number | null;
   fallbackRate?: number | null;
+  isStepRateEnabled?: boolean;
 }): {
   rate: number;
   pricingMode: "step_rate" | "manual";
 } {
+  const allowStep = params.isStepRateEnabled !== false;
   const steps = Number(params.steps || 0);
   const stepRate = Number(params.customerStepRate || 0);
-  if (Number.isFinite(steps) && steps > 0 && Number.isFinite(stepRate) && stepRate > 0) {
+  if (allowStep && Number.isFinite(steps) && steps > 0 && Number.isFinite(stepRate) && stepRate > 0) {
     return {
       rate: Math.round(steps * stepRate * 100) / 100,
       pricingMode: "step_rate",
@@ -150,7 +152,7 @@ export function resolveLadderUnitRate(params: {
 }
 
 /**
- * Computes unit tank rate = litres * customerLitreRate for Himgiri Store when both are valid (> 0).
+ * Computes unit tank rate = litres * customerLitreRate when per-litre pricing is enabled and both are valid (> 0).
  * Falls back to the product's catalog selling price or manual rate otherwise.
  */
 export function resolveTankUnitRate(params: {
@@ -158,14 +160,16 @@ export function resolveTankUnitRate(params: {
   customerLitreRate?: number | null;
   fallbackRate?: number | null;
   isHimgiriStore?: boolean;
+  isLitreRateEnabled?: boolean;
 }): {
   rate: number;
   pricingMode: "litre_rate" | "manual";
 } {
+  const allowLitre = Boolean(params.isLitreRateEnabled ?? params.isHimgiriStore);
   const litres = Number(params.litres || 0);
   const litreRate = Number(params.customerLitreRate || 0);
   if (
-    params.isHimgiriStore &&
+    allowLitre &&
     Number.isFinite(litres) &&
     litres > 0 &&
     Number.isFinite(litreRate) &&
@@ -200,6 +204,8 @@ export function resolveProductUnitPrice(params: {
   customerStepRate?: number | null;
   customerLitreRate?: number | null;
   isHimgiriStore?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
   isPurchase?: boolean;
   usePartyCustomPrices?: boolean;
   partyProductPrices?: Record<string, number> | null;
@@ -266,6 +272,7 @@ export function resolveProductUnitPrice(params: {
       customerLitreRate: params.customerLitreRate,
       fallbackRate: params.fallbackRate,
       isHimgiriStore: params.isHimgiriStore,
+      isLitreRateEnabled: params.isLitreRateEnabled,
     });
     return {
       rate: resolvedTank.rate,
@@ -284,6 +291,7 @@ export function resolveProductUnitPrice(params: {
     steps: resolvedSteps,
     customerStepRate: params.customerStepRate,
     fallbackRate: params.fallbackRate,
+    isStepRateEnabled: params.isStepRateEnabled,
   });
   return {
     rate: resolvedLadder.rate,
@@ -332,6 +340,8 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
   isPurchase?: boolean;
   customerLitreRate?: number;
   isHimgiriStore?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
   usePartyCustomPrices?: boolean;
   partyProductPrices?: Record<string, number> | null;
 }): {
@@ -347,9 +357,13 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
     isPurchase = false,
     customerLitreRate = 0,
     isHimgiriStore = false,
+    isStepRateEnabled = true,
+    isLitreRateEnabled,
     usePartyCustomPrices = false,
     partyProductPrices = null,
   } = params;
+  const allowLitrePricing = Boolean(isLitreRateEnabled ?? isHimgiriStore);
+  const allowStepPricing = isStepRateEnabled !== false;
   const productById = new Map(products.map((p) => [p.id, p]));
 
   const withResolvedRates = lines.map((line) => {
@@ -411,7 +425,7 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
         prod?.category,
         itemKind
       );
-      if (isPurchase || !isHimgiriStore || !litres || litres <= 0 || customerLitreRate <= 0) {
+      if (isPurchase || !allowLitrePricing || !litres || litres <= 0 || customerLitreRate <= 0) {
         const shouldRevertCatalog =
           !isPurchase &&
           (line.pricingMode === "litre_rate" || line.pricingMode === "party_price") &&
@@ -432,7 +446,7 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
         litres,
         customerLitreRate,
         fallbackRate: prod?.selling_price ?? line.rate,
-        isHimgiriStore,
+        isLitreRateEnabled: allowLitrePricing,
       });
 
       return {
@@ -448,7 +462,7 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
 
     const steps = resolveStepsCount(line.productName || prod?.name, line.steps ?? prod?.steps);
 
-    if (isPurchase || !steps || steps <= 0 || customerStepRate <= 0) {
+    if (isPurchase || !allowStepPricing || !steps || steps <= 0 || customerStepRate <= 0) {
       const shouldRevertCatalog =
         !isPurchase &&
         (line.pricingMode === "step_rate" || line.pricingMode === "party_price") &&
@@ -469,6 +483,7 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
       steps,
       customerStepRate,
       fallbackRate: prod?.selling_price ?? line.rate,
+      isStepRateEnabled: allowStepPricing,
     });
 
     return {
@@ -484,7 +499,9 @@ export function recalculateLinesForCustomerStepRate<T extends StepRateLineCandid
 
   const { totalLadderUnits, tier } = getAggregateVolumeTierForLines(withResolvedRates);
   const discountPercent =
-    !isPurchase && applyVolumeTiers && customerStepRate > 0 ? tier.discountPercentage : 0;
+    !isPurchase && allowStepPricing && applyVolumeTiers && customerStepRate > 0
+      ? tier.discountPercentage
+      : 0;
 
   const finalLines = withResolvedRates.map((line) => {
     if (line.pricingMode !== "step_rate") {

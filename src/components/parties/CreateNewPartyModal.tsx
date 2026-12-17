@@ -23,6 +23,7 @@ import { productsService, type ProductRecord } from "@/services/productsService"
 import { partyPricesService } from "@/services/partyPricesService";
 import { PartyProductPricesEditor } from "@/components/parties/PartyProductPricesEditor";
 import { useOrganization } from "@/hooks/useOrganization";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import { UnsavedChangesDialog } from "@/components/common/UnsavedChangesDialog";
 import type { PartyCustomFieldDef } from "@/hooks/useStoreSettings";
@@ -193,7 +194,14 @@ export function CreateNewPartyModal({
   onOpenPartySettings,
   onCreated,
 }: CreateNewPartyModalProps) {
-  const { isPrimarySeller } = useOrganization();
+  const { org, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isStepRateEnabled: stepRateEnabled, isLitreRateEnabled: litreRateEnabled } =
+    resolveStorePricingFeatures({
+      org,
+      isPrimarySeller,
+      isStepRateEnabled,
+      isLitreRateEnabled,
+    });
   const [activeTab, setActiveTab] = useState<PartySectionTab>("basic");
   const [saving, setSaving] = useState(false);
 
@@ -339,10 +347,12 @@ export function CreateNewPartyModal({
         setCity(partyToEdit.city || "");
         setCreditLimit(String(partyToEdit.credit_limit ?? 0));
         setStepRateInput(
-          partyToEdit.step_rate && partyToEdit.step_rate > 0 ? String(partyToEdit.step_rate) : ""
+          stepRateEnabled && partyToEdit.step_rate && partyToEdit.step_rate > 0
+            ? String(partyToEdit.step_rate)
+            : ""
         );
         setLitreRateInput(
-          isPrimarySeller && partyToEdit.litre_rate && partyToEdit.litre_rate > 0
+          litreRateEnabled && partyToEdit.litre_rate && partyToEdit.litre_rate > 0
             ? String(partyToEdit.litre_rate)
             : ""
         );
@@ -411,11 +421,12 @@ export function CreateNewPartyModal({
           (creditPeriodValue !== "" && creditPeriodValue !== "30") ||
           creditPeriodUnit !== "Days" ||
           creditLimit !== String(partyToEdit.credit_limit ?? 0) ||
-          stepRateInput.trim() !==
-            (partyToEdit.step_rate && partyToEdit.step_rate > 0
-              ? String(partyToEdit.step_rate)
-              : "") ||
-          (isPrimarySeller &&
+          (stepRateEnabled &&
+            stepRateInput.trim() !==
+              (partyToEdit.step_rate && partyToEdit.step_rate > 0
+                ? String(partyToEdit.step_rate)
+                : "")) ||
+          (litreRateEnabled &&
             litreRateInput.trim() !==
               (partyToEdit.litre_rate && partyToEdit.litre_rate > 0
                 ? String(partyToEdit.litre_rate)
@@ -450,8 +461,8 @@ export function CreateNewPartyModal({
         (creditPeriodValue !== "" && creditPeriodValue !== "30") ||
         creditPeriodUnit !== "Days" ||
         (creditLimit !== "" && creditLimit !== "0") ||
-        (stepRateInput.trim() !== "" && stepRateInput.trim() !== "0") ||
-        (isPrimarySeller && litreRateInput.trim() !== "" && litreRateInput.trim() !== "0") ||
+        (stepRateEnabled && stepRateInput.trim() !== "" && stepRateInput.trim() !== "0") ||
+        (litreRateEnabled && litreRateInput.trim() !== "" && litreRateInput.trim() !== "0") ||
         customInventoryEnabled ||
         Object.values(ciPriceDrafts).some((v) => v.trim().length > 0) ||
         contactName.trim() ||
@@ -493,7 +504,8 @@ export function CreateNewPartyModal({
     customInventoryEnabled,
     ciPriceDrafts,
     ciInitialPriceDrafts,
-    isPrimarySeller,
+    stepRateEnabled,
+    litreRateEnabled,
     contactName,
     contactDob,
     bankAccountNo,
@@ -675,9 +687,11 @@ export function CreateNewPartyModal({
       const stateCode = extractStateCode(gstin) || matchedCode || "09";
 
       const numericStepRate =
-        partyType === "customer" ? Math.max(0, Number(stepRateInput || 0)) : 0;
+        partyType === "customer" && stepRateEnabled
+          ? Math.max(0, Number(stepRateInput || 0))
+          : 0;
       const numericLitreRate =
-        partyType === "customer" && isPrimarySeller
+        partyType === "customer" && litreRateEnabled
           ? Math.max(0, Number(litreRateInput || 0))
           : 0;
 
@@ -721,12 +735,16 @@ export function CreateNewPartyModal({
             email: email.trim(),
             gstin: gstin.trim(),
             address: address.trim(),
-            step_rate: numericStepRate,
-            custom_inventory_enabled: customInventoryEnabled,
-            ...(numericStepRate !== Number(partyToEdit.step_rate || 0)
-              ? { step_rate_source: "manual" as const }
+            ...(stepRateEnabled
+              ? {
+                  step_rate: numericStepRate,
+                  ...(numericStepRate !== Number(partyToEdit.step_rate || 0)
+                    ? { step_rate_source: "manual" as const }
+                    : {}),
+                }
               : {}),
-            ...(isPrimarySeller
+            custom_inventory_enabled: customInventoryEnabled,
+            ...(litreRateEnabled
               ? {
                   litre_rate: numericLitreRate,
                   ...(numericLitreRate !== Number(partyToEdit.litre_rate || 0)
@@ -754,11 +772,13 @@ export function CreateNewPartyModal({
             balance_type: balanceType,
             ...(partyType === "customer"
               ? {
-                  step_rate: numericStepRate,
                   custom_inventory_enabled: customInventoryEnabled,
                 }
               : {}),
-            ...(partyType === "customer" && isPrimarySeller
+            ...(partyType === "customer" && stepRateEnabled
+              ? { step_rate: numericStepRate }
+              : {}),
+            ...(partyType === "customer" && litreRateEnabled
               ? { litre_rate: numericLitreRate }
               : {}),
           };
@@ -812,10 +832,11 @@ export function CreateNewPartyModal({
             credit_limit: Number(creditLimit || 0),
             opening_balance: numericOpening,
             balance_type: balanceType,
-            step_rate: numericStepRate,
-            step_rate_source: "manual",
             custom_inventory_enabled: customInventoryEnabled,
-            ...(isPrimarySeller && numericLitreRate > 0
+            ...(stepRateEnabled && numericStepRate > 0
+              ? { step_rate: numericStepRate, step_rate_source: "manual" as const }
+              : {}),
+            ...(litreRateEnabled && numericLitreRate > 0
               ? { litre_rate: numericLitreRate, litre_rate_source: "manual" as const }
               : {}),
           });
@@ -855,11 +876,13 @@ export function CreateNewPartyModal({
           balance_type: balanceType,
           ...(partyType === "customer"
             ? {
-                step_rate: numericStepRate,
                 custom_inventory_enabled: customInventoryEnabled,
               }
             : {}),
-          ...(partyType === "customer" && isPrimarySeller
+          ...(partyType === "customer" && stepRateEnabled
+            ? { step_rate: numericStepRate }
+            : {}),
+          ...(partyType === "customer" && litreRateEnabled
             ? { litre_rate: numericLitreRate }
             : {}),
           is_active: true,
@@ -1473,51 +1496,59 @@ export function CreateNewPartyModal({
 
                   {partyType === "customer" && (
                     <div className="rounded-xl border border-border p-4 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1.5">
-                          <Label className="text-[11px] font-medium">
-                            Ladder Per-Step Rate (₹/Step)
-                          </Label>
-                          <div className="flex items-center">
-                            <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
-                              ₹
-                            </span>
-                            <Input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={stepRateInput}
-                              onChange={(e) => setStepRateInput(e.target.value)}
-                              placeholder="e.g. 500"
-                              className="h-9 rounded-l-none text-xs font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        {isPrimarySeller && (
-                          <div className="space-y-1.5">
-                            <Label className="text-[11px] font-medium">
-                              Tank Per-Litre Rate (₹/Litre)
-                            </Label>
-                            <div className="flex items-center">
-                              <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
-                                ₹
-                              </span>
-                              <Input
-                                type="number"
-                                min={0}
-                                step="0.01"
-                                value={litreRateInput}
-                                onChange={(e) => setLitreRateInput(e.target.value)}
-                                placeholder="e.g. 4.50"
-                                className="h-9 rounded-l-none text-xs font-mono"
-                              />
+                      {(stepRateEnabled || litreRateEnabled) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {stepRateEnabled && (
+                            <div className="space-y-1.5">
+                              <Label className="text-[11px] font-medium">
+                                Ladder Per-Step Rate (₹/Step)
+                              </Label>
+                              <div className="flex items-center">
+                                <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                                  ₹
+                                </span>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={stepRateInput}
+                                  onChange={(e) => setStepRateInput(e.target.value)}
+                                  placeholder="e.g. 500"
+                                  className="h-9 rounded-l-none text-xs font-mono"
+                                />
+                              </div>
                             </div>
-                          </div>
-                        )}
-                      </div>
+                          )}
 
-                      <div className="pt-2 border-t border-border flex items-center justify-between gap-3">
+                          {litreRateEnabled && (
+                            <div className="space-y-1.5">
+                              <Label className="text-[11px] font-medium">
+                                Tank Per-Litre Rate (₹/Litre)
+                              </Label>
+                              <div className="flex items-center">
+                                <span className="h-9 px-2.5 rounded-l-md border border-r-0 border-input bg-muted/40 flex items-center text-xs text-muted-foreground">
+                                  ₹
+                                </span>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={litreRateInput}
+                                  onChange={(e) => setLitreRateInput(e.target.value)}
+                                  placeholder="e.g. 4.50"
+                                  className="h-9 rounded-l-none text-xs font-mono"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div
+                        className={`${
+                          stepRateEnabled || litreRateEnabled ? "pt-2 border-t border-border " : ""
+                        }flex items-center justify-between gap-3`}
+                      >
                         <div className="space-y-0.5">
                           <p className="text-xs font-semibold text-foreground">
                             Custom Inventory

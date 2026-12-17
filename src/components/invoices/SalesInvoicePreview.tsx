@@ -8,7 +8,12 @@ import {
   type InvoiceDesignSettings,
 } from "@/hooks/useStoreSettings";
 import { formatINR } from "@/lib/utils";
-import { getBrandInitials, isHimgiriOrganization, readActiveBrandSnapshot } from "@/config/brand";
+import {
+  getBrandInitials,
+  isStoreLitreRateEnabled,
+  isStoreStepRateEnabled,
+  readActiveBrandSnapshot,
+} from "@/config/brand";
 import { numberToIndianRupees } from "@/utils/numberToWords";
 import { getTransModeLabel } from "@/utils/ewayBillValidation";
 import type { EwayTransMode } from "@/types/ewayBill";
@@ -351,16 +356,20 @@ export function SalesInvoicePreview({
         ? 0
         : Number((lineTaxTotal / 2).toFixed(2));
 
-    const isHimgiriPreviewOrg = Boolean(
-      org && (org.is_primary_seller || isHimgiriOrganization(org))
-    );
+    const litreEnabledForPreview = isStoreLitreRateEnabled(org);
+    const stepEnabledForPreview = isStoreStepRateEnabled(org);
     const steps =
-      resolvedDesign.showStepSubUnits && line.steps && line.steps > 0 ? Number(line.steps) : 0;
+      resolvedDesign.showStepSubUnits &&
+      line.steps &&
+      line.steps > 0 &&
+      (stepEnabledForPreview || Number(line.stepRate || 0) > 0)
+        ? Number(line.steps)
+        : 0;
     const litres =
       resolvedDesign.showStepSubUnits &&
       line.litres &&
       line.litres > 0 &&
-      (isHimgiriPreviewOrg || Number(line.litreRate || 0) > 0)
+      (litreEnabledForPreview || Number(line.litreRate || 0) > 0)
         ? Number(line.litres)
         : 0;
 

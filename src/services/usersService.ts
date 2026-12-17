@@ -9,7 +9,12 @@ import {
   type OrgData,
   type OrgRole,
 } from "@/hooks/useOrganization";
-import { isHimgiriOrganization, STORE_METADATA } from "@/config/brand";
+import {
+  isHimgiriOrganization,
+  isStoreLitreRateEnabled,
+  isStoreStepRateEnabled,
+  STORE_METADATA,
+} from "@/config/brand";
 import { generateSafeUuid } from "@/lib/utils";
 import { normalizeCustomDomain, slugifyBrandSlug } from "@/utils/storeBrandUrl";
 import type {
@@ -685,6 +690,8 @@ export const usersService = {
         customDomainDnsTarget: st?.custom_domain_dns_target,
         customDomainLastError: st?.custom_domain_last_error,
         storeIsPrimarySeller: Boolean(st?.is_primary_seller),
+        storeEnableStepRate: isStoreStepRateEnabled(st),
+        storeEnableLitreRate: isStoreLitreRateEnabled(st),
         fullName: String(prof?.full_name || (email ? email.split("@")[0] : "Store Owner")).trim(),
         email,
         phone: String(prof?.phone || "").trim(),
@@ -731,6 +738,12 @@ export const usersService = {
         const cleanSlug =
           slugifyBrandSlug(input.brandSlug) || slugifyBrandSlug(cleanStoreName);
         const cleanDomain = normalizeCustomDomain(input.customDomain);
+        const isHimgiriStore = isHimgiriOrganization({
+          name: cleanStoreName,
+          legal_name: input.storeLegalName,
+          gstin,
+          brand_slug: cleanSlug,
+        });
         if (
           cleanSlug &&
           localStores.some((s) => slugifyBrandSlug(s.brand_slug) === cleanSlug)
@@ -766,15 +779,15 @@ export const usersService = {
           logo_url: "",
           tax_rate: STORE_METADATA.defaultGstRate,
           business_type: (input.businessType || "").trim() || "Wholesale & Retail",
-          is_primary_seller: Boolean(
-            input.isPrimarySeller &&
-              isHimgiriOrganization({
-                name: cleanStoreName,
-                legal_name: input.storeLegalName,
-                gstin,
-                brand_slug: cleanSlug,
-              })
-          ),
+          is_primary_seller: Boolean(input.isPrimarySeller && isHimgiriStore),
+          enable_step_rate:
+            typeof input.enableStepRate === "boolean"
+              ? input.enableStepRate
+              : isHimgiriStore,
+          enable_litre_rate:
+            typeof input.enableLitreRate === "boolean"
+              ? input.enableLitreRate
+              : isHimgiriStore,
         };
         saveLocalOrgRegistry([...localStores, targetStore]);
       } else {
@@ -794,8 +807,28 @@ export const usersService = {
             logo_url: "",
             tax_rate: STORE_METADATA.defaultGstRate,
             business_type: "Wholesale & Retail",
+            enable_step_rate:
+              typeof input.enableStepRate === "boolean" ? input.enableStepRate : false,
+            enable_litre_rate:
+              typeof input.enableLitreRate === "boolean" ? input.enableLitreRate : false,
           };
           saveLocalOrgRegistry([...localStores, targetStore]);
+        } else if (
+          typeof input.enableStepRate === "boolean" ||
+          typeof input.enableLitreRate === "boolean"
+        ) {
+          targetStore = {
+            ...targetStore,
+            ...(typeof input.enableStepRate === "boolean"
+              ? { enable_step_rate: input.enableStepRate }
+              : {}),
+            ...(typeof input.enableLitreRate === "boolean"
+              ? { enable_litre_rate: input.enableLitreRate }
+              : {}),
+          };
+          saveLocalOrgRegistry(
+            localStores.map((s) => (s.id === targetStore!.id ? targetStore! : s))
+          );
         }
       }
 
@@ -841,6 +874,8 @@ export const usersService = {
         customDomainDnsTarget: targetStore.custom_domain_dns_target,
         customDomainLastError: targetStore.custom_domain_last_error,
         storeIsPrimarySeller: targetStore.is_primary_seller,
+        storeEnableStepRate: isStoreStepRateEnabled(targetStore),
+        storeEnableLitreRate: isStoreLitreRateEnabled(targetStore),
         fullName: ownerName,
         email: ownerEmail,
         phone: ownerPhone,
@@ -886,6 +921,12 @@ export const usersService = {
       const cleanSlug =
         slugifyBrandSlug(input.brandSlug) || slugifyBrandSlug(targetStoreName);
       const cleanDomain = normalizeCustomDomain(input.customDomain);
+      const isHimgiriStore = isHimgiriOrganization({
+        name: targetStoreName,
+        legal_name: input.storeLegalName,
+        gstin,
+        brand_slug: cleanSlug,
+      });
       const { data: createdOrg, error: orgErr } = await supabase
         .from("organizations")
         .insert({
@@ -907,15 +948,11 @@ export const usersService = {
             (input.storeStateCode || "").trim() ||
             (/^\d{2}/.test(gstin) ? gstin.slice(0, 2) : STORE_METADATA.stateCode),
           business_type: (input.businessType || "").trim() || "Wholesale & Retail",
-          is_primary_seller: Boolean(
-            input.isPrimarySeller &&
-              isHimgiriOrganization({
-                name: targetStoreName,
-                legal_name: input.storeLegalName,
-                gstin,
-                brand_slug: cleanSlug,
-              })
-          ),
+          is_primary_seller: Boolean(input.isPrimarySeller && isHimgiriStore),
+          enable_step_rate:
+            typeof input.enableStepRate === "boolean" ? input.enableStepRate : isHimgiriStore,
+          enable_litre_rate:
+            typeof input.enableLitreRate === "boolean" ? input.enableLitreRate : isHimgiriStore,
           created_by: actor?.userId || null,
         })
         .select("*")
@@ -925,6 +962,22 @@ export const usersService = {
       }
       targetOrgId = createdOrg.id;
       targetStoreName = createdOrg.name;
+    } else if (
+      targetOrgId &&
+      (typeof input.enableStepRate === "boolean" || typeof input.enableLitreRate === "boolean")
+    ) {
+      await supabase
+        .from("organizations")
+        .update({
+          ...(typeof input.enableStepRate === "boolean"
+            ? { enable_step_rate: input.enableStepRate }
+            : {}),
+          ...(typeof input.enableLitreRate === "boolean"
+            ? { enable_litre_rate: input.enableLitreRate }
+            : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", targetOrgId);
     }
 
     const userRes = await this.createUser(
@@ -945,6 +998,14 @@ export const usersService = {
       orgId: targetOrgId,
       storeName: targetStoreName,
       storeGstin: input.storeGstin?.trim().toUpperCase(),
+      storeEnableStepRate:
+        typeof input.enableStepRate === "boolean"
+          ? input.enableStepRate
+          : isHimgiriOrganization({ name: targetStoreName, gstin: input.storeGstin }),
+      storeEnableLitreRate:
+        typeof input.enableLitreRate === "boolean"
+          ? input.enableLitreRate
+          : isHimgiriOrganization({ name: targetStoreName, gstin: input.storeGstin }),
       fullName: userRes.user.fullName,
       email: userRes.user.email,
       phone: userRes.user.phone,
@@ -983,7 +1044,9 @@ export const usersService = {
         (patch.storeName !== undefined ||
           patch.storeGstin !== undefined ||
           patch.brandSlug !== undefined ||
-          patch.customDomain !== undefined)
+          patch.customDomain !== undefined ||
+          typeof patch.enableStepRate === "boolean" ||
+          typeof patch.enableLitreRate === "boolean")
       ) {
         const nextStores = stores.map((s) =>
           s.id === orgId
@@ -998,6 +1061,12 @@ export const usersService = {
                   : {}),
                 ...(patch.customDomain !== undefined
                   ? { custom_domain: normalizeCustomDomain(patch.customDomain) }
+                  : {}),
+                ...(typeof patch.enableStepRate === "boolean"
+                  ? { enable_step_rate: patch.enableStepRate }
+                  : {}),
+                ...(typeof patch.enableLitreRate === "boolean"
+                  ? { enable_litre_rate: patch.enableLitreRate }
                   : {}),
               }
             : s
@@ -1019,6 +1088,9 @@ export const usersService = {
         customDomainVerifiedAt: matchedStore?.custom_domain_verified_at,
         customDomainDnsTarget: matchedStore?.custom_domain_dns_target,
         customDomainLastError: matchedStore?.custom_domain_last_error,
+        storeIsPrimarySeller: Boolean(matchedStore?.is_primary_seller),
+        storeEnableStepRate: isStoreStepRateEnabled(matchedStore),
+        storeEnableLitreRate: isStoreLitreRateEnabled(matchedStore),
         fullName: updatedUser.fullName,
         email: updatedUser.email,
         phone: updatedUser.phone,
@@ -1058,7 +1130,9 @@ export const usersService = {
       patch.storeName !== undefined ||
       patch.storeGstin !== undefined ||
       patch.brandSlug !== undefined ||
-      patch.customDomain !== undefined
+      patch.customDomain !== undefined ||
+      typeof patch.enableStepRate === "boolean" ||
+      typeof patch.enableLitreRate === "boolean"
     ) {
       await supabase
         .from("organizations")
@@ -1073,6 +1147,12 @@ export const usersService = {
           ...(patch.customDomain !== undefined
             ? { custom_domain: normalizeCustomDomain(patch.customDomain) }
             : {}),
+          ...(typeof patch.enableStepRate === "boolean"
+            ? { enable_step_rate: patch.enableStepRate }
+            : {}),
+          ...(typeof patch.enableLitreRate === "boolean"
+            ? { enable_litre_rate: patch.enableLitreRate }
+            : {}),
           updated_at: new Date().toISOString(),
         })
         .eq("id", orgId);
@@ -1084,6 +1164,73 @@ export const usersService = {
     );
     if (!found) throw new Error("Store Owner could not be reloaded.");
     return found;
+  },
+
+  async updateStorePricingToggles(
+    orgId: string,
+    patch: { enableStepRate?: boolean; enableLitreRate?: boolean }
+  ): Promise<{ stores: OrgData[]; storeOwners: StoreOwnerRecord[] }> {
+    if (!orgId) throw new Error("Store organization is required.");
+    const hasStep = typeof patch.enableStepRate === "boolean";
+    const hasLitre = typeof patch.enableLitreRate === "boolean";
+    if (!hasStep && !hasLitre) {
+      throw new Error("No pricing toggle change provided.");
+    }
+
+    const localStores = getLocalOrgRegistry();
+    const localUpdated = localStores.some((s) => s.id === orgId)
+      ? localStores.map((s) =>
+          s.id === orgId
+            ? {
+                ...s,
+                ...(hasStep ? { enable_step_rate: patch.enableStepRate } : {}),
+                ...(hasLitre ? { enable_litre_rate: patch.enableLitreRate } : {}),
+              }
+            : s
+        )
+      : localStores;
+
+    if (!isSupabaseConfigured || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      saveLocalOrgRegistry(localUpdated);
+      notifyStoreOwnersChanged();
+      return this.listStoreOwners();
+    }
+
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-org-users", {
+      body: {
+        action: "update_store_pricing_toggles",
+        orgId,
+        ...(hasStep ? { enableStepRate: patch.enableStepRate } : {}),
+        ...(hasLitre ? { enableLitreRate: patch.enableLitreRate } : {}),
+      },
+    });
+    if (!fnErr && fnData?.ok && Array.isArray(fnData.storeOwners)) {
+      notifyStoreOwnersChanged();
+      return {
+        stores: (fnData.stores || []) as OrgData[],
+        storeOwners: fnData.storeOwners as StoreOwnerRecord[],
+      };
+    }
+    if (fnErr || fnData?.error) {
+      const parsed = await parseInvokeFailure(fnErr, fnData);
+      if (!parsed.unavailable) throw new Error(parsed.message);
+    }
+
+    const { error: dbErr } = await supabase
+      .from("organizations")
+      .update({
+        ...(hasStep ? { enable_step_rate: patch.enableStepRate } : {}),
+        ...(hasLitre ? { enable_litre_rate: patch.enableLitreRate } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", orgId);
+    if (dbErr) throw new Error(dbErr.message);
+
+    if (localUpdated !== localStores) {
+      saveLocalOrgRegistry(localUpdated);
+    }
+    notifyStoreOwnersChanged();
+    return this.listStoreOwners();
   },
 
   async removeStoreOwner(orgId: string, userId: string): Promise<void> {

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import {
   Building2,
@@ -61,6 +62,8 @@ export function StoreAccessRequestsPanel({ onApproved }: StoreAccessRequestsPane
   const [appOwnerEmail, setAppOwnerEmail] = useState("");
   const [appOwnerPhone, setAppOwnerPhone] = useState("");
   const [appPassword, setAppPassword] = useState("");
+  const [appEnableStepRate, setAppEnableStepRate] = useState(false);
+  const [appEnableLitreRate, setAppEnableLitreRate] = useState(false);
   const [approving, setApproving] = useState(false);
 
   const [rejectTarget, setRejectTarget] = useState<StoreAccessRequest | null>(null);
@@ -115,6 +118,8 @@ export function StoreAccessRequestsPanel({ onApproved }: StoreAccessRequestsPane
     setAppOwnerEmail(req.ownerEmail);
     setAppOwnerPhone(req.ownerPhone || "");
     setAppPassword(generateInitialPassword());
+    setAppEnableStepRate(false);
+    setAppEnableLitreRate(false);
   };
 
   const handleConfirmApprove = async (e: React.FormEvent) => {
@@ -132,6 +137,8 @@ export function StoreAccessRequestsPanel({ onApproved }: StoreAccessRequestsPane
         ownerEmail: appOwnerEmail,
         ownerPhone: appOwnerPhone,
         ownerPassword: appPassword,
+        enableStepRate: appEnableStepRate,
+        enableLitreRate: appEnableLitreRate,
       });
       toast.success(
         `Approved "${result.request.businessName}" and created Store Owner account for ${result.storeOwner.email}.`
@@ -445,6 +452,38 @@ export function StoreAccessRequestsPanel({ onApproved }: StoreAccessRequestsPane
                 onChange={(e) => setAppPassword(e.target.value)}
                 placeholder="Minimum 6 characters"
               />
+            </div>
+
+            <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+              <p className="font-semibold text-foreground text-xs">
+                Pricing Modules for Store
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-medium text-foreground">Per-Step Rate (Ladders)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Allow ₹/step party pricing and ladder step calculations.
+                  </p>
+                </div>
+                <Switch
+                  checked={appEnableStepRate}
+                  onCheckedChange={setAppEnableStepRate}
+                  aria-label="Enable Per-Step Rate for requested store"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/60">
+                <div>
+                  <p className="font-medium text-foreground">Per-Litre Rate (Water Tanks)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Allow tank capacity (L) and ₹/Litre party pricing.
+                  </p>
+                </div>
+                <Switch
+                  checked={appEnableLitreRate}
+                  onCheckedChange={setAppEnableLitreRate}
+                  aria-label="Enable Per-Litre Rate for requested store"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

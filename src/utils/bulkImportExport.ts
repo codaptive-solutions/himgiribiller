@@ -197,6 +197,8 @@ export interface BulkExportOptions {
   docTypes?: DocumentType[];
   filename?: string;
   isHimgiri?: boolean;
+  enableStepRate?: boolean;
+  enableLitreRate?: boolean;
 }
 
 export interface BulkExportSheet {
@@ -293,6 +295,8 @@ export interface BulkParseOptions {
   sellerGstin?: string;
   sellerStateCode?: string;
   isHimgiri?: boolean;
+  enableStepRate?: boolean;
+  enableLitreRate?: boolean;
 }
 
 const DEFAULT_TEXT_COLUMNS = new Set([
@@ -631,7 +635,8 @@ export function buildPartiesExportRows(
   customers: PartyRecord[],
   suppliers: PartyRecord[],
   filterType: "all" | PartyType = "all",
-  includeTankLitreRate = false
+  includeTankLitreRate = false,
+  includeStepRate = true
 ): Record<string, string | number>[] {
   const list = [
     ...(filterType === "all" || filterType === "customer" ? customers : []),
@@ -653,7 +658,7 @@ export function buildPartiesExportRows(
     Opening_Balance: round2(p.opening_balance),
     Balance_Type: p.balance_type || (p.party_type === "supplier" ? "payable" : "receivable"),
     Credit_Limit: round2(p.credit_limit || 0),
-    Step_Rate: round2(p.step_rate || 0),
+    ...(includeStepRate ? { Step_Rate: round2(p.step_rate || 0) } : {}),
     ...(includeTankLitreRate ? { Litre_Rate: round2(p.litre_rate || 0) } : {}),
     Volume_Tier_Discount: p.apply_volume_tier_discount === false ? "No" : "Yes",
   }));
@@ -664,7 +669,8 @@ export function buildPartyBalancesExportRows(
   suppliers: PartyRecord[],
   transactions: CreditTransactionRecord[],
   filterType: "all" | PartyType = "all",
-  includeTankLitreRate = false
+  includeTankLitreRate = false,
+  includeStepRate = true
 ): Record<string, string | number>[] {
   const parties = [
     ...(filterType === "all" || filterType === "customer" ? customers : []),
@@ -723,7 +729,7 @@ export function buildPartyBalancesExportRows(
       Closing_Balance: round2(Math.abs(closingSigned)),
       Net_Status: netStatus,
       Credit_Limit: round2(p.credit_limit || 0),
-      Step_Rate: round2(p.step_rate || 0),
+      ...(includeStepRate ? { Step_Rate: round2(p.step_rate || 0) } : {}),
       ...(includeTankLitreRate ? { Litre_Rate: round2(p.litre_rate || 0) } : {}),
       Last_Transaction_Date: latestTxn ? normalizeDateInput(latestTxn.created_at) : "",
     };
@@ -818,7 +824,8 @@ export function buildDocumentSummaryExportRows(
 
 export function buildDocumentLineItemExportRows(
   docs: BusinessDocument[],
-  includeTankLitres = false
+  includeTankLitres = false,
+  includeStepRate = true
 ): Record<string, string | number>[] {
   const rows: Record<string, string | number>[] = [];
 
@@ -859,7 +866,7 @@ export function buildDocumentLineItemExportRows(
         Quantity: 0,
         Unit: "",
         Steps: "",
-        Step_Rate: "",
+        ...(includeStepRate ? { Step_Rate: "" } : {}),
         ...(includeTankLitres ? { Litres: "", Litre_Rate: "" } : {}),
         Rate: 0,
         Discount_Percent: 0,
@@ -887,7 +894,7 @@ export function buildDocumentLineItemExportRows(
         Quantity: Number(it.quantity || 0),
         Unit: it.unit || "PCS",
         Steps: it.steps ?? "",
-        Step_Rate: it.stepRate ?? "",
+        ...(includeStepRate ? { Step_Rate: it.stepRate ?? "" } : {}),
         ...(includeTankLitres ? { Litres: it.litres ?? "", Litre_Rate: it.litreRate ?? "" } : {}),
         Rate: round2(it.rate),
         Discount_Percent: round2(it.discountPercent),
@@ -1004,6 +1011,7 @@ export function buildBulkExportData(
   const inwardRequests = dataset.inwardRequests || [];
   const ewayBills = dataset.ewayBills || [];
   const isHimgiriStore =
+    options?.enableLitreRate ??
     options?.isHimgiri ??
     Boolean(
       (dataset.orgName || dataset.sellerGstin) &&
@@ -1012,6 +1020,7 @@ export function buildBulkExportData(
           gstin: dataset.sellerGstin,
         })
     );
+  const includeStepRate = options?.enableStepRate ?? true;
 
   const filteredDocs = filterByDateRange(
     documents,
@@ -1045,7 +1054,13 @@ export function buildBulkExportData(
 
     case "parties": {
       const filterType = options?.partyTypeFilter || "all";
-      const rows = buildPartiesExportRows(customers, suppliers, filterType, isHimgiriStore);
+      const rows = buildPartiesExportRows(
+        customers,
+        suppliers,
+        filterType,
+        isHimgiriStore,
+        includeStepRate
+      );
       const filteredParties = [
         ...(filterType === "all" || filterType === "customer" ? customers : []),
         ...(filterType === "all" || filterType === "supplier" ? suppliers : []),
@@ -1067,7 +1082,8 @@ export function buildBulkExportData(
         suppliers,
         transactions,
         filterType,
-        isHimgiriStore
+        isHimgiriStore,
+        includeStepRate
       );
       return {
         entityType,
@@ -1101,7 +1117,7 @@ export function buildBulkExportData(
         sheets: [
           {
             name: "Sales_Line_Items",
-            rows: buildDocumentLineItemExportRows(salesDocs, isHimgiriStore),
+            rows: buildDocumentLineItemExportRows(salesDocs, isHimgiriStore, includeStepRate),
           },
           { name: "Sales_Summary", rows: buildDocumentSummaryExportRows(salesDocs) },
         ],
@@ -1148,7 +1164,7 @@ export function buildBulkExportData(
         sheets: [
           {
             name: "Voucher_Line_Items",
-            rows: buildDocumentLineItemExportRows(otherDocs, isHimgiriStore),
+            rows: buildDocumentLineItemExportRows(otherDocs, isHimgiriStore, includeStepRate),
           },
           { name: "Voucher_Summary", rows: buildDocumentSummaryExportRows(otherDocs) },
         ],
@@ -1205,9 +1221,9 @@ export function buildBulkExportData(
         { name: "Products", rows: buildProductsExportRows(products, isHimgiriStore) },
         {
           name: "Customers",
-          rows: buildPartiesExportRows(customers, [], "customer", isHimgiriStore),
+          rows: buildPartiesExportRows(customers, [], "customer", isHimgiriStore, includeStepRate),
         },
-        { name: "Suppliers", rows: buildPartiesExportRows([], suppliers, "supplier") },
+        { name: "Suppliers", rows: buildPartiesExportRows([], suppliers, "supplier", false, includeStepRate) },
         {
           name: "Party_Balances",
           rows: buildPartyBalancesExportRows(
@@ -1215,7 +1231,8 @@ export function buildBulkExportData(
             suppliers,
             transactions,
             "all",
-            isHimgiriStore
+            isHimgiriStore,
+            includeStepRate
           ),
         },
         {
@@ -1224,7 +1241,7 @@ export function buildBulkExportData(
         },
         {
           name: "Sales_Invoices",
-          rows: buildDocumentLineItemExportRows(salesDocs, isHimgiriStore),
+          rows: buildDocumentLineItemExportRows(salesDocs, isHimgiriStore, includeStepRate),
         },
         { name: "Sales_Summary", rows: buildDocumentSummaryExportRows(salesDocs) },
         { name: "Purchase_Invoices", rows: buildDocumentLineItemExportRows(purchaseDocs) },
@@ -2269,7 +2286,8 @@ function parseProductRows(rawRows: Record<string, unknown>[]): ParsedBulkProduct
 function parsePartyRows(
   rawRows: Record<string, unknown>[],
   defaultPartyType: PartyType = "customer",
-  allowLitreRate = true
+  allowLitreRate = true,
+  allowStepRate = true
 ): ParsedBulkPartyRow[] {
   const results: ParsedBulkPartyRow[] = [];
 
@@ -2337,10 +2355,12 @@ function parsePartyRows(
       0,
       parseNum(pickField(r, ["credit_limit", "max_credit"]), 0)
     );
-    const stepRate = Math.max(
-      0,
-      parseNum(pickField(r, ["step_rate", "per_step_rate", "rate_per_step"]), 0)
-    );
+    const stepRate = allowStepRate
+      ? Math.max(
+          0,
+          parseNum(pickField(r, ["step_rate", "per_step_rate", "rate_per_step"]), 0)
+        )
+      : 0;
     const litreRate = allowLitreRate
       ? Math.max(
           0,
@@ -2392,7 +2412,7 @@ function parsePartyRows(
         opening_balance: round2(openingBalance),
         balance_type: balanceType,
         credit_limit: round2(creditLimit),
-        step_rate: round2(stepRate),
+        ...(allowStepRate ? { step_rate: round2(stepRate) } : {}),
         ...(litreRate > 0 ? { litre_rate: round2(litreRate) } : {}),
         apply_volume_tier_discount: applyVolumeTier,
         is_active: true,
@@ -2407,7 +2427,8 @@ function parsePartyRows(
 function parseBalanceRows(
   rawRows: Record<string, unknown>[],
   defaultPartyType: PartyType = "customer",
-  allowLitreRate = true
+  allowLitreRate = true,
+  allowStepRate = true
 ): ParsedBulkBalanceRow[] {
   const results: ParsedBulkBalanceRow[] = [];
 
@@ -2448,7 +2469,9 @@ function parseBalanceRows(
     }
 
     const creditLimit = parseOptionalNum(pickField(r, ["credit_limit"]));
-    const stepRate = parseOptionalNum(pickField(r, ["step_rate", "per_step_rate"]));
+    const stepRate = allowStepRate
+      ? parseOptionalNum(pickField(r, ["step_rate", "per_step_rate"]))
+      : undefined;
     const litreRate = allowLitreRate
       ? parseOptionalNum(
           pickField(r, ["litre_rate", "per_litre_rate", "rate_per_litre", "liter_rate", "tank_litre_rate"])
@@ -3241,7 +3264,8 @@ export function parseBulkImportFile(
   input: BulkRawFileInput,
   options: BulkParseOptions = {}
 ): BulkImportParseResult {
-  const allowLitreRate = options.isHimgiri !== false;
+  const allowLitreRate = options.enableLitreRate ?? options.isHimgiri !== false;
+  const allowStepRate = options.enableStepRate !== false;
   const parsedRaw = readSheetsFromRawInput(input);
 
   if (parsedRaw.format === "json" || (parsedRaw.format === "pdf" && parsedRaw.json !== undefined)) {
@@ -3276,8 +3300,8 @@ export function parseBulkImportFile(
       return summarizeParseResult("full_backup", outFormat, {
         products: parseProductRows(prodArr),
         parties: [
-          ...parsePartyRows(custArr, "customer", allowLitreRate),
-          ...parsePartyRows(supArr, "supplier", false),
+          ...parsePartyRows(custArr, "customer", allowLitreRate, allowStepRate),
+          ...parsePartyRows(supArr, "supplier", false, false),
         ],
         khataTransactions: parseKhataRows(txnArr),
         documents: parseJsonDocuments(docArr, "sales_invoice"),
@@ -3299,12 +3323,22 @@ export function parseBulkImportFile(
     }
     if (entityType === "parties") {
       return summarizeParseResult(entityType, outFormat, {
-        parties: parsePartyRows(rows, options.defaultPartyType || "customer", allowLitreRate),
+        parties: parsePartyRows(
+          rows,
+          options.defaultPartyType || "customer",
+          allowLitreRate,
+          allowStepRate
+        ),
       });
     }
     if (entityType === "party_balances") {
       return summarizeParseResult(entityType, outFormat, {
-        balances: parseBalanceRows(rows, options.defaultPartyType || "customer", allowLitreRate),
+        balances: parseBalanceRows(
+          rows,
+          options.defaultPartyType || "customer",
+          allowLitreRate,
+          allowStepRate
+        ),
       });
     }
     if (entityType === "khata_transactions") {
@@ -3355,11 +3389,11 @@ export function parseBulkImportFile(
     return summarizeParseResult("full_backup", parsedRaw.format, {
       products: parseProductRows(prodRows),
       parties: [
-        ...parsePartyRows(custRows, "customer", allowLitreRate),
-        ...parsePartyRows(supRows, "supplier", false),
-        ...parsePartyRows(genericParties, "customer", allowLitreRate),
+        ...parsePartyRows(custRows, "customer", allowLitreRate, allowStepRate),
+        ...parsePartyRows(supRows, "supplier", false, false),
+        ...parsePartyRows(genericParties, "customer", allowLitreRate, allowStepRate),
       ],
-      balances: parseBalanceRows(balRows, "customer", allowLitreRate),
+      balances: parseBalanceRows(balRows, "customer", allowLitreRate, allowStepRate),
       khataTransactions: parseKhataRows(khataRows),
       documents: docs,
     });
@@ -3376,7 +3410,8 @@ export function parseBulkImportFile(
       parties: parsePartyRows(
         getPrimarySheetRows(sheets),
         options.defaultPartyType || "customer",
-        allowLitreRate
+        allowLitreRate,
+        allowStepRate
       ),
     });
   }
@@ -3386,7 +3421,8 @@ export function parseBulkImportFile(
       balances: parseBalanceRows(
         getPrimarySheetRows(sheets),
         options.defaultPartyType || "customer",
-        allowLitreRate
+        allowLitreRate,
+        allowStepRate
       ),
     });
   }

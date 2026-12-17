@@ -20,6 +20,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { isStoreLitreRateEnabled, isStoreStepRateEnabled } from "@/config/brand";
 import {
   Select,
   SelectContent,
@@ -76,6 +78,7 @@ export function StoreOwnerManagementSection({
   const [ownerToRemove, setOwnerToRemove] = useState<StoreOwnerRecord | null>(null);
   const [removing, setRemoving] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [togglingFeatureKey, setTogglingFeatureKey] = useState<string | null>(null);
 
   const actorContext = useMemo(
     () => ({
@@ -150,6 +153,37 @@ export function StoreOwnerManagementSection({
       inactiveOwners,
     };
   }, [stores, storeOwners]);
+
+  const storeById = useMemo(() => {
+    const map = new Map<string, OrgData>();
+    for (const s of stores) map.set(s.id, s);
+    return map;
+  }, [stores]);
+
+  const handleTogglePricingFeature = async (
+    targetOrgId: string,
+    storeName: string,
+    feature: "step" | "litre",
+    nextEnabled: boolean
+  ) => {
+    const featureKey = `${targetOrgId}:${feature}`;
+    setTogglingFeatureKey(featureKey);
+    try {
+      const res = await usersService.updateStorePricingToggles(targetOrgId, {
+        ...(feature === "step" ? { enableStepRate: nextEnabled } : {}),
+        ...(feature === "litre" ? { enableLitreRate: nextEnabled } : {}),
+      });
+      setStores(res.stores);
+      setStoreOwners(res.storeOwners);
+      await refreshOrgs();
+      const label = feature === "step" ? "Per-Step Rate" : "Per-Litre Rate";
+      toast.success(`${nextEnabled ? "Enabled" : "Disabled"} ${label} for "${storeName}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update store pricing toggle");
+    } finally {
+      setTogglingFeatureKey(null);
+    }
+  };
 
   const handleToggleActive = async (target: StoreOwnerRecord) => {
     const key = `${target.orgId}:${target.userId}`;
@@ -345,6 +379,15 @@ export function StoreOwnerManagementSection({
               {filteredOwners.map((so) => {
                 const key = `${so.orgId}:${so.userId}`;
                 const isCurrentStore = orgId === so.orgId;
+                const matchedStore = storeById.get(so.orgId);
+                const stepRateEnabled =
+                  matchedStore !== undefined
+                    ? isStoreStepRateEnabled(matchedStore)
+                    : Boolean(so.storeEnableStepRate);
+                const litreRateEnabled =
+                  matchedStore !== undefined
+                    ? isStoreLitreRateEnabled(matchedStore)
+                    : Boolean(so.storeEnableLitreRate);
                 return (
                   <div
                     key={so.membershipId || key}
@@ -374,6 +417,26 @@ export function StoreOwnerManagementSection({
                             Current Store
                           </Badge>
                         )}
+                        <Badge
+                          variant="outline"
+                          className={
+                            stepRateEnabled
+                              ? "text-[10px] bg-blue-500/10 text-blue-700 border-blue-500/30"
+                              : "text-[10px] bg-muted text-muted-foreground"
+                          }
+                        >
+                          {stepRateEnabled ? "Step Rate: ON" : "Step Rate: OFF"}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className={
+                            litreRateEnabled
+                              ? "text-[10px] bg-cyan-500/10 text-cyan-700 border-cyan-500/30"
+                              : "text-[10px] bg-muted text-muted-foreground"
+                          }
+                        >
+                          {litreRateEnabled ? "Litre Rate: ON" : "Litre Rate: OFF"}
+                        </Badge>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
@@ -462,6 +525,43 @@ export function StoreOwnerManagementSection({
                           </span>
                         )}
                       </div>
+
+                      {canManage && (
+                        <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px]">
+                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <Switch
+                              checked={stepRateEnabled}
+                              disabled={togglingFeatureKey === `${so.orgId}:step`}
+                              aria-label={`Per-Step Rate for ${so.storeName}`}
+                              onCheckedChange={(checked) =>
+                                void handleTogglePricingFeature(
+                                  so.orgId,
+                                  so.storeName,
+                                  "step",
+                                  checked
+                                )
+                              }
+                            />
+                            <span className="font-medium text-foreground">Per-Step Rate</span>
+                          </label>
+                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <Switch
+                              checked={litreRateEnabled}
+                              disabled={togglingFeatureKey === `${so.orgId}:litre`}
+                              aria-label={`Per-Litre Rate for ${so.storeName}`}
+                              onCheckedChange={(checked) =>
+                                void handleTogglePricingFeature(
+                                  so.orgId,
+                                  so.storeName,
+                                  "litre",
+                                  checked
+                                )
+                              }
+                            />
+                            <span className="font-medium text-foreground">Per-Litre Rate</span>
+                          </label>
+                        </div>
+                      )}
                     </div>
 
                     {canManage && (

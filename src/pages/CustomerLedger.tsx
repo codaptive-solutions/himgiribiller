@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -30,7 +31,14 @@ export default function CustomerLedger() {
     partyType: PartyType;
     partyId: string;
   }>();
-  const { orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isStepRateEnabled: stepRateEnabled, isLitreRateEnabled: litreRateEnabled } =
+    resolveStorePricingFeatures({
+      org,
+      isPrimarySeller,
+      isStepRateEnabled,
+      isLitreRateEnabled,
+    });
   const { user } = useAuth();
   const [party, setParty] = useState<PartyRecord | null>(null);
   const [txns, setTxns] = useState<CreditTransactionRecord[]>([]);
@@ -140,7 +148,14 @@ export default function CustomerLedger() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-black">{party?.name || "Khata Statement"}</h1>
-              {party && <CustomerRateBadges party={party} isPrimarySeller={isPrimarySeller} />}
+              {party && (
+                <CustomerRateBadges
+                  party={party}
+                  isPrimarySeller={isPrimarySeller}
+                  isStepRateEnabled={stepRateEnabled}
+                  isLitreRateEnabled={litreRateEnabled}
+                />
+              )}
             </div>
             <p className="text-xs text-muted-foreground">
               {party?.gstin ? `GSTIN: ${party.gstin} • ` : ""}
@@ -156,6 +171,8 @@ export default function CustomerLedger() {
             <CustomerRateActionButtons
               party={party}
               isPrimarySeller={isPrimarySeller}
+              isStepRateEnabled={stepRateEnabled}
+              isLitreRateEnabled={litreRateEnabled}
               togglingCustomInventory={togglingCustomInv}
               onEditStepRate={setRateEditParty}
               onEditLitreRate={setLitreRateEditParty}
@@ -255,6 +272,8 @@ export default function CustomerLedger() {
       <CustomerRateDialogs
         orgId={orgId}
         isPrimarySeller={isPrimarySeller}
+        isStepRateEnabled={stepRateEnabled}
+        isLitreRateEnabled={litreRateEnabled}
         stepParty={rateEditParty}
         litreParty={litreRateEditParty}
         customInventoryParty={customInvParty}

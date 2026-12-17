@@ -20,7 +20,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { OrgData } from "@/hooks/useOrganization";
-import { readActiveBrandSnapshot } from "@/config/brand";
+import {
+  isStoreLitreRateEnabled,
+  isStoreStepRateEnabled,
+  readActiveBrandSnapshot,
+} from "@/config/brand";
 import {
   buildStorePortalUrl,
   normalizeCustomDomain,
@@ -83,6 +87,8 @@ export function CreateStoreOwnerModal({
   const [storePhone, setStorePhone] = useState("");
   const [storeAddress, setStoreAddress] = useState("");
   const [businessType, setBusinessType] = useState("Wholesale & Retail");
+  const [enableStepRate, setEnableStepRate] = useState(false);
+  const [enableLitreRate, setEnableLitreRate] = useState(false);
 
   // Store Owner fields
   const [ownerName, setOwnerName] = useState("");
@@ -109,6 +115,17 @@ export function CreateStoreOwnerModal({
       setOwnerEmail(ownerToEdit.email || "");
       setOwnerPhone(ownerToEdit.phone || "");
       setIsActive(ownerToEdit.isActive);
+      const matchedStore = stores.find((s) => s.id === ownerToEdit.orgId);
+      setEnableStepRate(
+        typeof ownerToEdit.storeEnableStepRate === "boolean"
+          ? ownerToEdit.storeEnableStepRate
+          : isStoreStepRateEnabled(matchedStore)
+      );
+      setEnableLitreRate(
+        typeof ownerToEdit.storeEnableLitreRate === "boolean"
+          ? ownerToEdit.storeEnableLitreRate
+          : isStoreLitreRateEnabled(matchedStore)
+      );
     } else {
       setMode("new_store");
       setSelectedOrgId(stores[0]?.id || "");
@@ -125,8 +142,18 @@ export function CreateStoreOwnerModal({
       setOwnerEmail("");
       setOwnerPhone("");
       setIsActive(true);
+      setEnableStepRate(false);
+      setEnableLitreRate(false);
     }
   }, [open, ownerToEdit, stores]);
+
+  useEffect(() => {
+    if (!open || isEditing || mode !== "existing_store" || !selectedOrgId) return;
+    const matched = stores.find((s) => s.id === selectedOrgId);
+    if (!matched) return;
+    setEnableStepRate(isStoreStepRateEnabled(matched));
+    setEnableLitreRate(isStoreLitreRateEnabled(matched));
+  }, [open, isEditing, mode, selectedOrgId, stores]);
 
   const handleCopyCredentials = async () => {
     if (!ownerEmail.trim() || !ownerPassword) return;
@@ -164,6 +191,8 @@ export function CreateStoreOwnerModal({
           storeGstin: storeGstin.trim().toUpperCase(),
           brandSlug: slugifyBrandSlug(brandSlug),
           customDomain: normalizeCustomDomain(customDomain),
+          enableStepRate,
+          enableLitreRate,
           ...(ownerPassword ? { newPassword: ownerPassword } : {}),
         });
         toast.success(`Updated Store Owner "${ownerName.trim()}"`);
@@ -185,6 +214,8 @@ export function CreateStoreOwnerModal({
           storePhone: storePhone.trim() || undefined,
           storeAddress: storeAddress.trim() || undefined,
           businessType: businessType.trim() || undefined,
+          enableStepRate,
+          enableLitreRate,
           ownerName: ownerName.trim(),
           ownerEmail: ownerEmail.trim(),
           ownerPhone: ownerPhone.trim(),
@@ -455,6 +486,43 @@ export function CreateStoreOwnerModal({
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
+                <div>
+                  <p className="font-semibold text-foreground">
+                    Store Pricing Features (Tool Admin)
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Grant or revoke ladder Per-Step Rate and tank Per-Litre Rate pricing for this store.
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <div>
+                    <p className="font-medium text-foreground">Per-Step Rate (Ladders)</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Enables customer ₹/step rate overrides, ladder step pricing, and step bulk columns.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={enableStepRate}
+                    onCheckedChange={setEnableStepRate}
+                    aria-label="Enable Per-Step Rate"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-1 border-t border-border/60">
+                  <div>
+                    <p className="font-medium text-foreground">Per-Litre Rate (Water Tanks)</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Enables Water Tank items, customer ₹/Litre rate pricing, and litre billing columns.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={enableLitreRate}
+                    onCheckedChange={setEnableLitreRate}
+                    aria-label="Enable Per-Litre Rate"
+                  />
                 </div>
               </div>
 

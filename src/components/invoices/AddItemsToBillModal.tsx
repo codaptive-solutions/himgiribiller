@@ -58,6 +58,8 @@ interface AddItemsToBillModalProps {
   customerStepRate?: number;
   customerLitreRate?: number;
   isHimgiriStore?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
   usePartyCustomInventory?: boolean;
   partyProductPrices?: Record<string, number>;
   itemCustomFields?: PartyCustomFieldDef[];
@@ -87,12 +89,16 @@ export function AddItemsToBillModal({
   customerStepRate = 0,
   customerLitreRate = 0,
   isHimgiriStore = false,
+  isStepRateEnabled = true,
+  isLitreRateEnabled,
   usePartyCustomInventory = false,
   partyProductPrices = {},
   itemCustomFields = [],
   onOpenItemSettings,
   onAddToBill,
 }: AddItemsToBillModalProps) {
+  const allowStepRate = isStepRateEnabled !== false;
+  const allowLitreRate = Boolean(isLitreRateEnabled ?? isHimgiriStore);
   const [search, setSearch] = useState("");
   const [scanMode, setScanMode] = useState(initialMode === "scan");
   const [kindFilter, setKindFilter] = useState<ItemKindFilter>("recommended");
@@ -141,9 +147,11 @@ export function AddItemsToBillModal({
       steps: p.steps,
       litres: p.litres,
       fallbackRate: p.selling_price,
-      customerStepRate: isLadderItemKind(itemKind) ? customerStepRate : 0,
-      customerLitreRate,
-      isHimgiriStore,
+      customerStepRate: allowStepRate && isLadderItemKind(itemKind) ? customerStepRate : 0,
+      customerLitreRate: allowLitreRate ? customerLitreRate : 0,
+      isHimgiriStore: allowLitreRate,
+      isStepRateEnabled: allowStepRate,
+      isLitreRateEnabled: allowLitreRate,
       isPurchase: false,
       usePartyCustomPrices: usePartyCustomInventory,
       partyProductPrices,
@@ -242,7 +250,7 @@ export function AddItemsToBillModal({
         });
         const steps = isTank ? null : resolveStepsCount(p.name, p.steps);
         const litres =
-          isHimgiriStore && isTank
+          allowLitreRate && isTank
             ? resolveTankLitres(p.name, p.litres, undefined, p.category, itemKind)
             : null;
         return {
@@ -254,7 +262,7 @@ export function AddItemsToBillModal({
           pricingMode: resolved.pricingMode,
         };
       });
-  }, [products, quantities, customerStepRate, customerLitreRate, isHimgiriStore]);
+  }, [products, quantities, customerStepRate, customerLitreRate, allowStepRate, allowLitreRate]);
 
   const selectedCount = selectedEntries.length;
   const totalSelectedQty = selectedEntries.reduce((sum, e) => sum + e.quantity, 0);
@@ -406,7 +414,7 @@ export function AddItemsToBillModal({
                   { id: "components", label: "Components & Raw" },
                   { id: "general", label: "Non-Ladder / General" },
                   { id: "ladders", label: "Finished Ladders" },
-                  ...(isHimgiriStore ? [{ id: "tanks" as const, label: "Tanks" }] : []),
+                  ...(allowLitreRate ? [{ id: "tanks" as const, label: "Tanks" }] : []),
                   { id: "services", label: "Services" },
                   { id: "all", label: "All Items" },
                 ] as const

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOrganization } from "@/hooks/useOrganization";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   BULK_ENTITY_CATALOG,
@@ -104,7 +105,14 @@ export function BulkImportExportPanel({
   onDatasetLoaded,
   compact = false,
 }: BulkImportExportPanelProps) {
-  const { org, orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isStepRateEnabled: stepRateEnabled, isLitreRateEnabled: litreRateEnabled } =
+    resolveStorePricingFeatures({
+      org,
+      isPrimarySeller,
+      isStepRateEnabled,
+      isLitreRateEnabled,
+    });
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -227,7 +235,9 @@ export function BulkImportExportPanel({
         toDate: supportsDateFilter ? toDate : undefined,
         partyTypeFilter: supportsPartyFilter ? partyFilter : undefined,
         productKindFilter: supportsProductFilter ? productKindFilter : undefined,
-        isHimgiri: isPrimarySeller,
+        isHimgiri: litreRateEnabled,
+        enableStepRate: stepRateEnabled,
+        enableLitreRate: litreRateEnabled,
       }),
     [
       entityType,
@@ -239,7 +249,8 @@ export function BulkImportExportPanel({
       partyFilter,
       supportsProductFilter,
       productKindFilter,
-      isPrimarySeller,
+      stepRateEnabled,
+      litreRateEnabled,
     ]
   );
 
@@ -250,7 +261,9 @@ export function BulkImportExportPanel({
         toDate: supportsDateFilter ? toDate : undefined,
         partyTypeFilter: supportsPartyFilter ? partyFilter : undefined,
         productKindFilter: supportsProductFilter ? productKindFilter : undefined,
-        isHimgiri: isPrimarySeller,
+        isHimgiri: litreRateEnabled,
+        enableStepRate: stepRateEnabled,
+        enableLitreRate: litreRateEnabled,
       });
       toast.success(`Exported ${res.filename} (${res.recordCount} record(s))`);
     } catch (err) {
@@ -280,13 +293,15 @@ export function BulkImportExportPanel({
             : "sales_invoice",
         sellerGstin: org?.gstin,
         sellerStateCode: org?.state_code,
-        isHimgiri: isPrimarySeller,
+        isHimgiri: litreRateEnabled,
+        enableStepRate: stepRateEnabled,
+        enableLitreRate: litreRateEnabled,
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to parse uploaded file");
       return null;
     }
-  }, [rawImportFile, entityType, importDefaultPartyType, importDefaultDocType, org?.gstin, org?.state_code, isPrimarySeller]);
+  }, [rawImportFile, entityType, importDefaultPartyType, importDefaultDocType, org?.gstin, org?.state_code, stepRateEnabled, litreRateEnabled]);
 
   const previewSummary = useMemo(() => {
     if (!parsedResult) return null;
@@ -350,7 +365,9 @@ export function BulkImportExportPanel({
           recordKhataOnDocuments: recordKhataOnDocs,
           skipInvalidRows,
           skipDuplicateKhataEntries: skipDuplicateKhata,
-          isHimgiriStore: isPrimarySeller,
+          isHimgiriStore: litreRateEnabled,
+          isStepRateEnabled: stepRateEnabled,
+          isLitreRateEnabled: litreRateEnabled,
           userId: user?.id,
           onProgress: (p) => setProgress(p),
         }

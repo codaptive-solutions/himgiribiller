@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useOrganization } from "@/hooks/useOrganization";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { useAuth } from "@/contexts/AuthContext";
 import { productsService, resolveProductItemKind, type ProductRecord } from "@/services/productsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
@@ -81,7 +82,14 @@ export function DocumentEditorModal({
   onSaved,
 }: DocumentEditorModalProps) {
   const isEditing = Boolean(initialDocument);
-  const { org, orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isStepRateEnabled: stepRateEnabled, isLitreRateEnabled: litreRateEnabled } =
+    resolveStorePricingFeatures({
+      org,
+      isPrimarySeller,
+      isStepRateEnabled,
+      isLitreRateEnabled,
+    });
   const { user } = useAuth();
 
   const [docType, setDocType] = useState<DocumentType>(defaultDocType);
@@ -172,10 +180,10 @@ export function DocumentEditorModal({
             }))
           : [{ productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 }]
       );
-      const initStepRate = Number(
-        initialDocument.items.find((it) => Number(it.stepRate || 0) > 0)?.stepRate || 0
-      );
-      const initLitreRate = isPrimarySeller
+      const initStepRate = stepRateEnabled
+        ? Number(initialDocument.items.find((it) => Number(it.stepRate || 0) > 0)?.stepRate || 0)
+        : 0;
+      const initLitreRate = litreRateEnabled
         ? Number(
             initialDocument.items.find((it) => Number(it.litreRate || 0) > 0)?.litreRate || 0
           )
@@ -210,7 +218,15 @@ export function DocumentEditorModal({
     setCustomerStepRate(0);
     setCustomerLitreRate(0);
     setLines([{ productName: "", hsn: "", quantity: 1, unit: "PCS", rate: 0, taxRate: 18, discountPercent: 0 }]);
-  }, [open, initialDocument, defaultDocType, org?.state_code, org?.state, isPrimarySeller]);
+  }, [
+    open,
+    initialDocument,
+    defaultDocType,
+    org?.state_code,
+    org?.state,
+    stepRateEnabled,
+    litreRateEnabled,
+  ]);
 
   useEffect(() => {
     if (!open || !orgId) return;
@@ -291,9 +307,9 @@ export function DocumentEditorModal({
       if (p.state_code) setPlaceOfSupply(`${p.state_code}-${p.state || "State"}`);
 
       if (!isPurchaseDoc) {
-        const nextRate = Math.max(0, Number(p.step_rate || 0));
-        const nextLitreRate = isPrimarySeller ? Math.max(0, Number(p.litre_rate || 0)) : 0;
-        const nextTiers = p.apply_volume_tier_discount !== false;
+        const nextRate = stepRateEnabled ? Math.max(0, Number(p.step_rate || 0)) : 0;
+        const nextLitreRate = litreRateEnabled ? Math.max(0, Number(p.litre_rate || 0)) : 0;
+        const nextTiers = stepRateEnabled && p.apply_volume_tier_discount !== false;
         const nextCustomInv = Boolean(p.custom_inventory_enabled);
         const nextPartyPrices = nextCustomInv ? (partyPricesMatrix[p.id] || {}) : {};
         setCustomerStepRate(nextRate);
@@ -307,7 +323,9 @@ export function DocumentEditorModal({
             customerLitreRate: nextLitreRate,
             applyVolumeTiers: nextTiers,
             isPurchase: false,
-            isHimgiriStore: isPrimarySeller,
+            isHimgiriStore: litreRateEnabled,
+            isStepRateEnabled: stepRateEnabled,
+            isLitreRateEnabled: litreRateEnabled,
             usePartyCustomPrices: nextCustomInv,
             partyProductPrices: nextPartyPrices,
           }).lines
@@ -324,6 +342,7 @@ export function DocumentEditorModal({
     useActivePartyCustomPrices && partyId ? (partyPricesMatrix[partyId] || {}) : {};
 
   const handleStepRateOverride = (nextRateValue: number) => {
+    if (!stepRateEnabled) return;
     const safeRate = Math.max(0, Number.isFinite(nextRateValue) ? nextRateValue : 0);
     setCustomerStepRate(safeRate);
     setLines((prev) =>
@@ -334,7 +353,9 @@ export function DocumentEditorModal({
         customerLitreRate,
         applyVolumeTiers,
         isPurchase: isPurchaseDoc,
-        isHimgiriStore: isPrimarySeller,
+        isHimgiriStore: litreRateEnabled,
+        isStepRateEnabled: stepRateEnabled,
+        isLitreRateEnabled: litreRateEnabled,
         usePartyCustomPrices: useActivePartyCustomPrices,
         partyProductPrices: activePartyCustomPrices,
       }).lines
@@ -342,7 +363,7 @@ export function DocumentEditorModal({
   };
 
   const handleLitreRateOverride = (nextRateValue: number) => {
-    if (!isPrimarySeller) return;
+    if (!litreRateEnabled) return;
     const safeRate = Math.max(0, Number.isFinite(nextRateValue) ? nextRateValue : 0);
     setCustomerLitreRate(safeRate);
     setLines((prev) =>
@@ -353,7 +374,9 @@ export function DocumentEditorModal({
         customerLitreRate: safeRate,
         applyVolumeTiers,
         isPurchase: isPurchaseDoc,
-        isHimgiriStore: isPrimarySeller,
+        isHimgiriStore: litreRateEnabled,
+        isStepRateEnabled: stepRateEnabled,
+        isLitreRateEnabled: litreRateEnabled,
         usePartyCustomPrices: useActivePartyCustomPrices,
         partyProductPrices: activePartyCustomPrices,
       }).lines
@@ -370,7 +393,9 @@ export function DocumentEditorModal({
         customerLitreRate,
         applyVolumeTiers: checked,
         isPurchase: isPurchaseDoc,
-        isHimgiriStore: isPrimarySeller,
+        isHimgiriStore: litreRateEnabled,
+        isStepRateEnabled: stepRateEnabled,
+        isLitreRateEnabled: litreRateEnabled,
         usePartyCustomPrices: useActivePartyCustomPrices,
         partyProductPrices: activePartyCustomPrices,
       }).lines
@@ -401,17 +426,19 @@ export function DocumentEditorModal({
           rate: Math.round(Number(activePartyCustomPrices[prod.id]) * 100) / 100,
           pricingMode: "party_price" as const,
         }
-      : isPrimarySeller && isTank
+      : litreRateEnabled && isTank
       ? resolveTankUnitRate({
           litres,
           customerLitreRate,
           fallbackRate: prod.selling_price,
-          isHimgiriStore: isPrimarySeller,
+          isHimgiriStore: litreRateEnabled,
+          isLitreRateEnabled: litreRateEnabled,
         })
       : resolveLadderUnitRate({
           steps,
           customerStepRate,
           fallbackRate: prod.selling_price,
+          isStepRateEnabled: stepRateEnabled,
         });
 
     setLines((prev) => {
@@ -439,8 +466,8 @@ export function DocumentEditorModal({
       if (
         !isPurchaseDoc &&
         (useActivePartyCustomPrices ||
-          customerStepRate > 0 ||
-          (isPrimarySeller && customerLitreRate > 0))
+          (stepRateEnabled && customerStepRate > 0) ||
+          (litreRateEnabled && customerLitreRate > 0))
       ) {
         return recalculateLinesForCustomerStepRate({
           lines: updated,
@@ -449,7 +476,9 @@ export function DocumentEditorModal({
           customerLitreRate,
           applyVolumeTiers,
           isPurchase: false,
-          isHimgiriStore: isPrimarySeller,
+          isHimgiriStore: litreRateEnabled,
+          isStepRateEnabled: stepRateEnabled,
+          isLitreRateEnabled: litreRateEnabled,
           usePartyCustomPrices: useActivePartyCustomPrices,
           partyProductPrices: activePartyCustomPrices,
         }).lines;
@@ -721,7 +750,7 @@ export function DocumentEditorModal({
             </div>
           </div>
 
-          {!isPurchaseDoc && (
+          {!isPurchaseDoc && stepRateEnabled && (
             <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -767,7 +796,7 @@ export function DocumentEditorModal({
             </div>
           )}
 
-          {!isPurchaseDoc && isPrimarySeller && (
+          {!isPurchaseDoc && litreRateEnabled && (
             <div className="p-3.5 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -897,7 +926,7 @@ export function DocumentEditorModal({
                         const updated = prev.map((l, i) =>
                           i === idx ? { ...l, quantity: nextQty } : l
                         );
-                        if (!isPurchaseDoc && (customerStepRate > 0 || (isPrimarySeller && customerLitreRate > 0)) && applyVolumeTiers) {
+                        if (!isPurchaseDoc && ((stepRateEnabled && customerStepRate > 0) || (litreRateEnabled && customerLitreRate > 0)) && applyVolumeTiers) {
                           return recalculateLinesForCustomerStepRate({
                             lines: updated,
                             products,
@@ -905,7 +934,9 @@ export function DocumentEditorModal({
                             customerLitreRate,
                             applyVolumeTiers: true,
                             isPurchase: false,
-                            isHimgiriStore: isPrimarySeller,
+                            isHimgiriStore: litreRateEnabled,
+                            isStepRateEnabled: stepRateEnabled,
+                            isLitreRateEnabled: litreRateEnabled,
                           }).lines;
                         }
                         return updated;

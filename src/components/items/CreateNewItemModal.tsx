@@ -28,6 +28,7 @@ import {
 } from "@/services/productsService";
 import { partiesService, type PartyRecord } from "@/services/partiesService";
 import { partyPricesService } from "@/services/partyPricesService";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { useOrganization } from "@/hooks/useOrganization";
 import { inferTankLitres } from "@/utils/stepPricing";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
@@ -193,7 +194,13 @@ export function CreateNewItemModal({
   onOpenItemSettings,
   onCreated,
 }: CreateNewItemModalProps) {
-  const { isPrimarySeller } = useOrganization();
+  const { org, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isLitreRateEnabled: litreRateEnabled } = resolveStorePricingFeatures({
+    org,
+    isPrimarySeller,
+    isStepRateEnabled,
+    isLitreRateEnabled,
+  });
   const [activeTab, setActiveTab] = useState<ItemSectionTab>("basic");
   const [saving, setSaving] = useState(false);
 
@@ -692,10 +699,10 @@ export function CreateNewItemModal({
       const explicitLitresNum = Number(tankLitres || 0);
       const isTankCandidate =
         itemType === "product" &&
-        isPrimarySeller &&
+        litreRateEnabled &&
         (isTankItemKind(productKind) || /\btanks?\b/i.test(`${itemName} ${category}`));
       const resolvedLitres =
-        itemType === "product" && isPrimarySeller
+        itemType === "product" && litreRateEnabled
           ? explicitLitresNum > 0
             ? Math.round(explicitLitresNum * 100) / 100
             : isTankCandidate
@@ -741,7 +748,7 @@ export function CreateNewItemModal({
           category: category.trim() || itemToEdit.category || defaultCat,
           item_kind: resolvedItemKind,
           track_in_stockflow: itemType === "service" ? false : trackInStockflow,
-          ...(isPrimarySeller ? { litres: resolvedLitres ?? null } : {}),
+          ...(litreRateEnabled ? { litres: resolvedLitres ?? null } : {}),
           unit: selectedUnit.code,
           alt_unit:
             itemType === "product" && showAltUnit && secondaryUnitCode
@@ -1065,7 +1072,7 @@ export function CreateNewItemModal({
                   {/* Product Classification (Ladder vs Water Tank vs Component vs Non-Ladder General) */}
                   {itemType === "product" && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-muted/30 border border-border/80">
-                      {isPrimarySeller && (
+                      {litreRateEnabled && (
                         <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5 pb-1">
                           <span className="text-[11px] font-medium text-muted-foreground mr-1">
                             Quick Type:
@@ -1128,7 +1135,7 @@ export function CreateNewItemModal({
                           </SelectTrigger>
                           <SelectContent>
                             {(
-                              isPrimarySeller || productKind === "tank"
+                              litreRateEnabled || productKind === "tank"
                                 ? (["finished", "assembly", "tank", "component", "raw_material", "general"] as const)
                                 : (["finished", "assembly", "component", "raw_material", "general"] as const)
                             ).map((k) => (
@@ -1148,7 +1155,7 @@ export function CreateNewItemModal({
                         />
                         <span>Sync stock changes with StockFlow warehouse</span>
                       </label>
-                      {isPrimarySeller &&
+                      {litreRateEnabled &&
                         (productKind === "tank" ||
                           /\btanks?\b/i.test(`${itemName} ${category}`)) && (
                           <div className="sm:col-span-2 space-y-1 pt-2 border-t border-border/60">

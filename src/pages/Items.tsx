@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { resolveStorePricingFeatures } from "@/config/brand";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useAuth } from "@/contexts/AuthContext";
 import { useStockflowInventorySync } from "@/hooks/useStockflowInventorySync";
@@ -34,7 +35,13 @@ import { toast } from "sonner";
 import { ArrowUpDown, ClipboardPlus, Droplets, PackagePlus, Pencil, Radio, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 export default function Items() {
-  const { orgId, isPrimarySeller } = useOrganization();
+  const { org, orgId, isPrimarySeller, isStepRateEnabled, isLitreRateEnabled } = useOrganization();
+  const { isLitreRateEnabled: litreRateEnabled } = resolveStorePricingFeatures({
+    org,
+    isPrimarySeller,
+    isStepRateEnabled,
+    isLitreRateEnabled,
+  });
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const {
@@ -111,7 +118,7 @@ export default function Items() {
   const openCreateModal = (explicitKind?: ProductItemKind) => {
     const inferredKind: ProductItemKind =
       explicitKind ||
-      (kindTab === "tanks" && isPrimarySeller
+      (kindTab === "tanks" && litreRateEnabled
         ? "tank"
         : kindTab === "ladders"
         ? "finished"
@@ -126,7 +133,7 @@ export default function Items() {
   };
 
   const handleSeedStarterTanks = async () => {
-    if (!orgId || !isPrimarySeller) return;
+    if (!orgId || !litreRateEnabled) return;
     setSeedingTanks(true);
     try {
       const existingLitres = new Set(
@@ -263,7 +270,7 @@ export default function Items() {
               Load Himgiri Starters
             </Button>
           )}
-          {isPrimarySeller && (
+          {litreRateEnabled && (
             <Button
               variant="outline"
               size="sm"
@@ -287,7 +294,7 @@ export default function Items() {
           <TabsTrigger value="ladders">
             Ladders ({products.filter((p) => isLadderItemKind(resolveProductItemKind(p))).length})
           </TabsTrigger>
-          {isPrimarySeller && (
+          {litreRateEnabled && (
             <TabsTrigger value="tanks">
               Tanks (
               {
@@ -320,7 +327,7 @@ export default function Items() {
           <CardTitle className="text-sm">Catalog ({visibleProducts.length} Items)</CardTitle>
         </CardHeader>
         <CardContent>
-          {isPrimarySeller && kindTab === "tanks" && visibleProducts.length === 0 ? (
+          {litreRateEnabled && kindTab === "tanks" && visibleProducts.length === 0 ? (
             <div className="rounded-xl border border-dashed border-sky-500/40 bg-sky-500/5 p-6 text-center space-y-3 my-2">
               <div className="w-10 h-10 mx-auto rounded-xl bg-background border border-border flex items-center justify-center text-primary">
                 <Droplets className="w-5 h-5" />
@@ -366,7 +373,7 @@ export default function Items() {
                       <Badge variant="secondary" className="text-[9px] shrink-0">
                         {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
                       </Badge>
-                      {isPrimarySeller &&
+                      {litreRateEnabled &&
                         (() => {
                           const tankL = isTankProductOrLine({
                             productName: p.name,
@@ -461,7 +468,7 @@ export default function Items() {
                         <Badge variant="secondary" className="text-[10px] font-medium">
                           {PRODUCT_ITEM_KIND_LABELS[resolveProductItemKind(p)]}
                         </Badge>
-                        {isPrimarySeller &&
+                        {litreRateEnabled &&
                           (() => {
                             const tankL = isTankProductOrLine({
                               productName: p.name,

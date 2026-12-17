@@ -195,6 +195,14 @@ async function buildStoreOwnerDirectory(adminClient: any) {
       customDomainDnsTarget: store?.custom_domain_dns_target || "",
       customDomainLastError: store?.custom_domain_last_error || "",
       storeIsPrimarySeller: Boolean(store?.is_primary_seller),
+      storeEnableStepRate:
+        typeof store?.enable_step_rate === "boolean"
+          ? store.enable_step_rate
+          : Boolean(store?.is_primary_seller),
+      storeEnableLitreRate:
+        typeof store?.enable_litre_rate === "boolean"
+          ? store.enable_litre_rate
+          : Boolean(store?.is_primary_seller),
       fullName,
       email,
       phone,
@@ -266,6 +274,8 @@ async function provisionStoreAndOwner(
     brandSlug?: string;
     customDomain?: string;
     isPrimarySeller?: boolean;
+    enableStepRate?: boolean;
+    enableLitreRate?: boolean;
     ownerName: string;
     ownerEmail: string;
     ownerPhone: string;
@@ -358,6 +368,14 @@ async function provisionStoreAndOwner(
         state_code: stateCode,
         business_type: String(params.businessType || "").trim() || "Wholesale & Retail",
         is_primary_seller: Boolean(params.isPrimarySeller && isHimgiriStore),
+        enable_step_rate:
+          typeof params.enableStepRate === "boolean"
+            ? params.enableStepRate
+            : isHimgiriStore,
+        enable_litre_rate:
+          typeof params.enableLitreRate === "boolean"
+            ? params.enableLitreRate
+            : isHimgiriStore,
         created_by: callerId,
       })
       .select("id, name")
@@ -475,6 +493,21 @@ async function provisionStoreAndOwner(
       return { status: 404, error: "Selected store not found." };
     }
     targetStoreName = existingStore.name;
+    const togglePatch: Record<string, unknown> = {};
+    if (typeof params.enableStepRate === "boolean") {
+      togglePatch.enable_step_rate = params.enableStepRate;
+    }
+    if (typeof params.enableLitreRate === "boolean") {
+      togglePatch.enable_litre_rate = params.enableLitreRate;
+    }
+    if (Object.keys(togglePatch).length > 0) {
+      togglePatch.updated_at = new Date().toISOString();
+      const { error: toggleErr } = await adminClient
+        .from("organizations")
+        .update(togglePatch)
+        .eq("id", targetOrgId);
+      if (toggleErr) return { status: 400, error: toggleErr.message };
+    }
   }
 
   let authUser = await findAuthUserByEmail(adminClient, params.ownerEmail);
@@ -667,6 +700,10 @@ serve(async (req) => {
           body?.customDomain !== undefined
             ? String(body.customDomain)
             : String(reqRow.desired_domain || ""),
+        enableStepRate:
+          typeof body?.enableStepRate === "boolean" ? body.enableStepRate : false,
+        enableLitreRate:
+          typeof body?.enableLitreRate === "boolean" ? body.enableLitreRate : false,
         ownerName:
           (typeof body?.ownerName === "string" && body.ownerName.trim()) || reqRow.owner_name,
         ownerEmail: normalizeEmail(body?.ownerEmail || reqRow.owner_email),
@@ -755,6 +792,10 @@ serve(async (req) => {
         brandSlug: body?.brandSlug,
         customDomain: body?.customDomain,
         isPrimarySeller: Boolean(body?.isPrimarySeller),
+        enableStepRate:
+          typeof body?.enableStepRate === "boolean" ? body.enableStepRate : undefined,
+        enableLitreRate:
+          typeof body?.enableLitreRate === "boolean" ? body.enableLitreRate : undefined,
         ownerName: typeof body?.ownerName === "string" ? body.ownerName.trim() : "",
         ownerEmail: normalizeEmail(body?.ownerEmail),
         ownerPhone: normalizePhone(body?.ownerPhone),
@@ -856,6 +897,12 @@ serve(async (req) => {
           }
         }
       }
+      if (typeof body?.enableStepRate === "boolean") {
+        storePatch.enable_step_rate = body.enableStepRate;
+      }
+      if (typeof body?.enableLitreRate === "boolean") {
+        storePatch.enable_litre_rate = body.enableLitreRate;
+      }
       if (Object.keys(storePatch).length > 0) {
         storePatch.updated_at = new Date().toISOString();
         await adminClient.from("organizations").update(storePatch).eq("id", orgId);
@@ -898,6 +945,37 @@ serve(async (req) => {
           (so: any) => so.orgId === orgId && so.userId === targetUserId
         ) || null;
       return json({ ok: true, storeOwner: updatedRecord, stores: directory.stores });
+    }
+
+    if (action === "update_store_pricing_toggles") {
+      if (!callerIsToolOwner) {
+        return json(
+          { error: "Only Tool Owners can toggle Per-Step Rate or Per-Litre Rate for stores." },
+          403
+        );
+      }
+      if (!orgId) {
+        return json({ error: "orgId is required." }, 400);
+      }
+      const togglePatch: Record<string, unknown> = {};
+      if (typeof body?.enableStepRate === "boolean") {
+        togglePatch.enable_step_rate = body.enableStepRate;
+      }
+      if (typeof body?.enableLitreRate === "boolean") {
+        togglePatch.enable_litre_rate = body.enableLitreRate;
+      }
+      if (Object.keys(togglePatch).length === 0) {
+        return json({ error: "No pricing toggle value provided." }, 400);
+      }
+      togglePatch.updated_at = new Date().toISOString();
+      const { error: updErr } = await adminClient
+        .from("organizations")
+        .update(togglePatch)
+        .eq("id", orgId);
+      if (updErr) return json({ error: updErr.message }, 400);
+
+      const directory = await buildStoreOwnerDirectory(adminClient);
+      return json({ ok: true, ...directory });
     }
 
     if (action === "remove_store_owner") {

@@ -4,6 +4,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   createStoreDefaultBrandingPreset,
   isHimgiriOrganization,
+  isStoreLitreRateEnabled,
+  isStoreStepRateEnabled,
   readStoreBrandSnapshot,
   STORE_METADATA,
   writeActiveBrandSnapshot,
@@ -56,6 +58,8 @@ export interface OrgData {
   account_holder?: string;
   upi_id?: string;
   is_primary_seller?: boolean;
+  enable_step_rate?: boolean;
+  enable_litre_rate?: boolean;
 }
 
 interface OrgContextValue {
@@ -65,6 +69,8 @@ interface OrgContextValue {
   userRole: OrgRole | null;
   isToolOwner: boolean;
   isPrimarySeller: boolean;
+  isStepRateEnabled: boolean;
+  isLitreRateEnabled: boolean;
   isAdminOrManager: boolean;
   loading: boolean;
   domainLockedMismatch?: { expectedDomain: string } | null;
@@ -84,6 +90,8 @@ const OrgContext = createContext<OrgContextValue>({
   userRole: null,
   isToolOwner: false,
   isPrimarySeller: false,
+  isStepRateEnabled: false,
+  isLitreRateEnabled: false,
   isAdminOrManager: false,
   loading: true,
   domainLockedMismatch: null,
@@ -297,6 +305,14 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         tax_rate: input.tax_rate ?? STORE_METADATA.defaultGstRate,
         business_type: input.business_type || "Wholesale Hardware & Ladders",
         is_primary_seller: Boolean(input.is_primary_seller && isHimgiriOrganization(input)),
+        enable_step_rate:
+          typeof input.enable_step_rate === "boolean"
+            ? input.enable_step_rate
+            : isHimgiriOrganization(input),
+        enable_litre_rate:
+          typeof input.enable_litre_rate === "boolean"
+            ? input.enable_litre_rate
+            : isHimgiriOrganization(input),
         created_by: user.id,
       })
       .select("*")
@@ -380,6 +396,12 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
       ...(patch.ifsc !== undefined ? { ifsc: patch.ifsc.trim().toUpperCase() } : {}),
       ...(patch.account_holder !== undefined ? { account_holder: patch.account_holder.trim() } : {}),
       ...(patch.upi_id !== undefined ? { upi_id: patch.upi_id.trim() } : {}),
+      ...(typeof patch.enable_step_rate === "boolean"
+        ? { enable_step_rate: patch.enable_step_rate }
+        : {}),
+      ...(typeof patch.enable_litre_rate === "boolean"
+        ? { enable_litre_rate: patch.enable_litre_rate }
+        : {}),
       updated_at: new Date().toISOString(),
     };
 
@@ -417,6 +439,8 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   const isToolOwner =
     userRole === "tool_owner" || Object.values(roleMap).includes("tool_owner");
   const isPrimarySeller = Boolean(org?.is_primary_seller && isHimgiriOrganization(org));
+  const isStepRateEnabled = isStoreStepRateEnabled(org);
+  const isLitreRateEnabled = isStoreLitreRateEnabled(org);
   const isAdminOrManager =
     userRole === "tool_owner" ||
     userRole === "store_owner" ||
@@ -432,6 +456,8 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         userRole,
         isToolOwner,
         isPrimarySeller,
+        isStepRateEnabled,
+        isLitreRateEnabled,
         isAdminOrManager,
         loading,
         domainLockedMismatch,

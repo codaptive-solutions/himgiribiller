@@ -37,14 +37,20 @@ export async function toggleCustomerCustomInventory(
  */
 export function CustomerRateBadges({
   party,
-  isPrimarySeller,
+  isPrimarySeller = false,
+  isStepRateEnabled = true,
+  isLitreRateEnabled,
 }: {
   party: PartyRecord;
-  isPrimarySeller: boolean;
+  isPrimarySeller?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
 }) {
   if (party.party_type !== "customer") return null;
-  const hasStepRate = Number(party.step_rate || 0) > 0;
-  const hasLitreRate = isPrimarySeller && Number(party.litre_rate || 0) > 0;
+  const allowStepRate = isStepRateEnabled !== false;
+  const allowLitreRate = Boolean(isLitreRateEnabled ?? isPrimarySeller);
+  const hasStepRate = allowStepRate && Number(party.step_rate || 0) > 0;
+  const hasLitreRate = allowLitreRate && Number(party.litre_rate || 0) > 0;
   const hasCustomInventory = Boolean(party.custom_inventory_enabled);
   if (!hasStepRate && !hasLitreRate && !hasCustomInventory) return null;
 
@@ -79,7 +85,9 @@ export function CustomerRateBadges({
  */
 export function CustomerRateActionButtons({
   party,
-  isPrimarySeller,
+  isPrimarySeller = false,
+  isStepRateEnabled = true,
+  isLitreRateEnabled,
   togglingCustomInventory = false,
   onEditStepRate,
   onEditLitreRate,
@@ -87,7 +95,9 @@ export function CustomerRateActionButtons({
   onManageCustomInventory,
 }: {
   party: PartyRecord;
-  isPrimarySeller: boolean;
+  isPrimarySeller?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
   togglingCustomInventory?: boolean;
   onEditStepRate: (party: PartyRecord) => void;
   onEditLitreRate: (party: PartyRecord) => void;
@@ -95,20 +105,24 @@ export function CustomerRateActionButtons({
   onManageCustomInventory?: (party: PartyRecord) => void;
 }) {
   if (party.party_type !== "customer") return null;
+  const allowStepRate = isStepRateEnabled !== false;
+  const allowLitreRate = Boolean(isLitreRateEnabled ?? isPrimarySeller);
   const customEnabled = Boolean(party.custom_inventory_enabled);
 
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-8 text-xs gap-1.5"
-        onClick={() => onEditStepRate(party)}
-      >
-        <Layers className="w-3.5 h-3.5 text-primary" />
-        {Number(party.step_rate || 0) > 0 ? "Edit Step Rate" : "Set Step Rate"}
-      </Button>
-      {isPrimarySeller && (
+      {allowStepRate && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-xs gap-1.5"
+          onClick={() => onEditStepRate(party)}
+        >
+          <Layers className="w-3.5 h-3.5 text-primary" />
+          {Number(party.step_rate || 0) > 0 ? "Edit Step Rate" : "Set Step Rate"}
+        </Button>
+      )}
+      {allowLitreRate && (
         <Button
           size="sm"
           variant="outline"
@@ -161,7 +175,9 @@ export function CustomerRateActionButtons({
  */
 export function CustomerRateDialogs({
   orgId,
-  isPrimarySeller,
+  isPrimarySeller = false,
+  isStepRateEnabled = true,
+  isLitreRateEnabled,
   stepParty,
   litreParty,
   customInventoryParty = null,
@@ -171,7 +187,9 @@ export function CustomerRateDialogs({
   onSaved,
 }: {
   orgId: string | null;
-  isPrimarySeller: boolean;
+  isPrimarySeller?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
   stepParty: PartyRecord | null;
   litreParty: PartyRecord | null;
   customInventoryParty?: PartyRecord | null;
@@ -180,6 +198,8 @@ export function CustomerRateDialogs({
   onCloseCustomInventory?: () => void;
   onSaved: () => void;
 }) {
+  const allowStepRate = isStepRateEnabled !== false;
+  const allowLitreRate = Boolean(isLitreRateEnabled ?? isPrimarySeller);
   const [editStepRate, setEditStepRate] = useState("");
   const [savingStepRate, setSavingStepRate] = useState(false);
   const [editLitreRate, setEditLitreRate] = useState("");
@@ -242,7 +262,7 @@ export function CustomerRateDialogs({
 
   const handleSaveStepRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orgId || !stepParty) return;
+    if (!orgId || !stepParty || !allowStepRate) return;
     setSavingStepRate(true);
     try {
       await partiesService.updateCustomer(orgId, stepParty.id, {
@@ -261,7 +281,7 @@ export function CustomerRateDialogs({
 
   const handleSaveLitreRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orgId || !litreParty || !isPrimarySeller) return;
+    if (!orgId || !litreParty || !allowLitreRate) return;
     setSavingLitreRate(true);
     try {
       await partiesService.updateCustomer(orgId, litreParty.id, {
@@ -320,7 +340,8 @@ export function CustomerRateDialogs({
 
   return (
     <>
-      <Dialog open={Boolean(stepParty)} onOpenChange={(v) => !v && onCloseStep()}>
+      {allowStepRate && (
+        <Dialog open={Boolean(stepParty)} onOpenChange={(v) => !v && onCloseStep()}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Per-Step Rate — {stepParty?.name}</DialogTitle>
@@ -359,8 +380,9 @@ export function CustomerRateDialogs({
           </form>
         </DialogContent>
       </Dialog>
+      )}
 
-      {isPrimarySeller && (
+      {allowLitreRate && (
         <Dialog open={Boolean(litreParty)} onOpenChange={(v) => !v && onCloseLitre()}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>

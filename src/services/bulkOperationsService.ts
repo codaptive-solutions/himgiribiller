@@ -34,6 +34,8 @@ export interface BulkImportExecutionOptions {
   skipInvalidRows: boolean;
   skipDuplicateKhataEntries: boolean;
   isHimgiriStore?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
   userId?: string;
   onProgress?: (progress: BulkImportProgress) => void;
 }
@@ -494,10 +496,13 @@ export const bulkOperationsService = {
         continue;
       }
       try {
-        const allowLitreRate = options.isHimgiriStore !== false;
-        const partyPayload = allowLitreRate
-          ? row.data
-          : { ...row.data, litre_rate: undefined, litre_rate_source: undefined };
+        const allowStepRate = options.isStepRateEnabled !== false;
+        const allowLitreRate = options.isLitreRateEnabled ?? (options.isHimgiriStore !== false);
+        const partyPayload = {
+          ...row.data,
+          ...(allowStepRate ? {} : { step_rate: undefined, step_rate_source: undefined }),
+          ...(allowLitreRate ? {} : { litre_rate: undefined, litre_rate_source: undefined }),
+        };
         const existing = findMatchingParty(customers, suppliers, {
           partyType: row.partyType,
           gstin: row.data.gstin,
@@ -568,10 +573,11 @@ export const bulkOperationsService = {
           opening_balance: row.openingBalance,
           balance_type: row.balanceType,
           ...(row.creditLimit !== undefined ? { credit_limit: row.creditLimit } : {}),
-          ...(row.stepRate !== undefined
+          ...(options.isStepRateEnabled !== false && row.stepRate !== undefined
             ? { step_rate: row.stepRate, step_rate_source: "manual" }
             : {}),
-          ...(options.isHimgiriStore !== false && row.litreRate !== undefined
+          ...((options.isLitreRateEnabled ?? options.isHimgiriStore !== false) &&
+          row.litreRate !== undefined
             ? { litre_rate: row.litreRate, litre_rate_source: "manual" }
             : {}),
         };

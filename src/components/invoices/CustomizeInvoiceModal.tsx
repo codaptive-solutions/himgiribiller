@@ -21,7 +21,7 @@ import {
   SalesInvoicePreview,
   type SalesInvoicePreviewProps,
 } from "@/components/invoices/SalesInvoicePreview";
-import { isHimgiriOrganization } from "@/config/brand";
+import { isStoreLitreRateEnabled, isStoreStepRateEnabled } from "@/config/brand";
 import { toast } from "sonner";
 import {
   Check,
@@ -600,13 +600,17 @@ export function CustomizeInvoiceModal({
                       <CustomizerToggleRow
                         id="design-show-step-sub"
                         label={
-                          isHimgiriOrganization(org) || org?.is_primary_seller
+                          isStoreLitreRateEnabled(org) && isStoreStepRateEnabled(org)
                             ? "Show Step (NOS) & Tank Litre (LTR) Sub-Units"
+                            : isStoreLitreRateEnabled(org)
+                            ? "Show Tank Litre Sub-Units (LTR)"
                             : "Show Ladder Step Sub-Units (NOS)"
                         }
                         hint={
-                          isHimgiriOrganization(org) || org?.is_primary_seller
+                          isStoreLitreRateEnabled(org) && isStoreStepRateEnabled(org)
                             ? "Displays step count (e.g. 75 NOS) or tank litres (e.g. 5,000 LTR) & unit rate"
+                            : isStoreLitreRateEnabled(org)
+                            ? "Displays tank litres (e.g. 5,000 LTR) & ₹/LTR rate"
                             : "Displays step count (e.g. 75 NOS) & per-NOS rate"
                         }
                         checked={draft.showStepSubUnits}

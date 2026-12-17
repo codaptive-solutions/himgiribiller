@@ -347,6 +347,68 @@ export function isHimgiriOrganization(org?: {
   );
 }
 
+export function isStoreStepRateEnabled(org?: {
+  name?: string | null;
+  legal_name?: string | null;
+  gstin?: string | null;
+  brand_slug?: string | null;
+  is_primary_seller?: boolean | null;
+  enable_step_rate?: boolean | null;
+} | null): boolean {
+  if (!org) return false;
+  if (typeof org.enable_step_rate === "boolean") {
+    return org.enable_step_rate;
+  }
+  return Boolean(org.is_primary_seller || isHimgiriOrganization(org));
+}
+
+export function isStoreLitreRateEnabled(org?: {
+  name?: string | null;
+  legal_name?: string | null;
+  gstin?: string | null;
+  brand_slug?: string | null;
+  is_primary_seller?: boolean | null;
+  enable_litre_rate?: boolean | null;
+} | null): boolean {
+  if (!org) return false;
+  if (typeof org.enable_litre_rate === "boolean") {
+    return org.enable_litre_rate;
+  }
+  return Boolean(org.is_primary_seller || isHimgiriOrganization(org));
+}
+
+export function resolveStorePricingFeatures(ctx: {
+  org?: {
+    name?: string | null;
+    legal_name?: string | null;
+    gstin?: string | null;
+    brand_slug?: string | null;
+    is_primary_seller?: boolean | null;
+    enable_step_rate?: boolean | null;
+    enable_litre_rate?: boolean | null;
+  } | null;
+  isPrimarySeller?: boolean;
+  isStepRateEnabled?: boolean;
+  isLitreRateEnabled?: boolean;
+}): {
+  isStepRateEnabled: boolean;
+  isLitreRateEnabled: boolean;
+} {
+  const orgLike = ctx.org ?? (ctx.isPrimarySeller ? { is_primary_seller: true } : null);
+  const stepEnabled =
+    typeof ctx.isStepRateEnabled === "boolean"
+      ? ctx.isStepRateEnabled
+      : isStoreStepRateEnabled(orgLike);
+  const litreEnabled =
+    typeof ctx.isLitreRateEnabled === "boolean"
+      ? ctx.isLitreRateEnabled
+      : Boolean(isStoreLitreRateEnabled(orgLike) || ctx.isPrimarySeller);
+  return {
+    isStepRateEnabled: stepEnabled,
+    isLitreRateEnabled: litreEnabled,
+  };
+}
+
 export function readActiveBrandSnapshot(): BrandingSettingsValue {
   const fallback = createDefaultBrandingPreset();
   try {

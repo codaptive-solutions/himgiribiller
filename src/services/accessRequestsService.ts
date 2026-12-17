@@ -65,6 +65,8 @@ export interface ApproveAccessRequestInput {
   ownerEmail?: string;
   ownerPhone?: string;
   ownerPassword: string;
+  enableStepRate?: boolean;
+  enableLitreRate?: boolean;
 }
 
 const LOCAL_ACCESS_REQUESTS_KEY = "himgiri_biller_store_access_requests";
@@ -339,6 +341,8 @@ export const accessRequestsService = {
       brandSlug,
       customDomain,
       isPrimarySeller: false,
+      enableStepRate: Boolean(input.enableStepRate),
+      enableLitreRate: Boolean(input.enableLitreRate),
       ownerName,
       ownerEmail,
       ownerPhone,
