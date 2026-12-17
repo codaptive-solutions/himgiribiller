@@ -94,8 +94,10 @@ export function StoreOwnerManagementSection({
   const actorRef = useRef(actorContext);
   actorRef.current = actorContext;
 
-  const loadDirectory = useCallback(async () => {
-    setLoading(true);
+  const loadDirectory = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await usersService.listStoreOwners(actorRef.current);
@@ -104,17 +106,19 @@ export function StoreOwnerManagementSection({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Store Owners");
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadDirectory();
+    void loadDirectory(false);
   }, [loadDirectory]);
 
   useEffect(() => {
     const onChanged = () => {
-      void loadDirectory();
+      void loadDirectory(true);
     };
     window.addEventListener("himgiri_store_owners_changed", onChanged);
     return () => window.removeEventListener("himgiri_store_owners_changed", onChanged);

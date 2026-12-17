@@ -585,6 +585,8 @@ export const usersService = {
                 customDomainDnsTarget: store.custom_domain_dns_target,
                 customDomainLastError: store.custom_domain_last_error,
                 storeIsPrimarySeller: store.is_primary_seller,
+                storeEnableStepRate: isStoreStepRateEnabled(store),
+                storeEnableLitreRate: isStoreLitreRateEnabled(store),
                 fullName: u.fullName,
                 email: u.email,
                 phone: u.phone,
@@ -619,6 +621,8 @@ export const usersService = {
             customDomainDnsTarget: firstStore.custom_domain_dns_target,
             customDomainLastError: firstStore.custom_domain_last_error,
             storeIsPrimarySeller: firstStore.is_primary_seller,
+            storeEnableStepRate: isStoreStepRateEnabled(firstStore),
+            storeEnableLitreRate: isStoreLitreRateEnabled(firstStore),
             fullName: (actor.fullName || "").trim() || "Store Owner",
             email: (actor.email || "").trim(),
             phone: (actor.phone || "").trim(),
@@ -897,10 +901,42 @@ export const usersService = {
       },
     });
     if (!fnErr && fnData?.ok && fnData.storeOwner) {
-      notifyOrgUsersChanged(fnData.storeOwner.orgId);
+      let resultOwner = fnData.storeOwner as StoreOwnerRecord;
+      const needStepSync =
+        typeof input.enableStepRate === "boolean" &&
+        resultOwner.storeEnableStepRate !== input.enableStepRate;
+      const needLitreSync =
+        typeof input.enableLitreRate === "boolean" &&
+        resultOwner.storeEnableLitreRate !== input.enableLitreRate;
+      if (needStepSync || needLitreSync) {
+        const { error: syncErr } = await supabase
+          .from("organizations")
+          .update({
+            ...(typeof input.enableStepRate === "boolean"
+              ? { enable_step_rate: input.enableStepRate }
+              : {}),
+            ...(typeof input.enableLitreRate === "boolean"
+              ? { enable_litre_rate: input.enableLitreRate }
+              : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", resultOwner.orgId);
+        if (!syncErr) {
+          resultOwner = {
+            ...resultOwner,
+            ...(typeof input.enableStepRate === "boolean"
+              ? { storeEnableStepRate: input.enableStepRate }
+              : {}),
+            ...(typeof input.enableLitreRate === "boolean"
+              ? { storeEnableLitreRate: input.enableLitreRate }
+              : {}),
+          };
+        }
+      }
+      notifyOrgUsersChanged(resultOwner.orgId);
       notifyStoreOwnersChanged();
       return {
-        storeOwner: fnData.storeOwner as StoreOwnerRecord,
+        storeOwner: resultOwner,
         attachedExisting: Boolean(fnData.attachedExisting),
       };
     }
@@ -1111,9 +1147,41 @@ export const usersService = {
       },
     });
     if (!fnErr && fnData?.ok && fnData.storeOwner) {
+      let resultOwner = fnData.storeOwner as StoreOwnerRecord;
+      const needStepSync =
+        typeof patch.enableStepRate === "boolean" &&
+        resultOwner.storeEnableStepRate !== patch.enableStepRate;
+      const needLitreSync =
+        typeof patch.enableLitreRate === "boolean" &&
+        resultOwner.storeEnableLitreRate !== patch.enableLitreRate;
+      if (needStepSync || needLitreSync) {
+        const { error: syncErr } = await supabase
+          .from("organizations")
+          .update({
+            ...(typeof patch.enableStepRate === "boolean"
+              ? { enable_step_rate: patch.enableStepRate }
+              : {}),
+            ...(typeof patch.enableLitreRate === "boolean"
+              ? { enable_litre_rate: patch.enableLitreRate }
+              : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", orgId);
+        if (!syncErr) {
+          resultOwner = {
+            ...resultOwner,
+            ...(typeof patch.enableStepRate === "boolean"
+              ? { storeEnableStepRate: patch.enableStepRate }
+              : {}),
+            ...(typeof patch.enableLitreRate === "boolean"
+              ? { storeEnableLitreRate: patch.enableLitreRate }
+              : {}),
+          };
+        }
+      }
       notifyOrgUsersChanged(orgId);
       notifyStoreOwnersChanged();
-      return fnData.storeOwner as StoreOwnerRecord;
+      return resultOwner;
     }
     if (fnErr || fnData?.error) {
       const parsed = await parseInvokeFailure(fnErr, fnData);
@@ -1196,6 +1264,24 @@ export const usersService = {
       return this.listStoreOwners();
     }
 
+    const { data: rlsUpdated, error: dbErr } = await supabase
+      .from("organizations")
+      .update({
+        ...(hasStep ? { enable_step_rate: patch.enableStepRate } : {}),
+        ...(hasLitre ? { enable_litre_rate: patch.enableLitreRate } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", orgId)
+      .select("id")
+      .maybeSingle();
+    if (!dbErr && rlsUpdated?.id) {
+      if (localUpdated !== localStores) {
+        saveLocalOrgRegistry(localUpdated);
+      }
+      notifyStoreOwnersChanged();
+      return this.listStoreOwners();
+    }
+
     const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-org-users", {
       body: {
         action: "update_store_pricing_toggles",
@@ -1205,6 +1291,9 @@ export const usersService = {
       },
     });
     if (!fnErr && fnData?.ok && Array.isArray(fnData.storeOwners)) {
+      if (localUpdated !== localStores) {
+        saveLocalOrgRegistry(localUpdated);
+      }
       notifyStoreOwnersChanged();
       return {
         stores: (fnData.stores || []) as OrgData[],
@@ -1213,17 +1302,8 @@ export const usersService = {
     }
     if (fnErr || fnData?.error) {
       const parsed = await parseInvokeFailure(fnErr, fnData);
-      if (!parsed.unavailable) throw new Error(parsed.message);
+      throw new Error(dbErr?.message || parsed.message);
     }
-
-    const { error: dbErr } = await supabase
-      .from("organizations")
-      .update({
-        ...(hasStep ? { enable_step_rate: patch.enableStepRate } : {}),
-        ...(hasLitre ? { enable_litre_rate: patch.enableLitreRate } : {}),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", orgId);
     if (dbErr) throw new Error(dbErr.message);
 
     if (localUpdated !== localStores) {

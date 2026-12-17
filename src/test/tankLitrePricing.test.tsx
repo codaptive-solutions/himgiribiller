@@ -285,8 +285,9 @@ describe("Himgiri-Only Tank Per-Litre Pricing", () => {
     view.unmount();
 
     // Non-Himgiri store must NOT see tank per-litre badges or Set/Edit Litre Rate actions
+    // even when Tool Admin enabled Per-Step Rate
     orgState.isPrimarySeller = false;
-    orgState.org = otherOrg;
+    orgState.org = { ...otherOrg, enable_step_rate: true };
     renderWithProviders(<Parties />);
 
     expect(await screen.findByText("Ganga Plumbing Traders")).toBeInTheDocument();
